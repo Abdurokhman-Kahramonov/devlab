@@ -1,0 +1,4 @@
+name: lab2
+image: "24.04"
+size: standard
+cloudInit: [base-cloud-init.yaml]

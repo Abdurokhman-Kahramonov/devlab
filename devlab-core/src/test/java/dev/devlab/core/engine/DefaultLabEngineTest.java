@@ -1,0 +1,340 @@
+package dev.devlab.core.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.devlab.core.DevlabHome;
+import dev.devlab.core.doctor.DoctorService;
+import dev.devlab.core.doctor.SystemInfo;
+import dev.devlab.core.labs.ContentFixture;
+import dev.devlab.core.labs.LabRepository;
+import dev.devlab.core.labs.VmCatalog;
+import dev.devlab.core.labs.Yaml;
+import dev.devlab.core.model.CheckReport;
+import dev.devlab.core.model.CheckStatus;
+import dev.devlab.core.model.Job;
+import dev.devlab.core.model.JobStatus;
+import dev.devlab.core.model.LabStatus;
+import dev.devlab.core.model.VmState;
+import dev.devlab.core.progress.ProgressStore;
+import dev.devlab.core.ssh.ExecResult;
+import dev.devlab.core.ssh.ShellSize;
+import dev.devlab.core.ssh.SshKeyManager;
+import dev.devlab.core.vm.VmException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class DefaultLabEngineTest {
+
+  static final String LAB = ContentFixture.LAB_ID;
+
+  @TempDir Path dir;
+  ContentFixture content;
+  FakeVmProvider vms;
+  FakeRemoteExec remote;
+  JobManager jobs;
+  ProgressStore progress;
+  List<String> forgotten;
+  DefaultLabEngine engine;
+
+  @BeforeEach
+  void setUp() {
+    content = ContentFixture.create(dir.resolve("content"));
+    content.write("labs/01-foundation/1.1-hello/README.uz.md", "# Salom\n");
+    content.write("labs/01-foundation/1.1-hello/files/app.conf", "port=80\n");
+    vms = new FakeVmProvider();
+    remote = new FakeRemoteExec();
+    DevlabHome home = new DevlabHome(dir.resolve("home")).ensureDirs();
+    jobs = new JobManager(home, Clock.systemUTC());
+    progress = new ProgressStore(home.progressFile(), Clock.systemUTC());
+    forgotten = new ArrayList<>();
+    Yaml yaml = new Yaml();
+    VmCatalog catalog = new VmCatalog(content.dirs(), yaml);
+    engine =
+        new DefaultLabEngine(
+            new DefaultLabEngine.Deps(
+                new LabRepository(content.dirs(), yaml),
+                catalog,
+                vms,
+                remote,
+                (vm, size, listener) -> {
+                  throw new UnsupportedOperationException();
+                },
+                new CloudInitRenderer(content.dirs(), catalog, yaml, home),
+                new SshKeyManager(home),
+                forgotten::add,
+                new HostsFileSync(vms, remote),
+                jobs,
+                progress,
+                new DoctorService(vms, SystemInfo.host(), home.root(), () -> true),
+                () -> "lite",
+                Clock.systemUTC()));
+  }
+
+  @AfterEach
+  void tearDown() {
+    jobs.close();
+  }
+
+  Job run(Job job) {
+    return JobManagerTest.await(jobs, job.id());
+  }
+
+  @Test
+  void start_missingVm_launches_snapshots_syncsHosts_runsSetup() {
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).as(done.message()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("launch lab1", "stop lab1", "snapshot lab1", "start lab1");
+    assertThat(forgotten).containsExactly("lab1");
+    assertThat(remote.commands)
+        .anySatisfy(c -> assertThat(c).isEqualTo("lab1: cloud-init status --wait"));
+    assertThat(remote.commands).anySatisfy(c -> assertThat(c).contains(HostsFileSync.BLOCK_FILE));
+    assertThat(remote.uploads.get("lab1:" + HostsFileSync.BLOCK_FILE))
+        .contains("lab1")
+        .startsWith("# BEGIN devlab");
+    assertThat(remote.uploads)
+        .containsKeys(
+            "lab1:/opt/devlab/run/1.1-hello/setup.sh",
+            "lab1:/opt/devlab/run/1.1-hello/files/app.conf",
+            "lab1:/opt/devlab/lib/check.sh");
+    assertThat(remote.commands.getLast())
+        .isEqualTo(
+            "lab1: cd /opt/devlab/run/1.1-hello && timeout -k 10 60 bash /opt/devlab/run/1.1-hello/setup.sh");
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.IN_PROGRESS);
+    assertThat(done.message()).startsWith("Lab ready");
+  }
+
+  @Test
+  void start_stoppedVm_isStarted_notRestored() {
+    vms.with("lab1", VmState.STOPPED);
+
+    run(engine.start(LAB));
+
+    assertThat(vms.ops).containsExactly("start lab1");
+  }
+
+  @Test
+  void start_stopsOtherDevlabVms() {
+    vms.with("lab1", VmState.RUNNING).with("web1", VmState.RUNNING);
+
+    run(engine.start(LAB));
+
+    assertThat(vms.ops).containsExactly("stop web1");
+  }
+
+  @Test
+  void reset_restoresCleanSnapshot() {
+    run(engine.start(LAB));
+    vms.ops.clear();
+
+    Job done = run(engine.reset(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("stop lab1", "restore lab1", "start lab1");
+  }
+
+  @Test
+  void snapshotsUnsupported_startWorks_andResetRecreates() {
+    vms.snapshotsSupported = false;
+    assertThat(run(engine.start(LAB)).status()).isEqualTo(JobStatus.SUCCEEDED);
+    vms.ops.clear();
+    forgotten.clear();
+
+    Job done = run(engine.reset(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("delete lab1", "launch lab1");
+    assertThat(forgotten).containsExactly("lab1");
+  }
+
+  @Test
+  void reset_missingSnapshot_fallsBackToRecreate() {
+    vms.with("lab1", VmState.RUNNING);
+
+    Job done = run(engine.reset(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).startsWith("stop lab1", "restore lab1", "delete lab1", "launch lab1");
+  }
+
+  @Test
+  void setupFailure_failsJob_withReadableMessage() {
+    remote.respond("setup.sh", 3, "apt failed");
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.FAILED);
+    assertThat(done.message()).contains("Lab setup failed (exit code 3)");
+    assertThat(jobs.lines(done.id())).contains("  apt failed");
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.NOT_STARTED);
+  }
+
+  @Test
+  void setupTimeout_failsJob() {
+    remote.respond("setup.sh", new ExecResult(-1, "", true));
+
+    assertThat(run(engine.start(LAB)).message()).contains("did not finish within 60 seconds");
+  }
+
+  @Test
+  void cloudInitFailure_failsJob() {
+    remote.respond("cloud-init status", 1, "status: error");
+
+    assertThat(run(engine.start(LAB)).message()).contains("did not finish its first-boot setup");
+  }
+
+  @Test
+  void launchFailure_showsProviderMessage() {
+    vms.launchFailure = new VmException("Multipass is not running. Start it.", "socket");
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.FAILED);
+    assertThat(done.message()).isEqualTo("Multipass is not running. Start it.");
+  }
+
+  @Test
+  void secondJob_whileFirstRuns_isBusy_andCheckIsRefused() throws Exception {
+    CountDownLatch inSetup = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    remote.block("setup.sh", inSetup, release);
+    Job first = engine.start(LAB);
+    assertThat(inSetup.await(10, TimeUnit.SECONDS)).isTrue();
+
+    assertThatThrownBy(() -> engine.reset(LAB)).isInstanceOf(JobBusyException.class);
+    assertThatThrownBy(() -> engine.stopAll()).isInstanceOf(JobBusyException.class);
+    assertThatThrownBy(() -> engine.check(LAB)).isInstanceOf(JobBusyException.class);
+
+    release.countDown();
+    assertThat(run(first).status()).isEqualTo(JobStatus.SUCCEEDED);
+  }
+
+  @Test
+  void check_allPass_completesLab() {
+    run(engine.start(LAB));
+    remote.respond("check.sh", 0, "PASS file exists\nINFO took 2s\nnoise line\n");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isTrue();
+    assertThat(report.items())
+        .extracting(i -> i.status())
+        .containsExactly(CheckStatus.PASS, CheckStatus.INFO);
+    assertThat(remote.uploads).containsKey("lab1:/opt/devlab/run/1.1-hello/check.sh");
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.COMPLETED);
+  }
+
+  @Test
+  void check_withFail_isNotPassed() {
+    run(engine.start(LAB));
+    remote.respond("check.sh", 1, "PASS a\nFAIL b\n");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.IN_PROGRESS);
+    assertThat(progress.get(LAB).checks()).isEqualTo(1);
+  }
+
+  @Test
+  void check_exitZeroButFailLine_isNotPassed() {
+    run(engine.start(LAB));
+    remote.respond("check.sh", 0, "PASS a\nFAIL b\n");
+
+    assertThat(engine.check(LAB).passed()).isFalse();
+  }
+
+  @Test
+  void check_timeout_addsFailItem() {
+    run(engine.start(LAB));
+    remote.respond("check.sh", 124, "PASS a\n");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.items().getLast().message()).contains("did not finish within 30 seconds");
+  }
+
+  @Test
+  void check_noOutput_isReportedAsLabBug() {
+    run(engine.start(LAB));
+    remote.respond("check.sh", 0, "");
+
+    assertThat(engine.check(LAB).items())
+        .singleElement()
+        .satisfies(i -> assertThat(i.message()).contains("no results"));
+  }
+
+  @Test
+  void check_vmNotRunning_doesNotRunScript() {
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.items().getFirst().message()).contains("not running");
+    assertThat(remote.commands).isEmpty();
+  }
+
+  @Test
+  void hints_inOrder_localized_andCounted() {
+    content.write("labs/01-foundation/1.1-hello/hints/1.uz.md", "Atrofga qarang.\n");
+
+    assertThat(engine.hint(LAB, 1, Locale.ENGLISH)).isEqualTo("Look around.\n");
+    assertThat(engine.hint(LAB, 1, Locale.forLanguageTag("uz"))).isEqualTo("Atrofga qarang.\n");
+    assertThat(progress.get(LAB).hintsUsed()).isEqualTo(1);
+    assertThatThrownBy(() -> engine.hint(LAB, 2, Locale.ENGLISH))
+        .isInstanceOf(LabNotFoundException.class);
+    assertThatThrownBy(() -> engine.hint(LAB, 0, Locale.ENGLISH))
+        .isInstanceOf(LabNotFoundException.class);
+  }
+
+  @Test
+  void labDetail_readmeFallsBackToEnglish() {
+    assertThat(engine.lab(LAB, Locale.forLanguageTag("uz")).readme()).isEqualTo("# Salom\n");
+    assertThat(engine.lab(LAB, Locale.GERMAN).readme()).isEqualTo("# Say hello\n");
+    assertThat(engine.lab(LAB, Locale.ENGLISH).hintCount()).isEqualTo(1);
+  }
+
+  @Test
+  void course_showsProgress() {
+    progress.markStarted(LAB);
+
+    assertThat(engine.course().modules().getFirst().labs().getFirst().status())
+        .isEqualTo(LabStatus.IN_PROGRESS);
+  }
+
+  @Test
+  void unknownOrHostileLabId_isNotFound() {
+    assertThatThrownBy(() -> engine.start("9.9-nope")).isInstanceOf(LabNotFoundException.class);
+    assertThatThrownBy(() -> engine.check("../../etc"))
+        .isInstanceOf(LabNotFoundException.class)
+        .hasMessageNotContaining("etc");
+  }
+
+  @Test
+  void stopAll_stopsRunningVms() {
+    vms.with("lab1", VmState.RUNNING).with("lab2", VmState.STOPPED);
+
+    Job done = run(engine.stopAll());
+
+    assertThat(vms.ops).containsExactly("stop lab1");
+    assertThat(done.message()).isEqualTo("Stopped 1 VM(s).");
+  }
+
+  @Test
+  void openShell_requiresRunningVm() {
+    assertThatThrownBy(() -> engine.openShell("lab1", ShellSize.DEFAULT, null))
+        .isInstanceOf(LabFailedException.class);
+    assertThatThrownBy(() -> engine.openShell("lab1;x", ShellSize.DEFAULT, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+}

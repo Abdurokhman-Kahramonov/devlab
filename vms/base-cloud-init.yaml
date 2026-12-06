@@ -1,0 +1,45 @@
+#cloud-config
+# Shared by every devlab VM (project.md 7.3). CloudInitRenderer adds devlab's SSH public key
+# (to root and every user below), the hostname, and /opt/devlab/lib/check.sh from vm-lib/.
+
+users:
+  - default
+  - name: learner
+    gecos: devlab learner
+    shell: /bin/bash
+    groups: [sudo, adm, systemd-journal]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+
+# devlab runs setup/check as root over SSH, key only.
+disable_root: false
+ssh_pwauth: false
+
+# devlab manages a block in /etc/hosts (names of the other lab VMs); don't let cloud-init
+# rewrite the file on every boot.
+manage_etc_hosts: false
+
+package_update: true
+packages:
+  - curl
+  - jq
+  - vim
+  - nano
+  - net-tools
+  - dnsutils
+  - tcpdump
+  - htop
+  - tree
+  - unzip
+
+write_files:
+  - path: /etc/profile.d/devlab-prompt.sh
+    permissions: "0644"
+    content: |
+      # Friendly prompt: user@vm:dir, with the VM name in bold.
+      if [ -n "$BASH_VERSION" ] && [ -n "$PS1" ]; then
+        PS1='\[\e[1;32m\]\u@\[\e[1;36m\]\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+      fi
+
+runcmd:
+  - mkdir -p /opt/devlab/run

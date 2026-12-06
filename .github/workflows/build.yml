@@ -2,6 +2,7 @@ name: build
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -28,6 +29,8 @@ jobs:
           cache: maven
       - name: Build, test, format check
         run: ./mvnw -B -ntp verify
+      - name: Lab lint (devlab lint labs/)
+        run: java -jar devlab-cli/target/devlab-cli-*-SNAPSHOT.jar lint labs/
 
   lab-lint:
     name: lab lint
@@ -50,4 +53,3 @@ jobs:
         run: |
           shellcheck --version
           git ls-files -z -- '*.sh' | xargs -0 -r shellcheck
-      # `devlab lint labs/` is added here in milestone M1 (step 1.2).

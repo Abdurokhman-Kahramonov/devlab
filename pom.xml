@@ -36,6 +36,8 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <picocli.version>4.7.7</picocli.version>
+        <sshd.version>2.20.1</sshd.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
         <spotless.version>3.12.0</spotless.version>
         <!-- Tests tagged "vm" need real Multipass; run them with -Pvm-tests -->
         <surefire.excludedGroups>vm</surefire.excludedGroups>
@@ -95,6 +97,9 @@
                 <version>${spotless.version}</version>
                 <configuration>
                     <java>
+                        <excludes>
+                            <exclude>**/src/test/resources/**</exclude>
+                        </excludes>
                         <googleJavaFormat/>
                         <removeUnusedImports/>
                     </java>
