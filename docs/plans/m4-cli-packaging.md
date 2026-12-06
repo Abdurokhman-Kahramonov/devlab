@@ -1,6 +1,6 @@
 # Plan: M4 — CLI + packaging → v0.1 release
 
-Status: **in progress** (started 2026-12-07). Steps 1 (JSON API) and 2 (CLI) done.
+Status: **in progress** (started 2026-12-07). Steps 1 (JSON API) and 2 (CLI) done; step 3 (packaging) in review.
 
 ## Goal
 Done when (project.md §14): a person who has never seen the project installs from the GitHub
@@ -53,8 +53,8 @@ required, cookie refused already covered).
   starting the packaged app and calling `/api/course`).
 - `packaging/package.sh <os>` (bash, runs on all GitHub runners) → per OS:
   Windows `.msi` + `.zip`; macOS arm64 + x64 `.dmg` + `.zip`; Linux `.deb` + `.tar.gz`.
-- PATH: `.deb` links `/usr/bin/devlab`; Windows/macOS: README shows the one-line PATH step (custom
-  WiX/pkg scripts later).
+- PATH: the README shows the one-line step per OS for v0.1 (installer scripts that edit PATH later;
+  jpackage has no option for it).
 - `release.yml` on tag `v*`: matrix build → smoke test (start packaged app headless, `/api/course`,
   stop) → `SHA256SUMS` → `gh release create`. Actions pinned by SHA, `contents: write` on the
   release job only.

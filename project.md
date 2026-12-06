@@ -600,13 +600,20 @@ Small apps:
   - Windows: `.msi` (WiX Toolset required on the build machine) + portable `.zip` (app-image).
   - macOS: `.dmg` for arm64 and x64 (separate builds) + portable `.zip`.
   - Linux: `.deb` + `.tar.gz` (app-image). (`.rpm` later.)
-- App name `devlab`, desktop/start-menu shortcut, icon in `packaging/`.
+- App name `devlab`, desktop/start-menu shortcut, icon in `packaging/` (default jpackage icon in v0.1).
+- How (D16): `packaging/package.sh` builds a jlink runtime (`packaging/modules.txt`, from `jdeps`) and
+  one app image: launcher `devlab` = the CLI (`devlab-cli.jar`), plus `devlab-app.jar` and
+  `content/` (`labs/`, `vms/`, `vm-lib/`) in the app folder, passed as `-Ddevlab.app-dir=$APPDIR`.
+  On Windows `devlab` is a console launcher and a second launcher `devlab-ui` (no console, runs
+  `devlab ui`) gets the Start menu and desktop shortcuts. `packaging/smoke-test.sh` starts the
+  packaged CLI, which starts the packaged app, lists the labs and quits.
+- PATH in v0.1: the README shows the one-line step per OS (installers don't change PATH yet).
 - Code signing: **not in v0.1.** README documents the Windows SmartScreen ("More info → Run anyway") and macOS ("Right click → Open") steps. Signing is a later milestone.
 
 ### 12.2 GitHub Actions
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
 - `labs-e2e.yml` (nightly + manual): on a runner with KVM (Linux), install Multipass, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. If GitHub-hosted runners can't run Multipass reliably, use a self-hosted runner — decide in Milestone 5.
-- `release.yml` (on tag `v*`): matrix `windows-latest`, `macos-latest` (arm64), macOS x64 runner, `ubuntu-latest` → build installers → attach to a GitHub Release with checksums (`SHA256SUMS`).
+- `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
 - `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
 
 ### 12.3 Versioning

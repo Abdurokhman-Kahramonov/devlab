@@ -12,6 +12,8 @@
 # Lab data files and the VM helper library are copied into VMs byte for byte.
 labs/**/files/**  text eol=lf
 vm-lib/**         text eol=lf
+# Packaging inputs are read by bash on every OS (a CR in modules.txt breaks jlink).
+packaging/**      text eol=lf
 
 # Windows-only scripts
 *.cmd     text eol=crlf

@@ -1,0 +1,23 @@
+# JDK modules in the bundled runtime (jlink). From `jdeps --print-module-deps` over both jars and
+# their libraries, plus modules that are only loaded at runtime (see the comments).
+java.base
+java.compiler
+java.desktop
+java.instrument
+java.logging
+java.management
+java.naming
+java.net.http
+java.prefs
+java.rmi
+java.scripting
+java.security.jgss
+java.sql
+java.xml
+jdk.jfr
+jdk.management
+jdk.unsupported
+# Runtime-only: Uzbek locale data (UI language), DNS lookups, zip file system (nested jars).
+jdk.localedata
+jdk.naming.dns
+jdk.zipfs
