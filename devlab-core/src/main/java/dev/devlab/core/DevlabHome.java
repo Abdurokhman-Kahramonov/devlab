@@ -69,6 +69,9 @@ public record DevlabHome(Path root) {
       Files.createDirectories(knownHostsDir());
       Files.createDirectories(logsDir());
       Files.createDirectories(cloudInitDir());
+      // Owner-only: logs may hold details of the learner's work, session.json the API token.
+      restrictToOwner(root);
+      restrictToOwner(logsDir());
       restrictToOwner(sshDir());
       return this;
     } catch (IOException e) {

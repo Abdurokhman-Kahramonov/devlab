@@ -1,6 +1,6 @@
 # Plan: M4 — CLI + packaging → v0.1 release
 
-Status: **in progress** (started 2026-12-07). Step 1 (JSON API) done.
+Status: **in progress** (started 2026-12-07). Steps 1 (JSON API) and 2 (CLI) done.
 
 ## Goal
 Done when (project.md §14): a person who has never seen the project installs from the GitHub
@@ -35,7 +35,7 @@ required, cookie refused already covered).
 - `ApiClient`: `java.net.http`, `NO_PROXY`, connect 1 s / request 30 s (check: lab timeout + 30 s),
   Jackson 3. No new dependency.
 - Commands: `ui`, `doctor`, `list`, `start`, `check`, `reset`, `hint <id> [n]`, `vms`, `stop-all`,
-  `lint`. Lab ids accept the short form (`1.4` → `1.4-processes`) when unique.
+  `quit` (added: a background app has no window to close; `POST /api/quit`), `lint`. Lab ids accept the short form (`1.4` → `1.4-processes`) when unique.
 - Start/reset/stop-all print the job log as it grows (poll `/api/jobs/{id}?from=` every 500 ms).
 - Exit codes: 0 ok/PASS, 1 check FAIL, 2 usage, 3 app not reachable or job failed.
 - **Auto-start (D15):** if no instance runs, the CLI starts the app as a separate process: `java`

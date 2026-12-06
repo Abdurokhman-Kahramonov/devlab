@@ -1,5 +1,6 @@
 package dev.devlab.app.web;
 
+import dev.devlab.app.config.AppShutdown;
 import dev.devlab.app.web.LabController.LinkView;
 import dev.devlab.app.web.LabController.VmView;
 import dev.devlab.core.doctor.DoctorReport;
@@ -73,12 +74,16 @@ public class ApiController {
 
   public record JobLogJson(JobJson job, List<String> lines, long next) {}
 
+  public record MessageJson(String message) {}
+
   private final LabEngine engine;
   private final DoctorCache doctor;
+  private final AppShutdown shutdown;
 
-  public ApiController(LabEngine engine, DoctorCache doctor) {
+  public ApiController(LabEngine engine, DoctorCache doctor, AppShutdown shutdown) {
     this.engine = engine;
     this.doctor = doctor;
+    this.shutdown = shutdown;
   }
 
   @GetMapping("/course")
@@ -156,6 +161,15 @@ public class ApiController {
   @GetMapping("/doctor")
   public DoctorReport doctor() {
     return doctor.refresh();
+  }
+
+  /** {@code devlab quit}. VMs are not touched: a running lab can be continued after a restart. */
+  @PostMapping("/quit")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public MessageJson quit() {
+    shutdown.shutdownSoon();
+    return new MessageJson(
+        "devlab is stopping. Lab VMs keep running; stop them with: devlab stop-all");
   }
 
   private static LabJson lab(LabSummary l, Locale locale) {

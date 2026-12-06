@@ -1,4 +1,4 @@
-package dev.devlab.app.config;
+package dev.devlab.core.instance;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -77,6 +77,14 @@ public final class RunningInstance {
       int port = s.path("port").asInt(0);
       long pid = s.path("pid").asLong(0);
       String token = s.path("token").asString("");
+      boolean dead =
+          pid != ProcessHandle.current().pid()
+              && !ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+      if (dead) {
+        // Left behind by a crash. Removing it means a recycled pid can't make it look alive later.
+        Files.deleteIfExists(sessionFile);
+        return Optional.empty();
+      }
       if (port <= 0
           || port > 65535
           || !token.matches(SECRET)

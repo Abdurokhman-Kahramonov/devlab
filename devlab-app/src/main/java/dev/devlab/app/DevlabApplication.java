@@ -1,9 +1,9 @@
 package dev.devlab.app;
 
-import dev.devlab.app.config.Browser;
 import dev.devlab.app.config.PortPicker;
-import dev.devlab.app.config.RunningInstance;
 import dev.devlab.core.DevlabHome;
+import dev.devlab.core.instance.Browser;
+import dev.devlab.core.instance.RunningInstance;
 import java.net.URI;
 import java.util.Map;
 import java.util.Optional;

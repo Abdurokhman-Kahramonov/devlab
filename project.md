@@ -514,6 +514,7 @@ cloud-init/       # rendered cloud-init files per VM
 | POST | `/api/labs/{id}/start` \| `/reset`, `/api/vms/stop-all` | `202` + job; `409` + `jobId` if a VM job already runs |
 | POST | `/api/labs/{id}/check` | Check report |
 | POST | `/api/login-code` | A single-use browser login code (9.4) |
+| POST | `/api/quit` | Stop the app (`devlab quit`); VMs keep running |
 
 `/api/**` accepts only `Authorization: Bearer <master token>`; errors are RFC 9457 problem details,
 never stack traces.
@@ -548,7 +549,7 @@ never stack traces.
 
 ## 10. CLI (devlab-cli)
 
-Thin picocli client. Talks to the running app over HTTP (`/api/...`). If the app isn't running, it starts it in the background (headless, no browser) and waits for readiness.
+Thin picocli client. Talks to the running app over HTTP (`/api/...`). If the app isn't running, it starts it in the background (headless, no browser) and waits for readiness. `devlab` with no command is `devlab ui` (D16). Lab ids may be shortened to their number (`1.4`). Exit codes: 0 OK / lab solved, 1 not solved yet (or doctor/lint problems), 2 bad command line or unknown lab, 3 app unreachable or job failed.
 
 ```
 devlab ui                 # start app (if needed) and open browser
@@ -560,6 +561,7 @@ devlab reset 1.4
 devlab hint 1.4
 devlab vms
 devlab stop-all
+devlab quit               # stop the app (it has no window when the CLI started it)
 devlab lint labs/         # validate lab folders (used by contributors + CI, runs without the app)
 ```
 Packaged in the same installer; the installer adds `devlab` to PATH where the OS allows it.

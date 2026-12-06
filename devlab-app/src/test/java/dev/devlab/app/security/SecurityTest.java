@@ -124,13 +124,15 @@ class SecurityTest {
 
   @Test
   void runningInstance_getsLoginUriFromTheApp() {
-    var login = new dev.devlab.app.config.RunningInstance.Instance(port, token.value()).loginUri();
+    var login =
+        new dev.devlab.core.instance.RunningInstance.Instance(port, token.value()).loginUri();
 
     assertThat(login).isPresent();
     assertThat(login.get().toString())
         .startsWith("http://127.0.0.1:" + port + "/?token=")
         .doesNotContain(token.value());
-    assertThat(new dev.devlab.app.config.RunningInstance.Instance(port, "x".repeat(43)).loginUri())
+    assertThat(
+            new dev.devlab.core.instance.RunningInstance.Instance(port, "x".repeat(43)).loginUri())
         .isEmpty();
   }
 
