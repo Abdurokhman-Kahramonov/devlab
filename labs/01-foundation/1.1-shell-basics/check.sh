@@ -16,7 +16,7 @@ check "~/projects/webapp has src, tests and docs" \
 check "README.md starts with the line '# webapp'" \
   'test "$(head -n 1 "$W/README.md")" = "# webapp"'
 check "docs/report-2026.csv is an exact copy of the report" \
-  'cmp -s "$REPORT" "$W/docs/report-2026.csv"'
+  'test ! -L "$W/docs/report-2026.csv" && cmp -s "$REPORT" "$W/docs/report-2026.csv"'
 check "~/answers/big-file.txt has the path of the big file" \
   'test "$(head -n 1 /home/learner/answers/big-file.txt | tr -d "[:space:]")" = "$BIG"'
 check "everything under ~/projects belongs to learner" \

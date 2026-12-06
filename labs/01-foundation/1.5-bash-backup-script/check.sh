@@ -6,7 +6,9 @@
 source /opt/devlab/lib/check.sh
 
 export S=/home/learner/backup.sh
-as_learner() { (cd /home/learner && sudo -H -u learner "$@"); }
+# The learner's script runs as learner only, never as root, with no stdin and a time limit, so a
+# script that waits for input or loops forever fails its item instead of hanging the check.
+as_learner() { (cd /home/learner && timeout 15 sudo -H -u learner "$@" </dev/null); }
 export -f as_learner
 
 # One real run, shared by the checks below.
@@ -29,6 +31,6 @@ check "it prints the full path of the archive" 'test "${OUT:0:1}" = / && test -f
 check "the archive is DEST_DIR/backup-YYYYmmdd-HHMMSS.tar.gz" \
   '[[ "$OUT" =~ ^$T/backups/backup-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]'
 check "the archive holds the source files" \
-  'tar -tzf "$OUT" | grep -q "notes.txt$" && tar -tzf "$OUT" | grep -q "config/app.conf$"'
+  'test -f "$OUT" && list=$(as_learner tar -tzf "$OUT") && grep -q "notes.txt$" <<<"$list" && grep -q "config/app.conf$" <<<"$list"'
 rm -rf "$T"
 finish

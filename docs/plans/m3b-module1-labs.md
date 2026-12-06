@@ -1,6 +1,6 @@
 # Plan: M3b — Module 1 labs
 
-Status: **in progress** (started 2026-12-07).
+Status: **done** (2026-12-07): all nine labs pass the real-VM cycle.
 
 ## Goal
 Done when: every Module 1 lab (1.1–1.9) passes the real-VM cycle `start → check FAIL → solve →
@@ -63,8 +63,8 @@ disk is a separate small disk, so filling it never breaks the VM.
 ## Steps (PRs)
 1. Engine D13 + D14, validator, `LabCycleVmTest` solve-per-VM, project.md §6.2/§8.3, tests. **Done (#4).**
 2. Labs 1.1–1.5 (single VM, no downloads), course.yaml, sandbox removed. Real-VM cycle green for all five.
-3. Labs 1.6–1.7 (shop).
-4. Labs 1.8–1.9 (two VMs).
+3. Labs 1.6–1.7 (shop), shared installer `vm-lib/shop.sh` (Java 21 from apt, `shop.jar` from `apps-v0.1.0` with SHA-256). Real-VM cycle green (~4 min each).
+4. Labs 1.8–1.9 (two VMs). Real-VM cycle green. (1.9's capture goes to `/tmp/capture.pcap`: tcpdump drops root before writing, so it can't write into the learner's home.)
 Each lab PR: lint + shellcheck (local `shellcheck-py`), real-VM cycle per lab, code review.
 
 ## Tests
