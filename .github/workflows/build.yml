@@ -67,6 +67,8 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          # Own cache key: the verify job saves the shared key first, without the shop's dependencies.
+          cache-dependency-path: apps/shop/pom.xml
       - name: shop (tests incl. PostgreSQL + Redis via Testcontainers)
         run: ./mvnw -B -ntp -f apps/shop/pom.xml verify
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
