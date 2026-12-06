@@ -1,5 +1,7 @@
 package dev.devlab.app;
 
+import dev.devlab.app.config.PortPicker;
+import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -7,6 +9,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class DevlabApplication {
 
   public static void main(String[] args) {
-    SpringApplication.run(DevlabApplication.class, args);
+    SpringApplication app = new SpringApplication(DevlabApplication.class);
+    // Default properties have the lowest precedence: an explicit --server.port still wins.
+    app.setDefaultProperties(Map.of("server.port", PortPicker.pick()));
+    app.run(args);
   }
 }
