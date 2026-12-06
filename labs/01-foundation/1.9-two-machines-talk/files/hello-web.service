@@ -1,0 +1,11 @@
+[Unit]
+Description=Tiny web server for lab 1.9
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m http.server 8000 --directory /srv/www
+Restart=always
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

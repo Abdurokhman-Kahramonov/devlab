@@ -1,0 +1,22 @@
+id: 1.9-two-machines-talk
+module: 1
+order: 9
+title:
+  en: Two machines talk
+  uz: Ikki mashina gaplashadi
+difficulty: medium
+minutes: 25
+requires: [1.8-ports-and-firewall]
+profile: lite
+vms: [lab1, lab2]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 300
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 60
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [networking, dns, ping, curl, tcpdump]

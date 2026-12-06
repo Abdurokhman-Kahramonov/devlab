@@ -612,14 +612,14 @@ Small apps:
 | ID | Task | Check verifies |
 |---|---|---|
 | 1.1-shell-basics | Navigate, create a project folder structure, find files by name/size | Expected dirs/files exist with correct content |
-| 1.2-disk-full | Disk is "full": find what's eating space and clean it safely | Big junk file gone, `/var/log/app` kept, free space > X |
+| 1.2-disk-full | Disk is "full": find what's eating space and clean it safely | Hidden backup gone, `/data/app/logs/app.log` and uploads unchanged, `/data` < 60% used (a separate 300 MB loop disk) |
 | 1.3-users-permissions | Create users/groups, shared folder with correct permissions | `id`, `stat` modes, group membership, setgid on shared dir |
 | 1.4-processes | Find and stop a runaway CPU process; find who holds a file | Process gone, learner wrote PID to answer file |
 | 1.5-bash-backup-script | Write `backup.sh` with args, validation, exit codes, timestamped archive | Script runs with good/bad args, correct exit codes, archive valid |
-| 1.6-systemd-service | Run `shop.jar` as a systemd service, auto-restart, start on boot | Enabled, active, survives `kill -9`, survives reboot |
-| 1.7-journalctl-fix (B) | Service is broken by setup; fix using only logs | Service active, health endpoint OK |
+| 1.6-systemd-service | Run `shop.jar` as a systemd service, auto-restart, start on boot | Enabled (start at boot; no real reboot in the check), active, runs as `shop`, health UP, survives `kill -9` |
+| 1.7-journalctl-fix (B) | Service is broken by setup; fix using only logs | Service active and stays up, health endpoint OK, same jar and user |
 | 1.8-ports-and-firewall | Find which process uses a port; open/close ports with ufw | Correct answers file, ufw rules as required, curl from `lab2` works/blocked |
-| 1.9-two-machines-talk | `lab1` and `lab2`: DNS names, ping, curl, capture an HTTP request with tcpdump | Pcap file contains the request; hosts resolve |
+| 1.9-two-machines-talk | `lab1` and `lab2`: DNS names, ping, curl, capture an HTTP request with tcpdump | `/tmp/capture.pcap` contains `GET /hello.txt` from lab2's IP; `answers/lab2-ip.txt` right |
 
 ### Module 2 — Rented VMs
 2.1 nginx static site · 2.2 nginx reverse proxy to shop · 2.3 local DNS with dnsmasq · 2.4 deploy Go + Python apps as services behind nginx · 2.5 backups with cron + restic · 2.6 VM snapshot & restore · 2.7 PostgreSQL install + users + remote access · 2.8 restore a dropped table from `pg_dump` (B) · 2.9 deploy script with health check + rollback · 2.10 load balancer: web1 + web2, kill one, traffic continues · 2.11 SSH hardening + firewall on all VMs · 2.12 (B) "site down at 3am" multi-cause incident.
