@@ -16,7 +16,7 @@ if command -v cygpath >/dev/null; then
   home=$(cygpath -w "$home")
 fi
 export JAVA_TOOL_OPTIONS="-Ddevlab.home=$home"
-trap '"$devlab" quit >/dev/null 2>&1 || true' EXIT
+trap '"$devlab" quit >/dev/null 2>&1 || true; rm -rf "$home"' EXIT
 
 "$devlab" --version
 out=$("$devlab" list 2>&1) || { echo "$out"; cat "$home/logs/app-console.log" || true; exit 1; }

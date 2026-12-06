@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the devlab app image and installer for the current OS (project.md 12.1, D16):
 #   jlink runtime + devlab-cli.jar (launcher main) + devlab-app.jar + content/ (labs, vms, vm-lib).
-# Usage: packaging/package.sh [VERSION]   (after `./mvnw package`; JAVA_HOME = JDK 25)
+# Usage: packaging/package.sh [VERSION]   (after `./mvnw clean package`; JAVA_HOME = JDK 25)
 # Output: target/dist/devlab-<version>-<os>-<arch>.{zip|tar.gz} and the native installer.
 # Set SKIP_INSTALLER=1 to build only the app image + archive (no WiX needed on Windows).
 set -euo pipefail
@@ -88,7 +88,7 @@ case "$os" in
     # A fixed upgrade code lets a newer MSI replace an older install. Per-user, in the default
     # %LOCALAPPDATA%\devlab (owner-only); no folder chooser: a folder like C:\devlab would be
     # writable by other local users, who could then replace the app.
-    installer_opts=(--type msi --win-per-user-install
+    installer_opts=(--type msi --win-per-user-install --win-menu-group devlab
       --win-upgrade-uuid 7c2a7b3e-5f0e-4d4b-9a51-0d3c9f1e6a21)
     ;;
   macos)

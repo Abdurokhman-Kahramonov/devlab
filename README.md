@@ -70,8 +70,10 @@ Download the file for your system from the
 2. devlab is not signed yet, so macOS blocks it the first time. Open it once; then go to **System
    Settings → Privacy & Security** and click **Open Anyway** next to the devlab message. (On macOS
    13–14 you can also right-click the app → **Open**.)
-3. Optional, for the `devlab` command:
-   `sudo ln -s /Applications/devlab.app/Contents/MacOS/devlab /usr/local/bin/devlab`
+3. Optional, for the `devlab` command, run this once and open a new terminal:
+   ```bash
+   echo 'export PATH="/Applications/devlab.app/Contents/MacOS:$PATH"' >> ~/.zshrc
+   ```
 
 ### Ubuntu/Debian
 ```bash
@@ -147,7 +149,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.1.0                       # app image + installer for this OS (after package)
+packaging/package.sh 0.1.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
