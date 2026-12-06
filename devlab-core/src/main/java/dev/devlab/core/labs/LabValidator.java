@@ -188,8 +188,8 @@ public final class LabValidator {
         problems.add(new LintProblem(file, "VM '" + vm + "' has no definition in vms/"));
       }
     }
-    validateScript("setup", d.setup(), d, lab, problems);
-    validateScript("check", d.check(), d, lab, problems);
+    validateScripts("setup", d.setup(), d, lab, problems);
+    validateScripts("check", d.check(), d, lab, problems);
     for (String hint : d.hints()) {
       requireFileInside(lab.dir(), hint, file, "hint", problems);
     }
@@ -209,16 +209,61 @@ public final class LabValidator {
     }
     requireFileInside(lab.dir(), "README.md", file, "README", problems);
     requireFileInside(lab.dir(), "solution/solve.sh", file, "solution", problems);
+    validateSolveScriptNames(lab.dir(), d, file, problems);
     validateAllScripts(lab.dir(), problems);
+  }
+
+  /** One script or a list (D14); scripts land in one folder per VM, so names must differ there. */
+  private void validateScripts(
+      String key, List<ScriptRef> refs, LabDefinition d, Lab lab, List<LintProblem> problems) {
+    Path file = lab.dir().resolve("lab.yaml");
+    if (refs.isEmpty()) {
+      problems.add(new LintProblem(file, key + " is required"));
+      return;
+    }
+    Set<String> seen = new HashSet<>();
+    for (ScriptRef ref : refs) {
+      validateScript(key, ref, d, lab, problems);
+      if (ref.script() != null) {
+        String name = Path.of(ref.script()).getFileName().toString();
+        if (!seen.add(ref.on() + "/" + name)) {
+          problems.add(
+              new LintProblem(
+                  file, key + ": two scripts named '" + name + "' would run on " + ref.on()));
+        }
+      }
+    }
+  }
+
+  /**
+   * {@code solution/solve-<vm>.sh} must name one of the lab's VMs (LabCycleVmTest runs it there).
+   */
+  private static void validateSolveScriptNames(
+      Path labDir, LabDefinition d, Path file, List<LintProblem> problems) {
+    Path solution = labDir.resolve("solution");
+    if (!Files.isDirectory(solution)) {
+      return;
+    }
+    try (Stream<Path> files = Files.list(solution)) {
+      for (Path f : files.sorted().toList()) {
+        String name = f.getFileName().toString();
+        if (name.startsWith("solve-") && name.endsWith(".sh")) {
+          String vm = name.substring("solve-".length(), name.length() - ".sh".length());
+          if (!d.vms().contains(vm)) {
+            problems.add(
+                new LintProblem(
+                    f, "solve-<vm>.sh must name one of vms " + d.vms() + ", not " + vm));
+          }
+        }
+      }
+    } catch (IOException e) {
+      problems.add(new LintProblem(file, "cannot read solution folder: " + e.getMessage()));
+    }
   }
 
   private void validateScript(
       String key, ScriptRef ref, LabDefinition d, Lab lab, List<LintProblem> problems) {
     Path file = lab.dir().resolve("lab.yaml");
-    if (ref == null) {
-      problems.add(new LintProblem(file, key + " is required"));
-      return;
-    }
     if (ref.on() == null || !d.vms().contains(ref.on())) {
       problems.add(new LintProblem(file, key + ".on must be one of vms " + d.vms()));
     }

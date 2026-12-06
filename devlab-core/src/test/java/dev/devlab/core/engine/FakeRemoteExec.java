@@ -57,6 +57,10 @@ final class FakeRemoteExec implements RemoteExec {
 
   private ExecResult answer(String vm, String command, LogSink log) {
     commands.add(vm + ": " + command);
+    if (command.startsWith("cat " + DefaultLabEngine.LAB_MARKER)) {
+      return new ExecResult(
+          0, uploads.getOrDefault(vm + ":" + DefaultLabEngine.LAB_MARKER, ""), false);
+    }
     for (var e : responses.entrySet()) {
       if (command.contains(e.getKey())) {
         e.getValue().output().lines().forEach(log::line);

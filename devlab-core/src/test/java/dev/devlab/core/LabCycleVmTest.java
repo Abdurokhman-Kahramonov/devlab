@@ -11,6 +11,7 @@ import dev.devlab.core.ssh.ExecResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -84,20 +85,33 @@ class LabCycleVmTest {
         .isFalse();
   }
 
+  /**
+   * Runs {@code solution/solve.sh} on the lab's first VM, then {@code solution/solve-<vm>.sh} on
+   * each VM that has one, in {@code vms} order (D14).
+   */
   private static void solve(String labId) throws Exception {
     Lab lab = core.labs().find(labId).orElseThrow();
-    String vm = lab.definition().check().on();
-    String remotePath = "/opt/devlab/run/" + labId + "/solve.sh";
+    List<String> vms = lab.definition().vms();
+    runSolve(lab, vms.getFirst(), "solve.sh");
+    for (String vm : vms) {
+      if (Files.isRegularFile(lab.dir().resolve("solution/solve-" + vm + ".sh"))) {
+        runSolve(lab, vm, "solve-" + vm + ".sh");
+      }
+    }
+  }
+
+  private static void runSolve(Lab lab, String vm, String script) throws Exception {
+    String remotePath = "/opt/devlab/run/" + lab.id() + "/" + script;
     core.remote()
-        .upload(vm, remotePath, Files.readAllBytes(lab.dir().resolve("solution/solve.sh")), 0700);
+        .upload(vm, remotePath, Files.readAllBytes(lab.dir().resolve("solution/" + script)), 0700);
     ExecResult r =
         core.remote()
             .exec(
                 vm,
                 "bash " + remotePath,
                 Duration.ofMinutes(10),
-                line -> System.out.println("[solve] " + line));
-    assertThat(r.ok()).as("solve.sh failed: " + r.output()).isTrue();
+                line -> System.out.println("[" + script + "@" + vm + "] " + line));
+    assertThat(r.ok()).as(script + " on " + vm + " failed: " + r.output()).isTrue();
   }
 
   static Job await(Job job, Duration timeout) {

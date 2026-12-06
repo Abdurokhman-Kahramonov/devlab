@@ -254,11 +254,22 @@ links:                           # optional: buttons shown in UI when lab is run
 tags: [systemd, journalctl]
 ```
 
+`setup` and `check` may also be a **list** of `{on, script, timeoutSeconds}` when a lab spans VMs
+(decision D14): setup scripts run in list order; every check script runs and the results are
+joined; the lab passes only if all of them pass. Example:
+```yaml
+check:
+  - { on: lab1, script: check.sh, timeoutSeconds: 120 }
+  - { on: lab2, script: check-lab2.sh, timeoutSeconds: 60 }
+```
+
 Validation rules (`LabValidator`, also run in CI):
 - `id` matches folder name and the pattern `^\d+\.\d+-[a-z0-9-]+$`.
 - All referenced files exist. All VMs in `vms` exist in `vms/`. `setup.on` / `check.on` ∈ `vms`.
 - `title.en` required; other languages optional.
 - Scripts start with `#!/usr/bin/env bash` and contain no CRLF.
+- No two scripts with the same file name on the same VM (they share `/opt/devlab/run/<labId>/`).
+- `solution/solve.sh` is required; `solution/solve-<vm>.sh` (optional) must name one of `vms`.
 
 ### 6.3 Check script protocol
 `check.sh` runs as root inside the VM. It sources the helper library and prints **one line per requirement**:
@@ -318,7 +329,10 @@ finish
 - May reach other lab VMs by name (`/etc/hosts` is synced before setup runs).
 
 ### 6.5 Solution script
-`solution/solve.sh` runs inside the VM and solves the lab. Used only by CI (`labs-e2e.yml`): `start → check must FAIL → solve → check must PASS`. Never shown in the UI.
+`solution/solve.sh` runs inside the lab's first VM and solves the lab; for multi-VM labs,
+`solution/solve-<vm>.sh` then runs on that VM (in `vms` order). Used only by the real-VM test
+(`LabCycleVmTest`, reused by `labs-e2e.yml`): `start → check must FAIL → solve → check must PASS`.
+Never shown in the UI.
 
 ### 6.6 Languages
 UI and labs support English (`en`) and Uzbek (`uz`). README files: `README.md` (en, required), `README.uz.md` (optional). UI falls back to English when a translation is missing. UI strings live in Spring `messages.properties` / `messages_uz.properties`.
@@ -396,13 +410,19 @@ public interface VmProvider {                          // MultipassProvider is t
 2. Stop running devlab VMs not in `lab.vms`.
 3. For each VM in `lab.vms`:
    - missing → `launch` with merged cloud-init, wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
-   - exists → start if stopped; restore `clean` snapshot **only on reset**, not on every start (a learner may continue where they left off).
-4. Sync `/etc/hosts` in all lab VMs (`HostsFileSync`).
-5. Copy `setup.sh` (+ `vm-lib/`) to `/opt/devlab/run/<labId>/` on `setup.on`, run it as root, stream output.
-6. Mark lab `IN_PROGRESS` in progress store.
+   - exists → start if stopped.
+4. Decision D13: each VM holds a marker `/opt/devlab/run/current-lab` (written after setup). If no VM
+   was just created and every lab VM's marker is this lab → **resume**: no setup, the learner
+   continues where they left off. Otherwise restore every lab VM that wasn't just created to `clean`
+   (or recreate it), so the lab always starts on clean VMs.
+5. Sync `/etc/hosts` in all lab VMs (`HostsFileSync`).
+6. Unless resuming: copy `vm-lib/` to every lab VM and each setup script to `/opt/devlab/run/<labId>/`
+   on its VM, run them as root in order, stream output; then write the marker on every lab VM.
+7. Mark lab `IN_PROGRESS` in progress store.
 
 ### 8.4 Reset flow
-- Snapshots supported → stop VM, restore `clean`, start, then run start flow from step 4.
+- Snapshots supported → stop VM, restore `clean`, start, then run start flow from step 5 (always
+  with setup).
 - Not supported → delete + relaunch (slower; show a warning with expected time).
 
 ### 8.5 Check flow
@@ -721,3 +741,5 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D10 | UI settings | `~/.devlab/config.yaml` (`profile`, `language`); the UI language comes from settings, not the browser. Settings also offers "delete all devlab VMs" (`LabEngine.deleteAllVms`) so a new profile can take effect. | One user, one machine; resizing VMs needs a recreate. |
 | D11 | shop without services | `apps/shop` runs with **no external services by default**: `DB_URL` unset → in-memory H2, `REDIS_HOST` unset → in-process cache. Setting them switches to PostgreSQL / Redis without a rebuild. | Module 1 labs run only the jar on a 1–2 GB VM; later modules set the env vars. |
 | D12 | shop Java level | `apps/shop` targets **Java 21** (`maven.compiler.release=21`), built with JDK 25. | Ubuntu 24.04 ships `openjdk-21-jre-headless`, so labs install Java from the Ubuntu archive with no extra download. |
+| D13 | Lab state on Start | Each lab VM holds a marker of the lab it was last set up for. Start resumes (no setup) when every lab VM is on this lab; otherwise it restores the lab VMs to `clean` and runs setup. | Labs never start on a VM another lab changed, and Start never undoes a learner's fixes in break-fix labs. |
+| D14 | Multi-VM labs | `setup`/`check` accept one script or a list on several VMs; `solution/solve-<vm>.sh` per VM. | Lab 1.8 checks from `lab2`; Module 2 sets up load balancer + web VMs. |
