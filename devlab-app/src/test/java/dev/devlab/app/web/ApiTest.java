@@ -1,12 +1,14 @@
 package dev.devlab.app.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.devlab.app.RawHttp;
 import dev.devlab.app.RawHttp.Response;
 import dev.devlab.app.TestHome;
 import dev.devlab.app.TestVms;
+import dev.devlab.app.config.AppShutdown;
 import dev.devlab.app.security.SessionToken;
 import dev.devlab.core.engine.LabEngine;
 import dev.devlab.core.model.Job;
@@ -49,6 +51,7 @@ class ApiTest {
   @Autowired SessionToken token;
   @Autowired LabEngine engine;
   @MockitoBean VmProvider vms;
+  @MockitoBean AppShutdown shutdown;
 
   @BeforeEach
   void healthy() {
@@ -179,6 +182,15 @@ class ApiTest {
 
     assertThat(r.status()).isEqualTo(202);
     assertThat(json(r).get("id").asString()).matches("[0-9a-f]{16}");
+  }
+
+  @Test
+  void quit_stopsTheApp() throws Exception {
+    Response r = call("POST", "/api/quit");
+
+    assertThat(r.status()).isEqualTo(202);
+    assertThat(json(r).get("message").asString()).contains("stopping");
+    verify(shutdown).shutdownSoon();
   }
 
   @Test

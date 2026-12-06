@@ -1,4 +1,4 @@
-package dev.devlab.app.config;
+package dev.devlab.core.instance;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;

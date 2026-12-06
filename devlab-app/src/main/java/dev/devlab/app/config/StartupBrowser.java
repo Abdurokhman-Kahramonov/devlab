@@ -1,6 +1,7 @@
 package dev.devlab.app.config;
 
 import dev.devlab.app.security.SessionToken;
+import dev.devlab.core.instance.Browser;
 import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
