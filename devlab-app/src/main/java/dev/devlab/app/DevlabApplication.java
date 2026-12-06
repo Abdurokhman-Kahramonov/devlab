@@ -14,10 +14,17 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class DevlabApplication {
 
   public static void main(String[] args) {
-    Optional<URI> running = RunningInstance.find(DevlabHome.resolveDefault().sessionFile());
+    Optional<RunningInstance.Instance> running =
+        RunningInstance.find(DevlabHome.resolveDefault().sessionFile());
     if (running.isPresent()) {
       System.out.println("devlab is already running.");
-      Browser.open(running.get());
+      Optional<URI> login = running.get().loginUri();
+      if (login.isPresent()) {
+        Browser.open(login.get());
+      } else {
+        System.out.println(
+            "Could not get a login link from it. Close the devlab window/process and start it again.");
+      }
       return;
     }
     SpringApplication app = new SpringApplication(DevlabApplication.class);

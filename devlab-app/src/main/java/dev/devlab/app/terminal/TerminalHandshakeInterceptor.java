@@ -47,7 +47,7 @@ public class TerminalHandshakeInterceptor implements HandshakeInterceptor {
       for (String part : header.split(";")) {
         String p = part.trim();
         if (p.startsWith(SessionToken.COOKIE + "=")
-            && token.matches(p.substring(SessionToken.COOKIE.length() + 1))) {
+            && token.matchesCookie(p.substring(SessionToken.COOKIE.length() + 1))) {
           return true;
         }
       }

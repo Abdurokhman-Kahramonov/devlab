@@ -37,7 +37,7 @@ public class OriginFilter extends OncePerRequestFilter {
       } else if (referer != null) {
         ok = LocalOrigins.isAllowedOrigin(referer, port);
       } else {
-        ok = tokens.hasValidBearer(request, request.getRequestURI());
+        ok = tokens.hasValidBearer(request, TokenFilter.servletPath(request));
       }
       if (!ok) {
         Responses.reject(

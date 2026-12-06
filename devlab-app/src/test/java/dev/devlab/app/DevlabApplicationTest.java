@@ -46,7 +46,7 @@ class DevlabApplicationTest {
             port,
             "GET",
             "/?skipSetup=true",
-            "Cookie: " + SessionToken.COOKIE + "=" + token.value());
+            "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue());
 
     assertThat(r.status()).isEqualTo(200);
     assertThat(r.body()).contains("Demo lab");

@@ -120,7 +120,7 @@ class TerminalTest {
       b.header("Origin", origin);
     }
     if (withCookie) {
-      b.header("Cookie", SessionToken.COOKIE + "=" + token.value());
+      b.header("Cookie", SessionToken.COOKIE + "=" + token.cookieValue());
     }
     return b.buildAsync(URI.create("ws://127.0.0.1:" + port + "/ws/terminal?" + query), client)
         .orTimeout(10, TimeUnit.SECONDS)

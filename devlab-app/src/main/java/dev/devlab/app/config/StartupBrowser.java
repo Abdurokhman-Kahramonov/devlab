@@ -26,6 +26,13 @@ public class StartupBrowser {
       return;
     }
     int port = web.getWebServer().getPort();
-    Browser.open(URI.create("http://127.0.0.1:" + port + "/?token=" + token.value()));
+    Browser.open(
+        URI.create(
+            "http://127.0.0.1:"
+                + port
+                + "/?"
+                + SessionToken.QUERY_PARAM
+                + "="
+                + token.issueLoginCode()));
   }
 }

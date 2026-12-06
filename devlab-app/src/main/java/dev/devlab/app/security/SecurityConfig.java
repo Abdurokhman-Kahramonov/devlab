@@ -4,9 +4,20 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Order matters: Host first (cheapest, blocks rebinding), then the token, then Origin. */
+/**
+ * Order matters: security headers on everything (rejections too), then Host (cheapest, blocks
+ * rebinding), then the token, then Origin.
+ */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
+
+  @Bean
+  FilterRegistrationBean<SecurityHeadersFilter> securityHeadersFilter() {
+    FilterRegistrationBean<SecurityHeadersFilter> r =
+        new FilterRegistrationBean<>(new SecurityHeadersFilter());
+    r.setOrder(-1);
+    return r;
+  }
 
   @Bean
   FilterRegistrationBean<HostHeaderFilter> hostHeaderFilter() {
