@@ -507,8 +507,14 @@ cloud-init/       # rendered cloud-init files per VM
 | GET | `/setup` | Doctor page |
 | GET/POST | `/settings` | Settings |
 | WS | `/ws/terminal?vm={name}&cols=&rows=` | Terminal stream |
-| GET | `/api/course`, `/api/labs/{id}`, `/api/jobs/{id}` | JSON for CLI |
-| POST | `/api/labs/{id}/start` \| `/reset` \| `/check` | JSON for CLI |
+| GET | `/api/course`, `/api/labs/{id}`, `/api/labs/{id}/hints/{n}` (Markdown), `/api/vms`, `/api/doctor` | JSON for CLI |
+| GET | `/api/jobs/{id}?from=N` | Job status + log lines from absolute line `N`; the CLI polls with the returned `next` |
+| POST | `/api/labs/{id}/start` \| `/reset`, `/api/vms/stop-all` | `202` + job; `409` + `jobId` if a VM job already runs |
+| POST | `/api/labs/{id}/check` | Check report |
+| POST | `/api/login-code` | A single-use browser login code (9.4) |
+
+`/api/**` accepts only `Authorization: Bearer <master token>`; errors are RFC 9457 problem details,
+never stack traces.
 
 ### 9.3 Terminal WebSocket protocol
 - Client → server: binary/text frames = keystrokes; JSON control message `{"type":"resize","cols":120,"rows":32}`.
@@ -750,3 +756,5 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D12 | shop Java level | `apps/shop` targets **Java 21** (`maven.compiler.release=21`), built with JDK 25. | Ubuntu 24.04 ships `openjdk-21-jre-headless`, so labs install Java from the Ubuntu archive with no extra download. |
 | D13 | Lab state on Start | Each lab VM holds a marker of the lab it was last set up for. Start resumes (no setup) when every lab VM is on this lab; otherwise it restores the lab VMs to `clean` and runs setup. | Labs never start on a VM another lab changed, and Start never undoes a learner's fixes in break-fix labs. |
 | D14 | Multi-VM labs | `setup`/`check` accept one script or a list on several VMs; `solution/solve-<vm>.sh` per VM. | Lab 1.8 checks from `lab2`; Module 2 sets up load balancer + web VMs. |
+| D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
+| D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |

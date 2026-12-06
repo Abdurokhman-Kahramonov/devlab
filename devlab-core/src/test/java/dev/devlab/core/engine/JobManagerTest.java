@@ -194,6 +194,36 @@ class JobManagerTest {
     List<String> lines = jm.lines(job.id());
     assertThat(lines).hasSize(JobManager.MAX_LINES);
     assertThat(lines.getFirst()).isEqualTo("line 10");
+
+    // Offsets are absolute: the 10 dropped lines still count.
+    LogSlice fromStart = jm.lines(job.id(), 0);
+    assertThat(fromStart.lines().getFirst()).isEqualTo("line 10");
+    assertThat(fromStart.next()).isEqualTo(10 + lines.size());
+    LogSlice tail = jm.lines(job.id(), JobManager.MAX_LINES + 5);
+    assertThat(tail.lines().getFirst()).isEqualTo("line " + (JobManager.MAX_LINES + 5));
+    assertThat(jm.lines(job.id(), fromStart.next()).lines()).isEmpty();
+  }
+
+  @Test
+  void linesFrom_pollsOnlyNewLines() {
+    JobManager jm = jobs();
+    Job job =
+        jm.submit(
+            JobType.START,
+            "1.1-x",
+            log -> {
+              log.line("a");
+              log.line("b");
+              return "ok";
+            });
+    await(jm, job.id());
+
+    LogSlice all = jm.lines(job.id(), 0);
+    assertThat(all.lines()).startsWith("a", "b");
+    LogSlice rest = jm.lines(job.id(), 1);
+    assertThat(rest.lines().getFirst()).isEqualTo("b");
+    assertThat(rest.next()).isEqualTo(all.next());
+    assertThat(jm.lines("nope", 3)).isEqualTo(new LogSlice(List.of(), 3));
   }
 
   @Test

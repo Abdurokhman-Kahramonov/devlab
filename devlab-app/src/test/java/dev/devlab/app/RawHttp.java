@@ -57,8 +57,34 @@ public final class RawHttp {
       int split = text.indexOf("\r\n\r\n");
       String[] head = text.substring(0, split).split("\r\n");
       List<String> headers = new ArrayList<>(List.of(head).subList(1, head.length));
+      String body = text.substring(split + 4);
+      boolean chunked =
+          headers.stream()
+              .anyMatch(h -> h.toLowerCase(Locale.ROOT).equals("transfer-encoding: chunked"));
       return new Response(
-          Integer.parseInt(head[0].split(" ")[1]), headers, text.substring(split + 4));
+          Integer.parseInt(head[0].split(" ")[1]), headers, chunked ? dechunk(body) : body);
     }
+  }
+
+  /** Decodes a chunked body (sizes are hex lines; the chunk data may contain CRLF). */
+  static String dechunk(String body) {
+    StringBuilder out = new StringBuilder();
+    int pos = 0;
+    while (pos < body.length()) {
+      int eol = body.indexOf("\r\n", pos);
+      if (eol < 0) {
+        break;
+      }
+      int size = Integer.parseInt(body.substring(pos, eol).split(";")[0].trim(), 16);
+      if (size == 0) {
+        break;
+      }
+      // Sizes count bytes; bodies here are ASCII/UTF-8 text, so convert through bytes.
+      byte[] rest = body.substring(eol + 2).getBytes(StandardCharsets.UTF_8);
+      String chunk = new String(rest, 0, size, StandardCharsets.UTF_8);
+      out.append(chunk);
+      pos = eol + 2 + chunk.length() + 2;
+    }
+    return out.toString();
   }
 }
