@@ -3,15 +3,18 @@ package dev.devlab.app.web;
 import dev.devlab.core.engine.LabDetail;
 import dev.devlab.core.engine.LabEngine;
 import dev.devlab.core.model.CheckReport;
+import dev.devlab.core.model.Course;
 import dev.devlab.core.model.Job;
 import dev.devlab.core.model.LabDefinition;
 import dev.devlab.core.model.LabLink;
+import dev.devlab.core.model.LabStatus;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
@@ -45,6 +48,8 @@ public class LabController {
     List<LinkView> links = linkViews(detail.lab().definition(), status);
     model.addAttribute("detail", detail);
     model.addAttribute("lab", detail.lab().definition());
+    model.addAttribute(
+        "missingRequires", missingRequires(detail.lab().definition().requires(), engine.course()));
     model.addAttribute("readmeHtml", markdown.toHtml(detail.readme()));
     model.addAttribute("vms", vms);
     model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
@@ -52,6 +57,20 @@ public class LabController {
     model.addAttribute("job", engine.jobs().running().orElse(null));
     model.addAttribute("active", "map");
     return "lesson";
+  }
+
+  /** The recommended labs the learner hasn't completed yet; done ones aren't worth a note. */
+  static List<String> missingRequires(List<String> requires, Course course) {
+    if (requires.isEmpty()) {
+      return requires;
+    }
+    Set<String> done =
+        course.modules().stream()
+            .flatMap(m -> m.labs().stream())
+            .filter(l -> l.status() == LabStatus.COMPLETED)
+            .map(Course.LabSummary::id)
+            .collect(Collectors.toSet());
+    return requires.stream().filter(r -> !done.contains(r)).toList();
   }
 
   @PostMapping("/labs/{id}/start")

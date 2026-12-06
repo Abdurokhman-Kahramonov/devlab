@@ -10,7 +10,7 @@
       <span th:text="#{lab.minutes(${lab.minutes})}">10 min</span> ·
       <span th:text="#{${'status.' + detail.progress.status}}">Not started</span>
     </p>
-    <p class="note" th:unless="${#lists.isEmpty(lab.requires)}" th:text="#{lab.requires(${#strings.listJoin(lab.requires, ', ')})}">Recommended first</p>
+    <p class="note" th:unless="${#lists.isEmpty(missingRequires)}" th:text="#{lab.requires(${#strings.listJoin(missingRequires, ', ')})}">Recommended first</p>
     <article class="readme" th:utext="${readmeHtml}">README</article>
 
     <section th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
