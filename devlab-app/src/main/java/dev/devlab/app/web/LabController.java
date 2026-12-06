@@ -1,0 +1,102 @@
+package dev.devlab.app.web;
+
+import dev.devlab.core.engine.LabDetail;
+import dev.devlab.core.engine.LabEngine;
+import dev.devlab.core.model.CheckReport;
+import dev.devlab.core.model.Job;
+import dev.devlab.core.model.LabLink;
+import dev.devlab.core.model.VmState;
+import dev.devlab.core.model.VmStatus;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+
+@Controller
+public class LabController {
+
+  /** A lab VM as the lesson page shows it. */
+  public record VmView(String name, boolean running, String ip) {}
+
+  /** A {@code links:} entry resolved to a URL (only when its VM runs). */
+  public record LinkView(String label, String url) {}
+
+  private final LabEngine engine;
+  private final MarkdownRenderer markdown;
+
+  public LabController(LabEngine engine, MarkdownRenderer markdown) {
+    this.engine = engine;
+    this.markdown = markdown;
+  }
+
+  @GetMapping("/labs/{id}")
+  public String lesson(@PathVariable String id, Locale locale, Model model) {
+    LabDetail detail = engine.lab(id, locale);
+    Map<String, VmStatus> status =
+        engine.vms().stream().collect(Collectors.toMap(VmStatus::name, Function.identity()));
+    List<VmView> vms = new ArrayList<>();
+    for (String name : detail.lab().definition().vms()) {
+      VmStatus s = status.get(name);
+      vms.add(
+          new VmView(name, s != null && s.state() == VmState.RUNNING, s == null ? null : s.ipv4()));
+    }
+    List<LinkView> links = new ArrayList<>();
+    for (LabLink l : detail.lab().definition().links()) {
+      VmStatus s = status.get(l.vm());
+      if (s != null && s.state() == VmState.RUNNING && s.ipv4() != null) {
+        links.add(
+            new LinkView(
+                l.label(),
+                "http://" + s.ipv4() + ":" + l.port() + (l.path() == null ? "/" : l.path())));
+      }
+    }
+    model.addAttribute("detail", detail);
+    model.addAttribute("lab", detail.lab().definition());
+    model.addAttribute("readmeHtml", markdown.toHtml(detail.readme()));
+    model.addAttribute("vms", vms);
+    model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
+    model.addAttribute("links", links);
+    model.addAttribute("job", engine.jobs().running().orElse(null));
+    model.addAttribute("active", "map");
+    return "lesson";
+  }
+
+  @PostMapping("/labs/{id}/start")
+  public String start(@PathVariable String id, Model model) {
+    return panel(engine.start(id), model);
+  }
+
+  @PostMapping("/labs/{id}/reset")
+  public String reset(@PathVariable String id, Model model) {
+    return panel(engine.reset(id), model);
+  }
+
+  @PostMapping("/labs/{id}/check")
+  public String check(@PathVariable String id, Model model) {
+    CheckReport report = engine.check(id);
+    model.addAttribute("report", report);
+    return "fragments/check-results :: results";
+  }
+
+  @GetMapping("/labs/{id}/hints/{n}")
+  public String hint(@PathVariable String id, @PathVariable int n, Locale locale, Model model) {
+    LabDetail detail = engine.lab(id, locale);
+    model.addAttribute("labId", id);
+    model.addAttribute("n", n);
+    model.addAttribute("hintHtml", markdown.toHtml(engine.hint(id, n, locale)));
+    model.addAttribute("next", n < detail.hintCount() ? n + 1 : null);
+    return "fragments/hint :: hint";
+  }
+
+  static String panel(Job job, Model model) {
+    model.addAttribute("job", job);
+    return "fragments/log-panel :: panel";
+  }
+}

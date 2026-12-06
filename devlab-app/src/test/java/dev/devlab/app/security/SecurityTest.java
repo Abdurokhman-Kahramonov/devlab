@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.devlab.app.RawHttp;
 import dev.devlab.app.RawHttp.Response;
 import dev.devlab.app.TestHome;
+import dev.devlab.core.vm.VmProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** project.md 9.4, end to end against the real embedded server. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -29,6 +31,12 @@ class SecurityTest {
   int port;
 
   @Autowired SessionToken token;
+  @MockitoBean VmProvider vms;
+
+  @org.junit.jupiter.api.BeforeEach
+  void stubVms() {
+    dev.devlab.app.TestVms.healthy(vms);
+  }
 
   String cookie() {
     return "Cookie: " + SessionToken.COOKIE + "=" + token.value();
@@ -44,7 +52,10 @@ class SecurityTest {
 
   @Test
   void wrongCookie_isRejected() throws Exception {
-    assertThat(RawHttp.send(port, "GET", "/", "Cookie: " + SessionToken.COOKIE + "=nope").status())
+    assertThat(
+            RawHttp.send(
+                    port, "GET", "/?skipSetup=true", "Cookie: " + SessionToken.COOKIE + "=nope")
+                .status())
         .isEqualTo(401);
   }
 

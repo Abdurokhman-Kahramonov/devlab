@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{layout :: head(#{setup.title})}"></head>
+<body>
+<header th:replace="~{layout :: header}"></header>
+<main class="page">
+  <h1 th:text="#{setup.title}">Setup</h1>
+  <p th:text="#{setup.intro}">intro</p>
+  <ul class="doctor">
+    <li th:each="c : ${report.checks}" th:classappend="${'lvl-' + c.level}">
+      <span class="lvl" aria-hidden="true" th:text="${c.level.name() == 'OK'} ? '✓' : (${c.level.name() == 'WARN'} ? '!' : '✗')">✓</span>
+      <span class="sr-only" th:text="${c.level}">OK</span>
+      <div>
+        <strong th:text="${c.title}">Check</strong> — <span th:text="${c.detail}">detail</span>
+        <p class="fix" th:unless="${#strings.isEmpty(c.fix)}" th:text="${c.fix}">fix</p>
+      </div>
+    </li>
+  </ul>
+  <p class="note" th:if="${report.hasBlockingFailures()}" th:text="#{setup.blocking}">Fix items</p>
+  <p class="muted" th:text="#{setup.profile(${report.recommendedProfile})}">profile</p>
+  <p>
+    <a class="button secondary" th:href="@{/setup}" th:text="#{setup.recheck}">Check again</a>
+    <a class="button primary" th:href="@{/(skipSetup=${report.hasBlockingFailures()})}" th:text="#{setup.continue}">Continue</a>
+  </p>
+</main>
+</body>
+</html>

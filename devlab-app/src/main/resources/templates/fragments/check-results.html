@@ -1,0 +1,10 @@
+<div th:fragment="results" class="check-results" th:classappend="${report.passed} ? 'passed' : 'failed'">
+  <p class="summary" th:text="${report.passed} ? #{check.passed} : #{check.failed}">summary</p>
+  <ul>
+    <li th:each="i : ${report.items}" th:classappend="${'c-' + i.status}">
+      <span class="mark" aria-hidden="true" th:text="${i.status.name() == 'PASS'} ? '✓' : (${i.status.name() == 'FAIL'} ? '✗' : 'i')">✓</span>
+      <span class="sr-only" th:text="${i.status}">PASS</span>
+      <span th:text="${i.message}">message</span>
+    </li>
+  </ul>
+</div>

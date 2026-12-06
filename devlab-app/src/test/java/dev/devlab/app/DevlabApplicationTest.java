@@ -3,6 +3,7 @@ package dev.devlab.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.devlab.app.security.SessionToken;
+import dev.devlab.core.vm.VmProvider;
 import java.net.InetAddress;
 import org.apache.catalina.connector.Connector;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 // server.address=0.0.0.0 simulates a user (or a bad config) trying to expose devlab on the network.
 @SpringBootTest(
@@ -30,14 +32,24 @@ class DevlabApplicationTest {
 
   @Autowired WebServerApplicationContext context;
   @Autowired SessionToken token;
+  @MockitoBean VmProvider vms;
+
+  @org.junit.jupiter.api.BeforeEach
+  void stubVms() {
+    dev.devlab.app.TestVms.healthy(vms);
+  }
 
   @Test
-  void home_servesHelloPage_withSessionCookie() throws Exception {
+  void home_servesCourseMap_withSessionCookie() throws Exception {
     RawHttp.Response r =
-        RawHttp.send(port, "GET", "/", "Cookie: " + SessionToken.COOKIE + "=" + token.value());
+        RawHttp.send(
+            port,
+            "GET",
+            "/?skipSetup=true",
+            "Cookie: " + SessionToken.COOKIE + "=" + token.value());
 
     assertThat(r.status()).isEqualTo(200);
-    assertThat(r.body()).contains("Hello devlab");
+    assertThat(r.body()).contains("Demo lab");
   }
 
   @Test

@@ -1,0 +1,5 @@
+formatVersion: 1
+modules:
+  - id: 1
+    dir: 01-basics
+    title: { en: "Basics", uz: "Asoslar" }

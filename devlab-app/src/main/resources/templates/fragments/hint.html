@@ -1,0 +1,9 @@
+<th:block th:fragment="hint">
+  <div class="hint">
+    <strong th:text="${n} + '.'">1.</strong>
+    <div th:utext="${hintHtml}">hint</div>
+  </div>
+  <button th:if="${next != null}" type="button" class="secondary"
+          th:attr="hx-get=@{/labs/{id}/hints/{n}(id=${labId},n=${next})}" hx-target="this" hx-swap="outerHTML"
+          th:text="#{lab.hint(${next})}">Show hint 2</button>
+</th:block>
