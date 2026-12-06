@@ -49,20 +49,17 @@ cp -r "$ROOT/labs" "$ROOT/vms" "$ROOT/vm-lib" "$WORK/input/content/"
 # The CLI jar's manifest finds its libraries as lib/devlab-core-<version>.jar etc.
 
 echo "== App image (jpackage)"
-# Arrays are expanded as ${a[@]+"${a[@]}"}: macOS ships bash 3.2, where an empty "${a[@]}" is an
-# unbound variable under set -u.
-image_opts=()
-if [ "$os" = windows ]; then
-  image_opts+=(--win-console --add-launcher "devlab-ui=$ROOT/packaging/devlab-ui.properties")
-fi
+# The app itself: used for the app image, and on Windows for the MSI too (see Installer).
 # $APPDIR is expanded by the jpackage launcher at run time, not by this shell.
 # shellcheck disable=SC2016
-"$JDK_BIN/jpackage" --type app-image --name devlab --app-version "$app_version" \
-  --vendor devlab --description "devlab, a free local DevOps lab" \
-  --input "$WORK/input" --main-jar devlab-cli.jar --main-class dev.devlab.cli.DevlabCli \
-  --runtime-image "$WORK/runtime" \
-  --java-options '-Ddevlab.app-dir=$APPDIR' \
-  --dest "$WORK/image" ${image_opts[@]+"${image_opts[@]}"}
+app_opts=(--name devlab --app-version "$app_version" --vendor devlab
+  --description "devlab, a free local DevOps lab"
+  --input "$WORK/input" --main-jar devlab-cli.jar --main-class dev.devlab.cli.DevlabCli
+  --runtime-image "$WORK/runtime" --java-options '-Ddevlab.app-dir=$APPDIR')
+if [ "$os" = windows ]; then
+  app_opts+=(--win-console --add-launcher "devlab-ui=$ROOT/packaging/devlab-ui.properties")
+fi
+"$JDK_BIN/jpackage" --type app-image "${app_opts[@]}" --dest "$WORK/image"
 
 echo "== Archive"
 cd "$WORK/image"
@@ -81,10 +78,14 @@ if [ "${SKIP_INSTALLER:-0}" = 1 ]; then
 fi
 
 echo "== Installer"
-app_image="$WORK/image/devlab"
+from=(--app-image "$WORK/image/devlab")
 installer_opts=()
 case "$os" in
   windows)
+    # Built from the app definition, not the app image: from an app image, jpackage (JDK 25) loses
+    # the devlab-ui launcher's own shortcut settings, and the only fallback (--win-shortcut) would
+    # give the console launcher shortcuts too.
+    from=("${app_opts[@]}")
     # A fixed upgrade code lets a newer MSI replace an older install. Per-user, in the default
     # %LOCALAPPDATA%\devlab (owner-only); no folder chooser: a folder like C:\devlab would be
     # writable by other local users, who could then replace the app.
@@ -92,7 +93,7 @@ case "$os" in
       --win-upgrade-uuid 7c2a7b3e-5f0e-4d4b-9a51-0d3c9f1e6a21)
     ;;
   macos)
-    app_image="$WORK/image/devlab.app"
+    from=(--app-image "$WORK/image/devlab.app")
     installer_opts=(--type dmg)
     ;;
   linux)
@@ -100,9 +101,13 @@ case "$os" in
       --linux-app-category devel --linux-deb-maintainer "devlab <noreply@github.com>")
     ;;
 esac
-"$JDK_BIN/jpackage" --name devlab --app-version "$app_version" --vendor devlab \
-  --description "devlab, a free local DevOps lab" \
-  --app-image "$app_image" --dest "$WORK/installer" "${installer_opts[@]}"
+if [ "$os" = windows ]; then
+  "$JDK_BIN/jpackage" "${from[@]}" --dest "$WORK/installer" "${installer_opts[@]}"
+else
+  "$JDK_BIN/jpackage" --name devlab --app-version "$app_version" --vendor devlab \
+    --description "devlab, a free local DevOps lab" \
+    "${from[@]}" --dest "$WORK/installer" "${installer_opts[@]}"
+fi
 for f in "$WORK"/installer/*; do
   ext="${f##*.}"
   cp "$f" "$OUT/$name.$ext"

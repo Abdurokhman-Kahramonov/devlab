@@ -57,6 +57,10 @@ jobs:
         run: packaging/package.sh "$VERSION"
       - name: Smoke test
         run: packaging/smoke-test.sh
+      - name: Check MSI shortcuts
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: packaging/check-msi.ps1 (Get-ChildItem target/dist/*.msi | Select-Object -First 1).FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.os }}
