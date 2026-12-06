@@ -1,5 +1,6 @@
 # Multipass output fixtures
 
-Provenance: written from Multipass's documented `--format json` output (1.14–1.17) because Multipass
-was not installed on the dev machine when M1 started. **Replace each file with real captured output**
-(`multipass <cmd> --format json > file`) in M1 step 9 and note the Multipass version + OS here.
+- `*-real-*.json`, `version.json`, `list-empty.json`: **captured** from Multipass 1.17.0+win, HCS
+  driver, Windows 11 Pro (2026-12-06).
+- `list.json`, `info.json`: hand-written in the same format to cover running VMs, several IPs, and
+  VMs devlab must ignore. Replace with captures from a running VM when convenient.

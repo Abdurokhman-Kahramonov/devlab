@@ -67,7 +67,13 @@ public final class DevlabCore implements AutoCloseable {
   }
 
   public static DevlabCore create(DevlabHome home, ContentDirs content, Supplier<String> profile) {
-    return new DevlabCore(home, content, MultipassProvider.createDefault(), profile);
+    return create(home, content, MultipassProvider.createDefault(), profile);
+  }
+
+  /** With a given VM provider (the app passes its bean, so tests can replace it). */
+  public static DevlabCore create(
+      DevlabHome home, ContentDirs content, VmProvider vms, Supplier<String> profile) {
+    return new DevlabCore(home, content, vms, profile);
   }
 
   public LabEngine engine() {

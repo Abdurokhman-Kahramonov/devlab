@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{layout :: head(${lab.title.get(#locale)})}"></head>
+<body class="lesson-page">
+<header th:replace="~{layout :: header}"></header>
+<main class="lesson" th:attr="data-lab-id=${lab.id}">
+  <section class="pane left" aria-label="Task">
+    <p class="muted small">
+      <span th:text="#{${'difficulty.' + lab.difficulty}}">Easy</span> ·
+      <span th:text="#{lab.minutes(${lab.minutes})}">10 min</span> ·
+      <span th:text="#{${'status.' + detail.progress.status}}">Not started</span>
+    </p>
+    <p class="note" th:unless="${#lists.isEmpty(lab.requires)}" th:text="#{lab.requires(${#strings.listJoin(lab.requires, ', ')})}">Recommended first</p>
+    <article class="readme" th:utext="${readmeHtml}">README</article>
+
+    <section th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
+      <h2 id="hints-h" th:text="#{lab.hints}">Hints</h2>
+      <div id="hints">
+        <button type="button" class="secondary"
+                th:attr="hx-get=@{/labs/{id}/hints/1(id=${lab.id})}" hx-target="this" hx-swap="outerHTML"
+                th:text="#{lab.hint(1)}">Show hint 1</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="results-h">
+      <h2 id="results-h" th:text="#{lab.results}">Check results</h2>
+      <div id="check-results" aria-live="polite"></div>
+    </section>
+  </section>
+
+  <section class="pane right" aria-label="Terminal">
+    <div class="terminal-tabs" role="tablist">
+      <button type="button" role="tab" th:each="vm, it : ${vms}" class="tab"
+              th:classappend="${it.first} ? 'active'" th:attr="data-vm=${vm.name},data-running=${vm.running}"
+              th:text="${vm.name}">lab1</button>
+      <span class="spacer"></span>
+      <a th:each="l : ${links}" class="button secondary small" th:href="${l.url}" target="_blank" rel="noopener noreferrer" th:text="${l.label}">Open site</a>
+    </div>
+    <div id="terminal" class="terminal" tabindex="-1">
+      <p class="terminal-hint" th:unless="${anyRunning}" th:text="#{lab.terminal.notRunning}">Not running</p>
+    </div>
+    <div class="terminal-status" hidden>
+      <span th:text="#{lab.terminal.ended}">Session ended.</span>
+      <button type="button" class="secondary small" data-reconnect th:text="#{lab.terminal.reconnect}">Reconnect</button>
+    </div>
+  </section>
+
+  <footer class="actionbar">
+    <button type="button" class="primary job-btn" th:attr="hx-post=@{/labs/{id}/start(id=${lab.id})}" hx-target="#job-area"
+            th:text="#{lab.start}" th:disabled="${job != null}">Start</button>
+    <button type="button" class="job-btn" th:attr="hx-post=@{/labs/{id}/check(id=${lab.id})}" hx-target="#check-results"
+            hx-indicator="#checking" th:text="#{lab.check}" th:disabled="${job != null}">Check</button>
+    <span id="checking" class="htmx-indicator muted" th:text="#{lab.checking}">Checking...</span>
+    <button type="button" class="secondary job-btn" th:attr="hx-post=@{/labs/{id}/reset(id=${lab.id})}" hx-target="#job-area"
+            th:text="#{lab.reset}" th:disabled="${job != null}">Reset</button>
+    <div id="job-area" class="job-area">
+      <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' · devlab'">devlab</title>
+  <link rel="stylesheet" th:href="@{/vendor/xterm.css}">
+  <link rel="stylesheet" th:href="@{/css/app.css}">
+  <script th:src="@{/vendor/htmx.min.js}" defer></script>
+  <script th:src="@{/vendor/xterm.js}" defer></script>
+  <script th:src="@{/vendor/addon-fit.js}" defer></script>
+  <script th:src="@{/js/app.js}" defer></script>
+</head>
+<body>
+<header th:fragment="header" class="topbar">
+  <a class="brand" th:href="@{/}">devlab</a>
+  <nav aria-label="Main">
+    <a th:href="@{/}" th:classappend="${active == 'map'} ? 'active'" th:text="#{nav.course}">Course</a>
+    <a th:href="@{/vms}" th:classappend="${active == 'vms'} ? 'active'" th:text="#{nav.vms}">VMs</a>
+    <a th:href="@{/setup}" th:classappend="${active == 'setup'} ? 'active'" th:text="#{nav.setup}">Setup</a>
+    <a th:href="@{/settings}" th:classappend="${active == 'settings'} ? 'active'" th:text="#{nav.settings}">Settings</a>
+  </nav>
+</header>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+    "errors": [
+    ],
+    "info": {
+        "devlab-lab1": {
+            "zone": {
+                "name": "zone1",
+                "available": true
+            },
+            "state": "Stopped",
+            "image_hash": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94",
+            "image_release": "24.04 LTS",
+            "release": "",
+            "cpu_count": "",
+            "snapshot_count": "1",
+            "load": [
+            ],
+            "disks": {
+                "sda1": {
+                }
+            },
+            "memory": {
+            },
+            "ipv4": [
+            ],
+            "mounts": {
+            }
+        }
+    }
+}

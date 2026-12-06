@@ -1,0 +1,8 @@
+<div th:fragment="panel" class="log-panel"
+     th:attr="data-job-id=${job.id},data-job-type=${job.type},data-ok=#{job.SUCCEEDED},data-failed=#{job.FAILED}">
+  <div class="log-head">
+    <strong class="job-status" th:text="${job.status.name() == 'RUNNING'} ? #{job.running} : #{${'job.' + job.status}}">Working...</strong>
+    <span class="job-message" th:text="${job.message}"></span>
+  </div>
+  <pre class="log" aria-live="polite"></pre>
+</div>

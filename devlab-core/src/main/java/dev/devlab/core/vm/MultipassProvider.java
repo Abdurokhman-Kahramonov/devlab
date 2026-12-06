@@ -25,6 +25,13 @@ public final class MultipassProvider implements VmProvider {
   static final Duration START_STOP = Duration.ofMinutes(5);
   static final Duration LAUNCH = Duration.ofMinutes(20);
 
+  private static final java.util.regex.Pattern ANSI =
+      java.util.regex.Pattern.compile("\u001B\\[[0-9;?]*[A-Za-z]");
+  private static final java.util.regex.Pattern SPINNER =
+      java.util.regex.Pattern.compile("\\s+[-/|\\\\]{2,}\\s*");
+  private static final java.util.regex.Pattern CONTROL =
+      java.util.regex.Pattern.compile("\\p{Cntrl}");
+
   private final CommandRunner runner;
   private final Supplier<Optional<Path>> binary;
   private final JsonMapper json = JsonMapper.builder().build();
@@ -232,7 +239,22 @@ public final class MultipassProvider implements VmProvider {
     List<String> cmd = new ArrayList<>(args.length + 1);
     cmd.add(bin.toString());
     cmd.addAll(List.of(args));
-    return runner.run(cmd, timeout, log);
+    return runner.run(
+        cmd,
+        timeout,
+        line -> {
+          String clean = cleanForLog(line);
+          if (!clean.isEmpty()) {
+            log.line(clean);
+          }
+        });
+  }
+
+  /** Removes terminal control codes and the progress spinner Multipass prints for humans. */
+  static String cleanForLog(String line) {
+    String s = ANSI.matcher(line).replaceAll("");
+    s = CONTROL.matcher(s).replaceAll("");
+    return SPINNER.matcher(s).replaceAll(" ").strip();
   }
 
   static VmException translate(String[] args, String stderr) {

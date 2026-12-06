@@ -1,0 +1,23 @@
+id: 1.1-demo
+module: 1
+order: 1
+title:
+  en: Demo lab
+  uz: Namuna mashq
+difficulty: easy
+minutes: 5
+requires: []
+profile: lite
+vms: [lab1]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 60
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 60
+hints: [hints/1.md, hints/2.md]
+links:
+  - { label: "Open site", vm: lab1, port: 8080, path: /health }
+tags: [test]

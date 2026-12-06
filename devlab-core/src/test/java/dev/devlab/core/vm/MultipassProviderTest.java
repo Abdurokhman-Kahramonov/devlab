@@ -42,6 +42,37 @@ class MultipassProviderTest {
   }
 
   @Test
+  void list_realCapturedOutput() {
+    runner.ok("list", fixture("list-real-stopped.json"));
+
+    assertThat(provider.list()).containsExactly(new VmStatus("lab1", VmState.STOPPED, null));
+  }
+
+  @Test
+  void ipv4_stoppedVm_realCapturedOutput_isEmpty() {
+    runner.ok("info devlab-lab1", fixture("info-real-stopped.json"));
+
+    assertThat(provider.ipv4("lab1")).isEmpty();
+  }
+
+  @Test
+  void logLines_dropSpinnerAndControlCodes() {
+    String esc = "\u001B[2K\u001B[0A\u001B[0E";
+
+    assertThat(
+            MultipassProvider.cleanForLog(esc + "Creating devlab-lab1 in zone1  /-\\|/-\\| " + esc))
+        .isEqualTo("Creating devlab-lab1 in zone1");
+    assertThat(MultipassProvider.cleanForLog(esc + "Snapshot taken: devlab-lab1.clean"))
+        .isEqualTo("Snapshot taken: devlab-lab1.clean");
+    assertThat(MultipassProvider.cleanForLog(esc + "  /-\\| " + esc)).isEmpty();
+    // Real Multipass on Windows: spinner characters separated by backspaces.
+    assertThat(MultipassProvider.cleanForLog("Starting devlab-lab1  \b/\b-\b\\\b|\b/\b"))
+        .isEqualTo("Starting devlab-lab1");
+    assertThat(MultipassProvider.cleanForLog("Launched: devlab-lab1"))
+        .isEqualTo("Launched: devlab-lab1");
+  }
+
+  @Test
   void list_empty() {
     runner.ok("list", fixture("list-empty.json"));
 

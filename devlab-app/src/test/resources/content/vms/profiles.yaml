@@ -1,0 +1,5 @@
+# VM sizes (project.md 7.1). VMs sized "standard" follow the learner's choice in Settings
+# (standard or lite); "big" and explicit sizes are fixed.
+standard: { cpus: 2, memory: 2G, disk: 15G }
+lite:     { cpus: 1, memory: 1G, disk: 10G }
+big:      { cpus: 4, memory: 6G, disk: 30G }

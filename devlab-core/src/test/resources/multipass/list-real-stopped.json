@@ -1,0 +1,15 @@
+{
+    "list": [
+        {
+            "name": "devlab-lab1",
+            "state": "Stopped",
+            "ipv4": [
+            ],
+            "release": "Ubuntu 24.04 LTS",
+            "zone": {
+                "name": "zone1",
+                "available": true
+            }
+        }
+    ]
+}

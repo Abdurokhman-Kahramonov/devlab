@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{layout :: head(#{settings.title})}"></head>
+<body>
+<header th:replace="~{layout :: header}"></header>
+<main class="page">
+  <h1 th:text="#{settings.title}">Settings</h1>
+  <p class="note ok" th:if="${param.saved}" th:text="#{settings.saved}">Saved</p>
+  <form method="post" th:action="@{/settings}" class="form">
+    <fieldset>
+      <legend th:text="#{settings.profile}">VM size</legend>
+      <label><input type="radio" name="profile" value="standard" th:checked="${profile == 'standard'}"> <span th:text="#{settings.profile.standard}">Standard</span></label>
+      <label><input type="radio" name="profile" value="lite" th:checked="${profile == 'lite'}"> <span th:text="#{settings.profile.lite}">Lite</span></label>
+      <p class="muted small" th:text="#{settings.profile.note}">note</p>
+    </fieldset>
+    <fieldset>
+      <legend th:text="#{settings.language}">Language</legend>
+      <label><input type="radio" name="language" value="en" th:checked="${language == 'en'}"> English</label>
+      <label><input type="radio" name="language" value="uz" th:checked="${language == 'uz'}"> O'zbekcha</label>
+    </fieldset>
+    <button type="submit" class="primary" th:text="#{settings.save}">Save</button>
+  </form>
+  <h2 th:text="#{settings.dataDir}">Data folder</h2>
+  <p><code th:text="${dataDir}">~/.devlab</code></p>
+  <p>
+    <button type="button" class="danger job-btn" hx-post="/settings/delete-vms" hx-target="#job-area"
+            th:attr="hx-confirm=#{settings.deleteVms.confirm}" th:disabled="${job != null}" th:text="#{settings.deleteVms}">Delete all VMs</button>
+  </p>
+  <div id="job-area" class="job-area">
+    <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
+  </div>
+</main>
+</body>
+</html>

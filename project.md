@@ -82,7 +82,7 @@ Full lab list: see **Section 13**.
 | Framework | Spring Boot (latest stable) | Spring MVC, not WebFlux. Currently 4.2.0 |
 | Build | Maven, multi-module | Maven Wrapper (`mvnw`) pins the Maven version |
 | Templates | Thymeleaf | Server-rendered HTML |
-| Interactivity | HTMX 2.x + Alpine.js 3.x | Vendored files, **no npm, no build step** |
+| Interactivity | HTMX 2.x (+ Alpine.js 3.x when a page needs it) | Vendored files, **no npm, no build step**. Alpine isn't loaded today; the CSP forbids eval, so use Alpine's CSP build if it is added. |
 | Terminal | xterm.js (`@xterm/xterm`) + fit addon | Vendored |
 | WebSocket | `spring-boot-starter-websocket` | Raw WebSocket handler (no STOMP) |
 | Live logs | `SseEmitter` (Server-Sent Events) | |
@@ -145,16 +145,17 @@ devlab/
 │   └── src/main/
 │       ├── java/dev/devlab/app/
 │       │   ├── DevlabApplication.java
-│       │   ├── config/         # SecurityTokenFilter, HostHeaderFilter, WebSocketConfig, LoopbackOnlyCustomizer
-│       │   ├── web/            # PageController, LabController, JobController, VmController
-│       │   └── terminal/       # TerminalWebSocketHandler
+│       │   ├── config/         # CoreConfig (DevlabCore bean), LoopbackOnlyCustomizer, PortPicker, RunningInstance, StartupBrowser
+│       │   ├── security/       # SessionToken, TokenFilter, HostHeaderFilter, OriginFilter, SessionFile (session.json)
+│       │   ├── web/            # Page/Lab/Job/Vm/Setup/SettingsController, ErrorAdvice, MarkdownRenderer, SettingsLocaleResolver
+│       │   └── terminal/       # TerminalWebSocketHandler, TerminalHandshakeInterceptor, WebSocketConfig
 │       └── resources/
 │           ├── application.yaml
 │           ├── templates/      # Thymeleaf: layout, map, lesson, vms, setup, fragments/
 │           └── static/
 │               ├── css/app.css
 │               ├── js/app.js   # terminal wiring, small helpers
-│               └── vendor/     # htmx.min.js, alpine.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
+│               └── vendor/     # htmx.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
 │
 ├── devlab-cli/                 # picocli thin client
 │   └── src/main/java/dev/devlab/cli/
@@ -491,11 +492,16 @@ cloud-init/       # rendered cloud-init files per VM
 ### 9.4 Security (must-have, not optional)
 - Bind to **`127.0.0.1` only**. Never `0.0.0.0`. Port 7777 by default, next free port if busy.
   - Enforced in code by `LoopbackOnlyCustomizer`: the embedded server is always bound to `127.0.0.1`, whatever `server.address` says in config, env vars or command-line flags.
-- On startup, generate a random 32-byte **access token**. Open the browser at `http://127.0.0.1:7777/?token=...`. The token is exchanged for an `HttpOnly`, `SameSite=Strict` cookie, then removed from the URL by redirect.
-- Every request (including WebSocket handshake) requires the cookie, except static assets.
+- On startup, generate three random 32-byte secrets: the **master token** (`session.json`; CLI Bearer, the only credential `/api/**` accepts), a separate **cookie secret**, and **single-use login codes** (valid 5 minutes). The browser is opened at `http://127.0.0.1:7777/?token=<login code>`; the code is exchanged for an `HttpOnly`, `SameSite=Strict` cookie, then removed from the URL by redirect. A used code is worthless, which matters because a browser's command line is readable by other local users on Linux and the URL stays in its history. A second launch asks the running instance for a new code (`POST /api/login-code` with the master token).
+- Every request (including WebSocket handshake) requires the cookie, except static assets. Public paths are matched on the container-normalized servlet path, never the raw URI.
+- Every response carries `Content-Security-Policy` (scripts only from devlab itself, no inline or eval'd JavaScript, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`. Browsers treat all ports of 127.0.0.1 as one site, so framing protection matters even with `SameSite=Strict`.
+- Residual risk, accepted: cookies are not port-scoped, so the browser also sends the session cookie to other web servers on 127.0.0.1 while devlab runs. The cookie can drive the UI but is refused on `/api/**` (Bearer master token only), and it changes on every start.
 - **Host header check:** reject requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (blocks DNS-rebinding attacks).
 - **Origin check** on WebSocket and all POST requests.
-- CLI reads the token from `~/.devlab/session.json` (file readable only by the user).
+- CLI reads the token from `~/.devlab/session.json` (`{port, token, pid}`, file readable only by the user; written when the server is listening, deleted on clean shutdown).
+- The token is never logged: the startup URL is printed to the console only, never to `app.log`.
+- WebSocket handshakes are GETs, so the Origin filter doesn't cover them: `TerminalHandshakeInterceptor` requires the cookie **and** a local Origin (blocks cross-site WebSocket hijacking), and answers 403 otherwise.
+- Lab Markdown is rendered with raw HTML escaped and unsafe link schemes removed (commonmark `escapeHtml` + `sanitizeUrls`).
 - No lab script ever runs on the host. No `sudo` on the host, ever.
 
 ### 9.5 Startup behavior
@@ -707,7 +713,9 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D2 | JSON/YAML | **Jackson 3** everywhere | Spring Boot 4 ships Jackson 3; one version, no duplicate libraries. |
 | D3 | Lab content location | Read from a **directory**: repo `labs/`, `vms/`, `vm-lib/` in development (`devlab.content-dir`), `<app-image>/content/` when installed. No classpath loading. | One code path; `devlab lint` and contributors use the same folder. |
 | D4 | Demo artifacts in VMs | `setup.sh` downloads a **pinned GitHub Release URL** (`apps-v*` release) with a SHA-256 check | Smaller installer, lab format unchanged; VMs need internet for apt anyway. |
-| D5 | Scope moves | `devlab lint` is built in M1 (not M4). The real-VM cycle (`start → FAIL → solve → PASS`) is a `@Tag("vm")` JUnit harness (`LabCycleIT`), reused by `labs-e2e.yml`; there is no `solve` command in the shipped app. | CI needs lint before M4; keeps `solve.sh` out of the product. |
+| D5 | Scope moves | `devlab lint` is built in M1 (not M4). The real-VM cycle (`start → FAIL → solve → PASS`) is a `@Tag("vm")` JUnit harness (`LabCycleVmTest`), reused by `labs-e2e.yml`; there is no `solve` command in the shipped app. | CI needs lint before M4; keeps `solve.sh` out of the product. |
 | D6 | M3 split | M3a (apps + VM base), M3b (labs) | M3 is the largest milestone. |
 | D7 | GitHub | Private repo for now; made public before v0.1 | Owner decides when to publish. |
 | D8 | Bind + formatting | `LoopbackOnlyCustomizer` forces 127.0.0.1 in code; Spotless + google-java-format in `verify` | Defense in depth for rule 5; zero-config formatting. |
+| D9 | Snapshots on Windows | Verified: Multipass 1.17.0 with the **HCS** driver supports `snapshot`/`restore` (real-VM cycle passed 2026-12-06, ~5 min incl. image download). Delete + recreate stays as the fallback for drivers without snapshots. | Fast resets on the main target platform. |
+| D10 | UI settings | `~/.devlab/config.yaml` (`profile`, `language`); the UI language comes from settings, not the browser. Settings also offers "delete all devlab VMs" (`LabEngine.deleteAllVms`) so a new profile can take effect. | One user, one machine; resizing VMs needs a recreate. |

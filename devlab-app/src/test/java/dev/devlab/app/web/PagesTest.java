@@ -1,0 +1,165 @@
+package dev.devlab.app.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import dev.devlab.app.RawHttp;
+import dev.devlab.app.RawHttp.Response;
+import dev.devlab.app.TestHome;
+import dev.devlab.app.TestVms;
+import dev.devlab.app.security.SessionToken;
+import dev.devlab.core.model.VmState;
+import dev.devlab.core.model.VmStatus;
+import dev.devlab.core.vm.VmProvider;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class PagesTest {
+
+  @DynamicPropertySource
+  static void home(DynamicPropertyRegistry registry) {
+    TestHome.register(registry);
+  }
+
+  @Value("${local.server.port}")
+  int port;
+
+  @Autowired SessionToken token;
+  @Autowired DoctorCache doctor;
+  @MockitoBean VmProvider vms;
+
+  @BeforeEach
+  void healthy() {
+    TestVms.healthy(vms);
+    doctor.refresh();
+  }
+
+  Response get(String path) throws Exception {
+    return RawHttp.send(
+        port, "GET", path, "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue());
+  }
+
+  Response post(String path) throws Exception {
+    return RawHttp.send(
+        port,
+        "POST",
+        path,
+        "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue(),
+        "Origin: http://127.0.0.1:" + port);
+  }
+
+  @Test
+  void courseMap_listsModulesAndLabs() throws Exception {
+    Response r = get("/?skipSetup=true");
+
+    assertThat(r.status()).isEqualTo(200);
+    assertThat(r.body()).contains("Basics").contains("Demo lab").contains("/labs/1.1-demo");
+  }
+
+  @Test
+  void courseMap_redirectsToSetup_whenMultipassIsMissing() throws Exception {
+    TestVms.missing(vms);
+    doctor.refresh();
+
+    Response r = get("/");
+
+    assertThat(r.status()).isEqualTo(302);
+    assertThat(r.header("Location")).endsWith("/setup");
+    Response setup = get("/setup");
+    assertThat(setup.status()).isEqualTo(200);
+    // The install hint is per OS (Linux: snap, others: the download page), so check the common
+    // part.
+    assertThat(setup.body()).contains("Multipass installed").contains("<p class=\"fix\">");
+  }
+
+  @Test
+  void lesson_rendersReadme_withRawHtmlEscaped() throws Exception {
+    Response r = get("/labs/1.1-demo");
+
+    assertThat(r.status()).isEqualTo(200);
+    assertThat(r.body())
+        .contains("Demo task")
+        .contains("<strong>hello.txt</strong>")
+        .contains("&lt;script&gt;")
+        .doesNotContain("<script>alert")
+        .doesNotContain("javascript:alert")
+        .contains("<table>");
+  }
+
+  @Test
+  void lesson_showsLinks_onlyWhenTheirVmRuns() throws Exception {
+    assertThat(get("/labs/1.1-demo").body()).doesNotContain("Open site");
+
+    when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.RUNNING, "10.1.2.3")));
+    when(vms.ipv4("lab1")).thenReturn(Optional.of("10.1.2.3"));
+
+    assertThat(get("/labs/1.1-demo").body())
+        .contains("Open site")
+        .contains("http://10.1.2.3:8080/health")
+        .contains("data-running=\"true\"");
+  }
+
+  @Test
+  void hints_comeOneAtATime() throws Exception {
+    Response first = get("/labs/1.1-demo/hints/1");
+    Response second = get("/labs/1.1-demo/hints/2");
+
+    assertThat(first.body()).contains("First hint").contains("/labs/1.1-demo/hints/2");
+    assertThat(second.body()).contains("Second hint").doesNotContain("hints/3");
+  }
+
+  @Test
+  void unknownLab_is404_withoutStackTrace() throws Exception {
+    Response r = get("/labs/9.9-nope");
+
+    assertThat(r.status()).isEqualTo(404);
+    assertThat(r.body()).doesNotContain("Exception").doesNotContain("at dev.devlab");
+  }
+
+  @Test
+  void hintOutOfRange_isFriendly() throws Exception {
+    Response r = get("/labs/1.1-demo/hints/7");
+
+    assertThat(r.status()).isBetween(400, 404);
+    assertThat(r.body()).doesNotContain("Exception");
+  }
+
+  @Test
+  void uzbek_translatesUi_andLabContent_withEnglishFallback() throws Exception {
+    try {
+      assertThat(post("/settings?profile=lite&language=uz").status()).isEqualTo(302);
+
+      assertThat(get("/?skipSetup=true").body()).contains("Kurs").contains("Namuna mashq");
+      assertThat(get("/labs/1.1-demo").body()).contains("Namuna vazifa");
+      // No hints/1.uz.md: the English hint is shown.
+      assertThat(get("/labs/1.1-demo/hints/1").body()).contains("First hint");
+    } finally {
+      post("/settings?profile=standard&language=en");
+    }
+  }
+
+  @Test
+  void settings_invalidValues_fallBackToDefaults() throws Exception {
+    post("/settings?profile=huge&language=xx");
+
+    Response r = get("/settings");
+
+    assertThat(r.body()).contains("value=\"en\" checked");
+  }
+
+  @Test
+  void vmsPage_listsVms() throws Exception {
+    when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
+
+    assertThat(get("/vms").body()).contains("lab1").contains("STOPPED");
+  }
+}

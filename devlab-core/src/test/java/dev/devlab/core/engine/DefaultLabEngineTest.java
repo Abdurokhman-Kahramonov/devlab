@@ -331,6 +331,17 @@ class DefaultLabEngineTest {
   }
 
   @Test
+  void deleteAllVms_deletesAndForgetsHostKeys() {
+    vms.with("lab1", VmState.RUNNING).with("lab2", VmState.STOPPED);
+
+    Job done = run(engine.deleteAllVms());
+
+    assertThat(vms.vms).isEmpty();
+    assertThat(forgotten).containsExactly("lab1", "lab2");
+    assertThat(done.message()).startsWith("Deleted 2 VM(s)");
+  }
+
+  @Test
   void openShell_requiresRunningVm() {
     assertThatThrownBy(() -> engine.openShell("lab1", ShellSize.DEFAULT, null))
         .isInstanceOf(LabFailedException.class);

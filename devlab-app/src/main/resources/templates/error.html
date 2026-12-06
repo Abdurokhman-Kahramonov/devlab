@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title>devlab</title><link rel="stylesheet" th:href="@{/css/app.css}"></head>
+<body>
+<main class="page">
+  <h1 th:text="${status} ?: 'Error'">404</h1>
+  <p th:text="${error}">Not Found</p>
+  <p><a class="button secondary" th:href="@{/}">devlab</a></p>
+</main>
+</body>
+</html>

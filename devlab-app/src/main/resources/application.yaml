@@ -3,13 +3,26 @@ spring:
     name: devlab
   main:
     banner-mode: off
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  mvc:
+    async:
+      # SSE job logs can run for a long time (VM creation); JobController sets its own timeout.
+      request-timeout: -1
 
 server:
   # Loopback only. LoopbackOnlyCustomizer enforces this even if someone overrides it.
   address: 127.0.0.1
-  port: 7777
+  # port: chosen at startup by PortPicker (7777, or the next free port)
   error:
     # Never show stack traces or exception details in the browser (project.md 15).
     include-stacktrace: never
     include-exception: false
     include-message: never
+
+logging:
+  file:
+    # Stack traces go here, never to the browser (project.md 15).
+    name: ${devlab.home:${user.home}/.devlab}/logs/app.log

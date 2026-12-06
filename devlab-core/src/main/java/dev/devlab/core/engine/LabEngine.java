@@ -39,5 +39,8 @@ public interface LabEngine {
 
   Job stopAll();
 
+  /** Deletes every devlab VM (Settings → "delete all devlab VMs"). Progress is kept. */
+  Job deleteAllVms();
+
   JobManager jobs();
 }
