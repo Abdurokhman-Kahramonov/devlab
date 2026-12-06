@@ -1,0 +1,22 @@
+id: 1.1-shell-basics
+module: 1
+order: 1
+title:
+  en: Find your way around the shell
+  uz: Shell bilan tanishuv
+difficulty: easy
+minutes: 15
+requires: []
+profile: lite
+vms: [lab1]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 180
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 60
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [bash, files, find]

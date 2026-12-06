@@ -327,6 +327,13 @@ finish
 - Prepares the scenario (install packages, copy demo app, **break things on purpose** for break-fix labs).
 - Must be **idempotent** (safe to run twice).
 - May reach other lab VMs by name (`/etc/hosts` is synced before setup runs).
+- Runs in `/opt/devlab/run/<labId>/`; the lab's optional `files/` folder is copied there as
+  `files/` (data for setup: unit files, small programs).
+- Expected answers that `check.sh` compares against (random paths, PIDs, checksums) go in
+  `/var/lib/devlab/<labId>/`, created with mode `700`, so the learner can't read them.
+- Programs the learner must find by name (in `top`, `ps`, `ss`, `lsof`) run under a binary with
+  that name, for example a copy of `bash` installed as `/usr/local/bin/cruncher`, not as a
+  `#!/usr/bin/env bash` script, which `ps` would show as `bash`.
 
 ### 6.5 Solution script
 `solution/solve.sh` runs inside the lab's first VM and solves the lab; for multi-VM labs,
@@ -650,7 +657,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 
 ### M1 — Core engine + Multipass
 - Model classes, `LabRepository`, `LabValidator`, `MultipassProvider`, `SshKeyManager`, `RemoteExec`, `HostsFileSync`, `JobManager`, `ProgressStore`, `DoctorService`, `DefaultLabEngine` (start / check / reset).
-- A temporary dev-only sample lab (`labs/00-sandbox/0.1-hello`) to exercise the engine.
+- A temporary dev-only sample lab (`labs/00-sandbox/0.1-hello`) to exercise the engine. Removed in M3b when Module 1 shipped.
 - Unit tests with a fake `VmProvider`; one manual integration test against real Multipass.
 - Verify Multipass snapshot support on the current OS/driver; implement the delete+relaunch fallback.
 - **Done when:** a JUnit/integration run can launch `devlab-lab1`, run setup, run check (FAIL), solve, check (PASS), reset.

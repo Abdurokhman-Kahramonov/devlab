@@ -25,8 +25,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The real thing, with Multipass VMs: for every lab, start → check FAILS → solution/solve.sh →
  * check PASSES → reset → check FAILS again (project.md 6.5, decision D5). Excluded from the normal
  * build; run with {@code ./mvnw -Pvm-tests -pl devlab-core test -Dtest=LabCycleVmTest}. Limit to
- * one lab with {@code -Ddevlab.it.lab=0.1-hello}. Uses its own data folder ({@code ~/.devlab-it})
- * so it never touches the learner's progress.
+ * one lab with {@code -Ddevlab.it.lab=1.1-shell-basics}. Uses its own data folder ({@code
+ * ~/.devlab-it}) so it never touches the learner's progress.
  */
 @Tag("vm")
 class LabCycleVmTest {

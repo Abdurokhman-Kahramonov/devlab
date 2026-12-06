@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Burns one CPU core forever (lab 1.4).
+while :; do :; done

@@ -1,0 +1,22 @@
+id: 1.2-disk-full
+module: 1
+order: 2
+title:
+  en: The disk is full
+  uz: Disk to'lib qoldi
+difficulty: easy
+minutes: 20
+requires: [1.1-shell-basics]
+profile: lite
+vms: [lab1]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 300
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 60
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [df, du, find, disk]
