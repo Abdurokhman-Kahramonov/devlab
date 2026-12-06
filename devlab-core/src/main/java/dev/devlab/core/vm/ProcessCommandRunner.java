@@ -18,15 +18,25 @@ import java.util.concurrent.TimeUnit;
 public final class ProcessCommandRunner implements CommandRunner {
 
   @Override
-  public CommandResult run(List<String> command, Duration timeout, LogSink log) {
+  public CommandResult run(List<String> command, byte[] stdin, Duration timeout, LogSink log) {
     Process process;
     try {
       process = new ProcessBuilder(command).start();
-      // No input for any command we run; closing stdin stops a program from waiting for a prompt.
-      process.getOutputStream().close();
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot start " + command.getFirst(), e);
     }
+    // Input (if any) is written from its own thread so a full pipe can't block us; stdin is then
+    // closed, which stops a program from waiting for a prompt.
+    Thread.ofVirtual()
+        .start(() -> {
+          try (var in = process.getOutputStream()) {
+            if (stdin != null) {
+              in.write(stdin);
+            }
+          } catch (IOException ignored) {
+            // the program exited or doesn't read stdin; its exit code tells the rest
+          }
+        });
     StringBuilder out = new StringBuilder();
     StringBuilder err = new StringBuilder();
     Thread outReader = Thread.ofVirtual().start(() -> pump(process.getInputStream(), out, log));

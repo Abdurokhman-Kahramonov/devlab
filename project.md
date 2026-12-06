@@ -191,7 +191,7 @@ devlab/
 ├── packaging/                  # jpackage resources: icons, WiX overrides, scripts
 └── .github/workflows/
     ├── build.yml               # PR: build + unit tests + lab lint
-    ├── labs-e2e.yml            # nightly/manual: run labs end-to-end in real VMs
+    ├── labs-e2e.yml            # nightly/manual/lab PRs: run labs end-to-end in real VMs
     ├── release.yml             # tag: build installers per OS, publish release
     └── shop-image.yml          # build + push demo app image to GHCR
 ```
@@ -418,7 +418,7 @@ public interface VmProvider {                          // MultipassProvider is t
 1. Load lab, validate.
 2. Stop running devlab VMs not in `lab.vms`.
 3. For each VM in `lab.vms`:
-   - missing → `launch` with merged cloud-init, wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
+   - missing → `launch` with merged cloud-init (passed on stdin, `--cloud-init -`: snap-confined Multipass on Linux can't read the rendered file under the hidden `~/.devlab`), wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
    - exists → start if stopped.
 4. Decision D13: each VM holds a marker `/opt/devlab/run/current-lab` (written after setup). If no VM
    was just created and every lab VM's marker is this lab → **resume**: no setup, the learner
@@ -614,7 +614,7 @@ Small apps:
 
 ### 12.2 GitHub Actions
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
-- `labs-e2e.yml` (nightly + manual): on a runner with KVM (Linux), install Multipass, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. If GitHub-hosted runners can't run Multipass reliably, use a self-hosted runner — decide in Milestone 5.
+- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. A per-lab result table goes to the job summary.
 - `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
 - `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
 
@@ -748,7 +748,6 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | Lab languages | en only / en + uz | en required, uz optional per lab |
 | Licenses | MIT + CC BY 4.0 / Apache-2.0 + CC BY 4.0 | MIT (code) + CC BY 4.0 (content) |
 | Snapshots on Multipass HCS driver | supported / not | Decide in M1 after testing; fallback ready |
-| Lab e2e CI runner | GitHub-hosted with KVM / self-hosted | Decide in M5 |
 | Code signing | none / Windows + macOS signing | None until v1.0 |
 | Tray icon / auto-update | — | Out of scope for v0.1 |
 
@@ -771,3 +770,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D14 | Multi-VM labs | `setup`/`check` accept one script or a list on several VMs; `solution/solve-<vm>.sh` per VM. | Lab 1.8 checks from `lab2`; Module 2 sets up load balancer + web VMs. |
 | D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
+| D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |

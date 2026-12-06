@@ -11,6 +11,7 @@ import java.util.Map;
 final class FakeCommandRunner implements CommandRunner {
 
   final List<List<String>> calls = new ArrayList<>();
+  byte[] lastStdin;
   private final Map<String, CommandResult> responses = new LinkedHashMap<>();
 
   FakeCommandRunner on(String argsPrefix, CommandResult result) {
@@ -27,8 +28,9 @@ final class FakeCommandRunner implements CommandRunner {
   }
 
   @Override
-  public CommandResult run(List<String> command, Duration timeout, LogSink log) {
+  public CommandResult run(List<String> command, byte[] stdin, Duration timeout, LogSink log) {
     calls.add(command);
+    lastStdin = stdin;
     String args = String.join(" ", command.subList(1, command.size()));
     return responses.entrySet().stream()
         .filter(e -> args.startsWith(e.getKey()))

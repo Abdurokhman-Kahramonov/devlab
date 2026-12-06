@@ -1,0 +1,83 @@
+name: labs-e2e
+
+# Every lab on real Multipass VMs (project.md 12.2, M5): start → check FAIL → solve → check PASS →
+# reset → check FAIL (LabCycleVmTest). Nightly, by hand (optionally one lab), and on PRs that change
+# lab content. GitHub-hosted Linux runners have KVM, so Multipass runs its VMs with QEMU/KVM.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      lab:
+        description: "Only this lab id (empty = all labs)"
+        default: ""
+  pull_request:
+    paths:
+      - "labs/**"
+      - "vms/**"
+      - "vm-lib/**"
+      - "devlab-core/src/main/**"
+      - ".github/workflows/labs-e2e.yml"
+      - ".github/scripts/vm-test-summary.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: labs-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  labs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Install Multipass
+        run: |
+          sudo snap install multipass
+          # The daemon needs a moment; then let the runner user talk to it without sudo.
+          for _ in $(seq 60); do
+            test -S /var/snap/multipass/common/multipass_socket && break
+            sleep 2
+          done
+          sudo chmod a+rw /var/snap/multipass/common/multipass_socket
+          multipass version
+      - name: Labs on real VMs
+        env:
+          ONLY_LAB: ${{ inputs.lab }}
+        run: |
+          ./mvnw -B -ntp -Pvm-tests -pl devlab-core -am test -Dtest=LabCycleVmTest \
+            -Dsurefire.failIfNoSpecifiedTests=false -Ddevlab.it.lab="$ONLY_LAB"
+      - name: Summary
+        if: always()
+        run: python3 .github/scripts/vm-test-summary.py
+      - name: VM state on failure
+        if: failure()
+        run: |
+          multipass list || true
+          sudo snap logs multipass -n 100 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: labs-e2e-reports
+          path: |
+            devlab-core/target/surefire-reports/
+            ~/.devlab-it/logs/
+          if-no-files-found: ignore
+          include-hidden-files: true # ~/.devlab-it is a hidden folder
+          retention-days: 14
