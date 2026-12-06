@@ -24,6 +24,13 @@ case "$(uname -m)" in
   *) arch=$(uname -m) ;;
 esac
 name="devlab-$VERSION-$os-$arch"
+# macOS app bundles can't have a version starting with 0 (jpackage refuses it). While devlab is
+# 0.x, the bundle's internal version is 1.<minor>.<patch>; file names and `devlab --version` (from
+# the jar) still show the real version.
+app_version=$VERSION
+if [ "$os" = macos ] && [ "${VERSION%%.*}" = 0 ]; then
+  app_version="1.${VERSION#*.}"
+fi
 
 rm -rf "$WORK" "$OUT"
 mkdir -p "$WORK/input/lib" "$WORK/input/content" "$OUT"
@@ -50,7 +57,7 @@ if [ "$os" = windows ]; then
 fi
 # $APPDIR is expanded by the jpackage launcher at run time, not by this shell.
 # shellcheck disable=SC2016
-"$JDK_BIN/jpackage" --type app-image --name devlab --app-version "$VERSION" \
+"$JDK_BIN/jpackage" --type app-image --name devlab --app-version "$app_version" \
   --vendor devlab --description "devlab, a free local DevOps lab" \
   --input "$WORK/input" --main-jar devlab-cli.jar --main-class dev.devlab.cli.DevlabCli \
   --runtime-image "$WORK/runtime" \
@@ -93,7 +100,7 @@ case "$os" in
       --linux-app-category devel --linux-deb-maintainer "devlab <noreply@github.com>")
     ;;
 esac
-"$JDK_BIN/jpackage" --name devlab --app-version "$VERSION" --vendor devlab \
+"$JDK_BIN/jpackage" --name devlab --app-version "$app_version" --vendor devlab \
   --description "devlab, a free local DevOps lab" \
   --app-image "$app_image" --dest "$WORK/installer" "${installer_opts[@]}"
 for f in "$WORK"/installer/*; do

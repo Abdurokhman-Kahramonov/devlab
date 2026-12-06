@@ -608,6 +608,8 @@ Small apps:
   `devlab ui`) gets the Start menu and desktop shortcuts. `packaging/smoke-test.sh` starts the
   packaged CLI, which starts the packaged app, lists the labs and quits.
 - PATH in v0.1: the README shows the one-line step per OS (installers don't change PATH yet).
+- macOS bundles can't carry a version starting with 0: while devlab is 0.x the bundle's internal
+  version is `1.<minor>.<patch>`; file names and `devlab --version` show the real version.
 - Code signing: **not in v0.1.** README documents the Windows SmartScreen ("More info → Run anyway") and macOS ("Right click → Open") steps. Signing is a later milestone.
 
 ### 12.2 GitHub Actions
