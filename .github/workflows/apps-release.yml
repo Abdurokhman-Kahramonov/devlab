@@ -1,0 +1,51 @@
+name: apps-release
+
+# Publishes the demo app artifacts that lab VMs download at setup time (decision D4):
+# shop.jar and go-hello binaries, with SHA256SUMS. Tag format: apps-v<semver>, e.g. apps-v0.1.0.
+on:
+  push:
+    tags: ["apps-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the GitHub Release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/go-hello/go.mod
+          cache: false
+      - name: Build shop.jar
+        run: ./mvnw -B -ntp -f apps/shop/pom.xml verify
+      - name: Build go-hello (linux amd64 + arm64, static)
+        working-directory: apps/go-hello
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../dist/go-hello-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../../dist/go-hello-linux-arm64 .
+      - name: Checksums
+        run: |
+          cp apps/shop/target/shop.jar dist/
+          cd dist && sha256sum shop.jar go-hello-linux-amd64 go-hello-linux-arm64 > SHA256SUMS && cat SHA256SUMS
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Demo apps $TAG" \
+            --notes "Demo app artifacts downloaded by devlab lab VMs. Verify with SHA256SUMS."

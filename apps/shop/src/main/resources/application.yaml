@@ -1,0 +1,65 @@
+# Configuration comes only from environment variables (project.md 11, 12-factor):
+#   SERVER_PORT                 HTTP port (default 8080)
+#   DB_URL, DB_USER, DB_PASSWORD PostgreSQL; unset = in-memory H2, data lost on restart (D11)
+#   REDIS_HOST, REDIS_PORT      Redis product cache; unset = in-process cache (D11)
+#   CHAOS_ENABLED               true enables /chaos/** (default false)
+#   LOG_FORMAT                  ecs (JSON, default), logstash, gelf, or plain (text)
+spring:
+  application:
+    name: shop
+  datasource:
+    url: ${DB_URL:jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1}
+    username: ${DB_USER:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+      repositories:
+        enabled: false
+  mvc:
+    problemdetails:
+      enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+
+chaos:
+  enabled: ${CHAOS_ENABLED:false}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  health:
+    # Boot's own Redis check would report DOWN when Redis isn't used; CacheConfig adds one when
+    # REDIS_HOST is set.
+    redis:
+      enabled: false
+  observations:
+    key-values:
+      application: shop

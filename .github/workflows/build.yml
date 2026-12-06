@@ -53,3 +53,37 @@ jobs:
         run: |
           shellcheck --version
           git ls-files -z -- '*.sh' | xargs -0 -r shellcheck
+
+  apps:
+    name: demo apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: shop (tests incl. PostgreSQL + Redis via Testcontainers)
+        run: ./mvnw -B -ntp -f apps/shop/pom.xml verify
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/go-hello/go.mod
+          cache: false
+      - name: go-hello
+        working-directory: apps/go-hello
+        run: |
+          test -z "$(gofmt -l .)" || { echo "::error::run gofmt"; gofmt -l .; exit 1; }
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: py-hello
+        working-directory: apps/py-hello
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q
