@@ -88,7 +88,7 @@ class ApiClient {
   private static String problemDetail(String body) {
     try {
       String detail = JSON.readTree(body).path("detail").asString("");
-      return detail.isBlank() ? "devlab answered with an error." : detail;
+      return detail.isBlank() ? "devlab answered with an error." : TerminalText.safe(detail);
     } catch (JacksonException e) {
       return "devlab answered with an error.";
     }

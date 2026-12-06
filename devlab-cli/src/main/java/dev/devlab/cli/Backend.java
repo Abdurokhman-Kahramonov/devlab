@@ -23,7 +23,7 @@ interface Backend {
     return new Backend() {
       @Override
       public ApiClient connect(PrintWriter err) {
-        return new ApiClient(launcher.ensureRunning(false, err));
+        return new ApiClient(launcher.ensureRunning(err));
       }
 
       @Override
@@ -33,12 +33,9 @@ interface Backend {
 
       @Override
       public void openUi(PrintWriter out, PrintWriter err) {
-        Optional<Instance> running = launcher.running();
-        if (running.isEmpty()) {
-          launcher.ensureRunning(true, err); // the app opens the browser itself once it is up
-          return;
-        }
-        Optional<URI> login = running.get().loginUri();
+        // The CLI opens the browser itself, so the login URL is printed only to this terminal.
+        Instance instance = launcher.ensureRunning(err);
+        Optional<URI> login = instance.loginUri();
         if (login.isEmpty()) {
           throw new CliException("devlab is running but did not answer. Try again in a moment.");
         }

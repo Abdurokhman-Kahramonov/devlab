@@ -63,14 +63,14 @@ abstract class ApiCommand implements Callable<Integer> {
     while (true) {
       JsonNode r = api.get("/api/jobs/" + jobId + "?from=" + from);
       for (JsonNode line : r.path("lines")) {
-        out.println(line.asString());
+        out.println(TerminalText.safe(line.asString()));
       }
       out.flush();
       from = r.path("next").asLong(from);
       JsonNode job = r.path("job");
       String status = job.path("status").asString();
       if (!"RUNNING".equals(status)) {
-        String message = job.path("message").asString("");
+        String message = TerminalText.safe(job.path("message").asString(""));
         if (!message.isBlank()) {
           out.println(message);
         }

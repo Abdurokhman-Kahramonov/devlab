@@ -25,7 +25,7 @@ class QuitCommand implements Callable<Integer> {
         out.println("devlab is not running.");
         return ExitCodes.OK;
       }
-      out.println(api.get().post("/api/quit").path("message").asString());
+      out.println(TerminalText.safe(api.get().post("/api/quit").path("message").asString()));
       return ExitCodes.OK;
     } catch (CliException e) {
       err.println(e.getMessage());

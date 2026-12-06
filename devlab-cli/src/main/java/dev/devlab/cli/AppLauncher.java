@@ -41,8 +41,11 @@ class AppLauncher {
     return RunningInstance.find(home.sessionFile());
   }
 
-  /** The running instance; starts one (browser on or off) if there is none. */
-  Instance ensureRunning(boolean openBrowser, java.io.PrintWriter err) {
+  /**
+   * The running instance; starts one if there is none. The app never opens the browser itself here:
+   * the login URL must reach only this terminal, not the app's console log (project.md 9.4).
+   */
+  Instance ensureRunning(java.io.PrintWriter err) {
     Optional<Instance> found = running();
     if (found.isPresent()) {
       return found.get();
@@ -59,7 +62,8 @@ class AppLauncher {
     }
     err.println("Starting devlab...");
     Path log = home.logsDir().resolve("app-console.log");
-    Process process = start(dir, jar, home, openBrowser, log);
+    home.ensureDirs();
+    Process process = start(dir, jar, home, log);
     Instant until = Instant.now().plus(START_TIMEOUT);
     while (Instant.now().isBefore(until)) {
       Optional<Instance> up = running();
@@ -75,7 +79,7 @@ class AppLauncher {
         "devlab did not start within " + START_TIMEOUT.toSeconds() + " s. Details are in " + log);
   }
 
-  private static Process start(Path dir, Path jar, DevlabHome home, boolean openBrowser, Path log) {
+  private static Process start(Path dir, Path jar, DevlabHome home, Path log) {
     // The app must use the same data folder: that is where the CLI waits for session.json.
     List<String> command =
         List.of(
@@ -84,9 +88,13 @@ class AppLauncher {
             "-Ddevlab.content-dir=" + dir.resolve("content"),
             "-jar",
             jar.toString(),
-            "--devlab.open-browser=" + openBrowser);
+            "--devlab.open-browser=false");
     try {
       Files.createDirectories(log.getParent());
+      if (!Files.exists(log)) {
+        Files.createFile(log);
+      }
+      DevlabHome.restrictToOwner(log);
       return new ProcessBuilder(command)
           .directory(dir.toFile())
           .redirectInput(ProcessBuilder.Redirect.from(nullFile()))

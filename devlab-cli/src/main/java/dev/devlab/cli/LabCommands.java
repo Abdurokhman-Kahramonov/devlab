@@ -16,12 +16,14 @@ final class LabCommands {
     @Override
     int run(ApiClient api, PrintWriter out) {
       for (JsonNode module : api.get("/api/course").path("modules")) {
-        out.printf("Module %d: %s%n", module.path("id").asInt(), module.path("title").asString());
+        out.printf(
+            "Module %d: %s%n",
+            module.path("id").asInt(), TerminalText.safe(module.path("title").asString()));
         for (JsonNode lab : module.path("labs")) {
           out.printf(
               "  %-28s %-46s %-6s %3d min  %s%n",
               lab.path("id").asString(),
-              lab.path("title").asString(),
+              TerminalText.safe(lab.path("title").asString()),
               lab.path("difficulty").asString().toLowerCase(Locale.ROOT),
               lab.path("minutes").asInt(),
               status(lab.path("status").asString()));
@@ -82,7 +84,7 @@ final class LabCommands {
       int total = 0;
       for (JsonNode item : report.path("items")) {
         String status = item.path("status").asString();
-        out.printf("%-4s  %s%n", status, item.path("message").asString());
+        out.printf("%-4s  %s%n", status, TerminalText.safe(item.path("message").asString()));
         if (!"INFO".equals(status)) {
           total++;
           pass += "PASS".equals(status) ? 1 : 0;
@@ -113,7 +115,8 @@ final class LabCommands {
 
     @Override
     int run(ApiClient api, PrintWriter out) {
-      out.println(api.getText("/api/labs/" + labId(api, lab) + "/hints/" + n).strip());
+      out.println(
+          TerminalText.safe(api.getText("/api/labs/" + labId(api, lab) + "/hints/" + n)).strip());
       return ExitCodes.OK;
     }
   }
@@ -131,7 +134,7 @@ final class LabCommands {
             "%-10s %-10s %s%n",
             vm.path("name").asString(),
             vm.path("state").asString().toLowerCase(Locale.ROOT),
-            vm.path("ipv4").asString(""));
+            TerminalText.safe(vm.path("ipv4").asString("")));
       }
       return ExitCodes.OK;
     }
@@ -155,11 +158,13 @@ final class LabCommands {
       for (JsonNode c : api.get("/api/doctor").path("checks")) {
         String level = c.path("level").asString();
         blocked |= "FAIL".equals(level);
-        String detail = c.path("detail").asString("");
+        String detail = TerminalText.safe(c.path("detail").asString(""));
         out.printf(
             "[%-4s] %s%s%n",
-            level, c.path("title").asString(), detail.isBlank() ? "" : ": " + detail);
-        String fix = c.path("fix").asString("");
+            level,
+            TerminalText.safe(c.path("title").asString()),
+            detail.isBlank() ? "" : ": " + detail);
+        String fix = TerminalText.safe(c.path("fix").asString(""));
         if (!"OK".equals(level) && !fix.isBlank()) {
           out.println("       Fix: " + fix);
         }

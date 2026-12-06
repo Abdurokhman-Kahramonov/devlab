@@ -164,6 +164,21 @@ class LabCommandsTest {
   }
 
   @Test
+  void escapeSequencesFromTheVm_neverReachTheTerminal() {
+    // OSC 52 (set clipboard) and a colour code, as JSON escapes in a check message.
+    json(
+        "POST /api/labs/1.4-processes/check",
+        "{\"passed\":false,\"items\":[{\"status\":\"FAIL\",\"message\":"
+            + "\"bad\\u001b]52;c;cm0gLXJmIH4=\\u0007 \\u001b[31mred\\u009b\"}]}");
+
+    run("check", "1.4");
+
+    assertThat(out.toString()).contains("bad]52;c;cm0gLXJmIH4= [31mred");
+    assertThat(out.toString()).doesNotContain("\u001b").doesNotContain("\u0007");
+    assertThat(out.toString()).doesNotContain("\u009b");
+  }
+
+  @Test
   void failedJob_isExitThree() {
     replies.put(
         "POST /api/labs/1.1-shell-basics/reset",

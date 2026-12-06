@@ -21,7 +21,7 @@ class AppLauncherTest {
     AppLauncher launcher = new AppLauncher(new DevlabHome(dir.resolve("home")), null);
 
     assertThat(launcher.running()).isEmpty();
-    assertThatThrownBy(() -> launcher.ensureRunning(false, err))
+    assertThatThrownBy(() -> launcher.ensureRunning(err))
         .isInstanceOf(CliException.class)
         .hasMessageContaining("devlab is not running");
   }
@@ -31,7 +31,7 @@ class AppLauncherTest {
     AppLauncher launcher =
         new AppLauncher(new DevlabHome(dir.resolve("home")), dir.resolve("app").toString());
 
-    assertThatThrownBy(() -> launcher.ensureRunning(false, err))
+    assertThatThrownBy(() -> launcher.ensureRunning(err))
         .isInstanceOf(CliException.class)
         .hasMessageContaining("devlab-app.jar is missing");
   }
