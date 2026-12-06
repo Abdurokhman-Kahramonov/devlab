@@ -13,6 +13,16 @@
     <description>Lab model, loader, engine, VM provider and SSH. Plain Java, no Spring.</description>
 
     <dependencies>
+        <!-- Jackson 3 (version managed by Spring Boot's BOM): JSON for progress/state, YAML for lab content -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

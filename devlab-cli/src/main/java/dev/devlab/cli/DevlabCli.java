@@ -9,6 +9,7 @@ import picocli.CommandLine.Command;
     name = Devlab.NAME,
     mixinStandardHelpOptions = true,
     versionProvider = DevlabCli.Version.class,
+    subcommands = {LintCommand.class},
     description = "Command-line client for devlab, the local DevOps lab.")
 public class DevlabCli implements Runnable {
 
