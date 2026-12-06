@@ -1,0 +1,7 @@
+# The course: modules in order (project.md 6.1).
+formatVersion: 1
+modules:
+  # Development-only sandbox used to exercise the engine (M1). Removed when Module 1 ships (M3).
+  - id: 0
+    dir: 00-sandbox
+    title: { en: "Sandbox", uz: "Sinov maydoni" }
