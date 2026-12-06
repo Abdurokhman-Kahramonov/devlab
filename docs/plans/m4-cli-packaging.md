@@ -1,6 +1,9 @@
 # Plan: M4 — CLI + packaging → v0.1 release
 
-Status: **in progress** (started 2026-12-07). Steps 1 (JSON API) and 2 (CLI) done; step 3 (packaging) in review.
+Status: **releasing** (started 2026-12-07). Steps 1–3 done (#7, #8, #9); step 4: README, screenshots
+(#11), security and code review done, Windows install tested by hand; `v0.1.0` is tagged after M5's
+cloud-init fix (#10) merges, since Linux users can't create VMs without it. The "Done when" test
+(someone new installs and finishes lab 1.1 in 15 minutes) needs a real first-time user.
 
 ## Goal
 Done when (project.md §14): a person who has never seen the project installs from the GitHub
@@ -69,6 +72,11 @@ required, cookie refused already covered).
 ## Decisions to record (project.md §17)
 - D15 CLI auto-starts the app as a background process from its own runtime; no daemon service.
 - D16 One app image; `devlab` is the CLI and opens the UI with no arguments.
+
+## What the manual Windows test found
+- The MSI created no shortcuts: from `--app-image`, jpackage (JDK 25) loses an extra launcher's
+  shortcut settings. The MSI is now built from the app definition, and `packaging/check-msi.ps1`
+  checks the Shortcut table in CI.
 
 ## Risks
 - jpackage MSI needs WiX on the runner (install via `dotnet tool` if missing); the `.zip` ships
