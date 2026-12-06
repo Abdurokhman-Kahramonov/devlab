@@ -2,6 +2,7 @@
 the step that failed (start, check before/after solve, reset) with the check items (M5)."""
 import glob
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -9,7 +10,10 @@ rows, failed = [], 0
 for path in sorted(glob.glob("devlab-core/target/surefire-reports/TEST-*LabCycleVmTest*.xml")):
     for case in ET.parse(path).getroot().iter("testcase"):
         name = case.get("name", "?")
-        lab = name.split("]", 1)[-1].strip() or name
+        # Surefire names look like 'fullCycle(String) "1.1-shell-basics"' or
+        # 'fullCycle(String)[1] 1.1-shell-basics' depending on the version: keep just the lab id.
+        quoted = re.search(r'"([^"]+)"', name)
+        lab = quoted.group(1) if quoted else (name.split("]", 1)[-1].strip() or name)
         problem = case.find("failure")
         if problem is None:
             problem = case.find("error")

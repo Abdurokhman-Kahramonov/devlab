@@ -1,6 +1,9 @@
 # Plan: M5 — Lab CI
 
-Status: **in progress** (started 2026-12-07).
+Status: **done** (2026-12-07, #10). All nine Module 1 labs pass on GitHub-hosted ubuntu-24.04 with
+KVM in about 15 minutes (two VMs, `lite`). The first run found a real bug: snap-confined Multipass
+can't read cloud-init files under the hidden `~/.devlab`, so launch failed for every Linux user;
+cloud-init now goes on stdin. Next check: that the nightly stays green for a week.
 
 ## Goal
 Done when (project.md §14): the nightly run is green and failures point to the exact lab + check
