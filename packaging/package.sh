@@ -42,6 +42,8 @@ cp -r "$ROOT/labs" "$ROOT/vms" "$ROOT/vm-lib" "$WORK/input/content/"
 # The CLI jar's manifest finds its libraries as lib/devlab-core-<version>.jar etc.
 
 echo "== App image (jpackage)"
+# Arrays are expanded as ${a[@]+"${a[@]}"}: macOS ships bash 3.2, where an empty "${a[@]}" is an
+# unbound variable under set -u.
 image_opts=()
 if [ "$os" = windows ]; then
   image_opts+=(--win-console --add-launcher "devlab-ui=$ROOT/packaging/devlab-ui.properties")
@@ -53,7 +55,7 @@ fi
   --input "$WORK/input" --main-jar devlab-cli.jar --main-class dev.devlab.cli.DevlabCli \
   --runtime-image "$WORK/runtime" \
   --java-options '-Ddevlab.app-dir=$APPDIR' \
-  --dest "$WORK/image" "${image_opts[@]}"
+  --dest "$WORK/image" ${image_opts[@]+"${image_opts[@]}"}
 
 echo "== Archive"
 cd "$WORK/image"
@@ -76,8 +78,10 @@ app_image="$WORK/image/devlab"
 installer_opts=()
 case "$os" in
   windows)
-    # A fixed upgrade code lets a newer MSI replace an older install.
-    installer_opts=(--type msi --win-dir-chooser --win-per-user-install
+    # A fixed upgrade code lets a newer MSI replace an older install. Per-user, in the default
+    # %LOCALAPPDATA%\devlab (owner-only); no folder chooser: a folder like C:\devlab would be
+    # writable by other local users, who could then replace the app.
+    installer_opts=(--type msi --win-per-user-install
       --win-upgrade-uuid 7c2a7b3e-5f0e-4d4b-9a51-0d3c9f1e6a21)
     ;;
   macos)

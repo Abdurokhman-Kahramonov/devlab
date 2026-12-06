@@ -38,7 +38,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: maven
+          # Release builds don't restore the shared Maven cache: they download from Central.
+          cache: ${{ startsWith(github.ref, 'refs/tags/') && '' || 'maven' }}
       - name: Version
         env:
           INPUT_VERSION: ${{ inputs.version }}
