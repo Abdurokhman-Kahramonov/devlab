@@ -1,5 +1,12 @@
 # Plan: M2 — Web UI
 
+Status: **done 2026-12-06**. Verified end to end against a real Multipass VM (Windows 11, HCS):
+open with token → cookie → start (SSE log) → check FAIL → solve in the WebSocket terminal (as
+`learner`, resize reaches the PTY) → check PASS → map shows 100% → reset → check FAIL → stop all.
+Headless Edge loads the lesson through the token redirect with no JavaScript errors.
+Deviations: SSE timeout 45 min (VM creation can be slow); `deleteAllVms` added for Settings;
+Multipass log lines are cleaned of ANSI codes and spinner characters.
+
 ## Goal
 Done when: a new user can open the UI, pass Setup, start the sandbox lab, use the terminal, check,
 reset, without touching a command line on the host.

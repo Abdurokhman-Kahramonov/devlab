@@ -211,6 +211,25 @@ public final class DefaultLabEngine implements LabEngine {
             });
   }
 
+  @Override
+  public Job deleteAllVms() {
+    return d.jobs()
+        .submit(
+            JobType.DELETE_ALL,
+            null,
+            log -> {
+              int deleted = 0;
+              for (VmStatus vm : d.vms().list()) {
+                d.vms().delete(vm.name(), log);
+                d.hostKeys().forget(vm.name());
+                deleted++;
+              }
+              return deleted == 0
+                  ? "There were no devlab VMs."
+                  : "Deleted " + deleted + " VM(s). They are recreated when you start a lab.";
+            });
+  }
+
   // ---------------------------------------------------------------- check
 
   @Override

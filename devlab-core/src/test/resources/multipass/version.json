@@ -1,4 +1,9 @@
 {
     "multipass": "1.17.0+win",
-    "multipassd": "1.17.0+win"
+    "multipassd": "1.17.0+win",
+    "update": {
+        "title": "Multipass 1.17.2 release",
+        "description": "Fully open source, custom image launch, GUI improvements, and many fixes.",
+        "url": "https://github.com/canonical/multipass/releases/tag/v1.17.2"
+    }
 }

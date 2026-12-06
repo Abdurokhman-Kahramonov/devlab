@@ -59,8 +59,12 @@ public final class DoctorService {
                 Level.OK,
                 "Will be created when you start your first lab",
                 ""));
-    String profile = ram > 0 && ram < LITE_BELOW ? "lite" : "standard";
-    return new DoctorReport(checks, profile);
+    return new DoctorReport(checks, recommendedProfile(ram));
+  }
+
+  /** "lite" below 12 GB of RAM (project.md 7.1), otherwise "standard". */
+  public static String recommendedProfile(long ramBytes) {
+    return ramBytes > 0 && ramBytes < LITE_BELOW ? "lite" : "standard";
   }
 
   private void multipass(List<DoctorCheck> checks) {

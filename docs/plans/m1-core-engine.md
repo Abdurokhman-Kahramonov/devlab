@@ -1,5 +1,9 @@
 # Plan: M1 — Core engine + Multipass
 
+Status: **done 2026-12-06**. `LabCycleVmTest` (`-Pvm-tests`) passed on Windows 11 / Multipass
+1.17.0 / HCS: launch + cloud-init, snapshot `clean`, setup, check FAIL, solve, check PASS, restore,
+check FAIL, stop. Real `list`/`info`/`version` output is captured in the test fixtures.
+
 ## Goal
 Done when: a JUnit/integration run can launch `devlab-lab1`, run setup, run check (FAIL), solve, check
 (PASS), reset.
