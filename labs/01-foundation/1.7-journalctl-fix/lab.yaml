@@ -1,0 +1,26 @@
+id: 1.7-journalctl-fix
+module: 1
+order: 7
+title:
+  en: The service won't start (read the logs)
+  uz: Servis ishga tushmayapti (loglarni o'qing)
+difficulty: medium
+minutes: 20
+requires: [1.6-systemd-service]
+profile: lite
+vms: [lab1]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 180
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop
+    vm: lab1
+    port: 8080
+    path: /api/products
+tags: [systemd, journalctl, troubleshooting, break-fix]

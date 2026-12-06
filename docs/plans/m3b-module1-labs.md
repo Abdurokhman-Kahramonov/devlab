@@ -63,7 +63,7 @@ disk is a separate small disk, so filling it never breaks the VM.
 ## Steps (PRs)
 1. Engine D13 + D14, validator, `LabCycleVmTest` solve-per-VM, project.md §6.2/§8.3, tests. **Done (#4).**
 2. Labs 1.1–1.5 (single VM, no downloads), course.yaml, sandbox removed. Real-VM cycle green for all five.
-3. Labs 1.6–1.7 (shop).
+3. Labs 1.6–1.7 (shop), shared installer `vm-lib/shop.sh` (Java 21 from apt, `shop.jar` from `apps-v0.1.0` with SHA-256). Real-VM cycle green (~4 min each).
 4. Labs 1.8–1.9 (two VMs).
 Each lab PR: lint + shellcheck (local `shellcheck-py`), real-VM cycle per lab, code review.
 
