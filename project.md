@@ -1,0 +1,713 @@
+# devlab — a free, local DevOps lab
+
+> Working name: `devlab` (placeholder — rename before the first public release).
+> This file is the single source of truth for the project. Read it fully before writing code.
+
+---
+
+## 1. What we are building
+
+An **open-source DevOps practice lab** that runs **entirely on the learner's own computer**.
+
+- The learner installs **two things**: Multipass (VM manager) and the devlab app.
+- They open devlab → a **web UI** opens in their browser (`http://127.0.0.1:7777`).
+- They pick a lesson, click **Start**, get real Ubuntu VMs and a **terminal in the browser**, solve the task, click **Check**, and see ✅/❌ per requirement.
+- Everything the lessons teach (nginx, Postgres, Docker, Kubernetes, Jenkins, Prometheus…) is installed **inside throwaway VMs**, never on the learner's machine.
+
+### Goals
+1. Zero-friction setup: download, install, click. No Java, no Git Bash, no WSL required.
+2. Real skills: learners type real Linux commands in a real terminal. The UI removes busywork, not learning.
+3. Instant feedback: every exercise has an automatic checker.
+4. Safe to break: every environment can be reset in one click.
+5. Easy to contribute: a new exercise = a folder with YAML + Markdown + two bash scripts. No Java needed.
+
+### Non-goals (for now)
+- No hosted/cloud version, no accounts, no login, no telemetry.
+- No in-browser code editor (learners use `nano`/`vim` in the terminal — that is part of the skill).
+- No mobile support.
+
+---
+
+## 2. Curriculum (what learners practice)
+
+8 modules. Exercise IDs are `<module>.<number>-<slug>`. Exercises are **original content** — the topic order is inspired by an existing course, but no text, names or branding from any course may be copied.
+
+| # | Module | Environment (VMs) |
+|---|---|---|
+| 1 | Foundation: Linux, processes, bash, systemd, networking | `lab1`, `lab2` |
+| 2 | Rented VMs: Nginx, DNS, deploy, backups, Postgres, scaling, LB | `lb`, `web1`, `web2`, `db` |
+| 3 | Docker | `docker` |
+| 4 | Kubernetes | `k8s` (k3d inside) |
+| 5 | CI/CD | `ci` + GitHub |
+| 6 | AWS & GCP | learner's own cloud account + `tools` VM (Terraform, CLIs) |
+| 7 | Observability | `mon` + app VMs |
+| 8 | Security | module 2 VMs + Juice Shop |
+
+Full lab list: see **Section 13**.
+
+---
+
+## 3. Architecture
+
+```
+┌──────────────────────── Learner's computer (Windows / macOS / Linux) ────────────────────────┐
+│                                                                                                │
+│   Browser  ──HTTP/HTMX + WebSocket──►  devlab app (Spring Boot, 127.0.0.1:7777)               │
+│                                          │            │                                        │
+│                                          │            └── ProcessBuilder ──► Multipass CLI     │
+│                                          │                                     │               │
+│                                          └──────── SSH (Apache MINA SSHD) ───► Lab VMs (Ubuntu)│
+│                                                                                                │
+│   devlab CLI (picocli, thin) ──HTTP──► devlab app        (optional, power users + CI)          │
+└────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Key design rules
+1. **Host stays clean.** Nothing is installed on the host except Multipass and devlab.
+2. **Lab content never runs on the host.** `setup.sh` / `check.sh` are copied into a VM over SSH and executed there. The host only parses YAML/Markdown (data, never code).
+3. **VMs are disposable.** Every VM is defined by a cloud-init file. Reset = restore snapshot, or delete + recreate.
+4. **Names, not IPs.** VM IPs can change after a host reboot. On every `start`, devlab writes `/etc/hosts` into every running lab VM so configs use `web1`, not an IP.
+5. **Only the current lab's VMs run.** Starting a lab stops VMs it doesn't need (saves RAM).
+6. **One engine, many front doors.** Web UI controllers and the CLI both call the same `LabEngine` service.
+7. **Terminal = SSH from Java.** devlab owns an SSH key, injected into VMs via cloud-init. The browser terminal is an SSH session with a PTY on the VM side, piped over WebSocket. (Avoids Windows host PTY problems entirely.)
+
+---
+
+## 4. Tech stack
+
+### devlab app (host)
+| Part | Choice | Notes |
+|---|---|---|
+| Language | Java 25 LTS (fallback: Java 21 if a dependency requires it) | |
+| Framework | Spring Boot (latest stable) | Spring MVC, not WebFlux. Currently 4.2.0 |
+| Build | Maven, multi-module | Maven Wrapper (`mvnw`) pins the Maven version |
+| Templates | Thymeleaf | Server-rendered HTML |
+| Interactivity | HTMX 2.x + Alpine.js 3.x | Vendored files, **no npm, no build step** |
+| Terminal | xterm.js (`@xterm/xterm`) + fit addon | Vendored |
+| WebSocket | `spring-boot-starter-websocket` | Raw WebSocket handler (no STOMP) |
+| Live logs | `SseEmitter` (Server-Sent Events) | |
+| SSH client | Apache MINA SSHD (`sshd-core`) | Exec + PTY shell + SCP/SFTP |
+| YAML | Jackson 3 `tools.jackson.dataformat:jackson-dataformat-yaml` | Jackson 3 everywhere (Spring Boot 4 default), `devlab-core` included |
+| Markdown | commonmark-java (+ GFM tables extension) | |
+| CLI | picocli | Thin HTTP client to the running app |
+| Storage | JSON files in `~/.devlab/` via Jackson | No database |
+| Tests | JUnit 5, AssertJ, Mockito, Spring Boot Test | |
+| Formatting | Spotless + google-java-format | `spotless:check` runs in `verify`; fix with `mvnw spotless:apply` |
+| Packaging | jlink + jpackage | `.msi` / `.dmg` / `.deb` + portable zip |
+| Styling | Hand-written CSS (optionally Pico.css as base) | No Tailwind (needs a build step) |
+
+### Inside the VMs
+- Ubuntu 24.04 LTS, cloud-init, bash.
+- Each module installs what it teaches (nginx, PostgreSQL, Docker Engine, k3d, Jenkins, GitLab CE, Prometheus, Grafana, Loki, Alloy, etc.) — always from official sources, at lab start time. **devlab never redistributes third-party binaries.**
+
+### Demo apps (deployed by learners)
+- `apps/shop` — Spring Boot + PostgreSQL + Redis + Actuator + Micrometer Prometheus. Has **chaos endpoints** (see Section 11).
+- `apps/go-hello`, `apps/py-hello` (Flask), `apps/django-blog` — tiny apps for the lessons that need them.
+
+### Project infrastructure
+- GitHub (public repo), GitHub Actions (build, tests, lab lint, releases), GitHub Releases (installers + demo app jar), GHCR (demo app images).
+
+### 2026 tech notes (already decided — don't use the outdated option)
+- **Kubernetes ingress:** the community `ingress-nginx` controller is retired (no patches since March 2026). Use **Traefik** (built into k3d/k3s) and **Gateway API**.
+- **Log shipping:** Promtail is end-of-life (March 2026). Use **Grafana Alloy**.
+- **AWS emulation:** LocalStack now requires an account + auth token. Module 6 uses the learner's real AWS/GCP account with budget alerts; LocalStack is optional, not required.
+- **Multipass on Windows:** 1.17+ uses the new HCS driver (works on Windows Home too). Hyper-V and VirtualBox drivers are deprecated — don't depend on them. Verify snapshot support on HCS in Milestone 1.
+
+---
+
+## 5. Repository layout
+
+```
+devlab/
+├── project.md                  # this file
+├── CLAUDE.md                   # rules for Claude Code (see Section 16)
+├── README.md                   # user-facing: what it is, install, screenshots
+├── CONTRIBUTING.md             # how to write a lab
+├── LICENSE                     # MIT (code)
+├── LICENSE-CONTENT             # CC BY 4.0 (labs/ text)
+├── .gitattributes              # force LF for scripts (see below)
+├── .editorconfig
+├── pom.xml                     # parent POM
+├── .claude/agents/             # Claude Code subagents: architect, senior-developer, lab-author, tester, code-reviewer, security-reviewer, release-engineer
+├── docs/plans/                 # one plan per milestone/feature, written by the architect
+│
+├── devlab-core/                # pure Java, no Spring: model, lab loader, engine, VM provider, SSH
+│   └── src/main/java/dev/devlab/core/
+│       ├── model/              # Lab, LabSummary, VmSpec, CheckReport, CheckItem, Progress...
+│       ├── labs/               # LabRepository (loads labs/ from a directory), LabValidator
+│       ├── vm/                 # VmProvider interface, MultipassProvider, HostsFileSync
+│       ├── ssh/                # SshKeyManager, SshClientService, RemoteExec, ShellSession
+│       ├── engine/             # LabEngine, DefaultLabEngine, JobManager, LogSink
+│       ├── progress/           # ProgressStore (JSON)
+│       └── doctor/             # DoctorService (checks Multipass, RAM, CPU, disk)
+│
+├── devlab-app/                 # Spring Boot: web UI, REST/HTMX endpoints, WebSocket terminal
+│   └── src/main/
+│       ├── java/dev/devlab/app/
+│       │   ├── DevlabApplication.java
+│       │   ├── config/         # SecurityTokenFilter, HostHeaderFilter, WebSocketConfig, LoopbackOnlyCustomizer
+│       │   ├── web/            # PageController, LabController, JobController, VmController
+│       │   └── terminal/       # TerminalWebSocketHandler
+│       └── resources/
+│           ├── application.yaml
+│           ├── templates/      # Thymeleaf: layout, map, lesson, vms, setup, fragments/
+│           └── static/
+│               ├── css/app.css
+│               ├── js/app.js   # terminal wiring, small helpers
+│               └── vendor/     # htmx.min.js, alpine.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
+│
+├── devlab-cli/                 # picocli thin client
+│   └── src/main/java/dev/devlab/cli/
+│
+├── labs/                       # ALL lab content (data only)
+│   ├── course.yaml             # module list, order, titles (en + uz)
+│   ├── 01-foundation/
+│   │   ├── module.yaml
+│   │   └── 1.1-shell-basics/
+│   │       ├── lab.yaml
+│   │       ├── README.md       # task, English
+│   │       ├── README.uz.md    # task, Uzbek (optional per lab)
+│   │       ├── setup.sh        # runs inside VM
+│   │       ├── check.sh        # runs inside VM
+│   │       ├── hints/1.md, hints/2.md
+│   │       └── solution/solve.sh   # used by CI to validate the lab (hidden in UI)
+│   └── ...
+│
+├── vms/                        # VM definitions
+│   ├── profiles.yaml           # standard / lite sizes
+│   ├── base-cloud-init.yaml    # shared: learner user, devlab SSH key, base packages, check lib
+│   └── lab1.yaml, web1.yaml, ...   # per-VM: size, extra cloud-init
+│
+├── vm-lib/                     # bash helpers copied into every VM at /opt/devlab/lib/
+│   └── check.sh                # pass/fail helpers for check scripts
+│
+├── apps/
+│   ├── shop/                   # Spring Boot demo app (own pom.xml, not a module of the parent build)
+│   ├── go-hello/
+│   ├── py-hello/
+│   └── django-blog/
+│
+├── packaging/                  # jpackage resources: icons, WiX overrides, scripts
+└── .github/workflows/
+    ├── build.yml               # PR: build + unit tests + lab lint
+    ├── labs-e2e.yml            # nightly/manual: run labs end-to-end in real VMs
+    ├── release.yml             # tag: build installers per OS, publish release
+    └── shop-image.yml          # build + push demo app image to GHCR
+```
+
+`.gitattributes` (required — Windows Git otherwise converts scripts to CRLF and bash breaks with `$'\r': command not found`):
+```
+*.sh    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.conf  text eol=lf
+*.cfg   text eol=lf
+```
+
+Java base package: `dev.devlab` (rename together with the project name).
+
+---
+
+## 6. Lab format (the contract between content and engine)
+
+### 6.1 `labs/course.yaml`
+```yaml
+modules:
+  - id: 1
+    dir: 01-foundation
+    title: { en: "Foundation", uz: "Poydevor" }
+  - id: 2
+    dir: 02-vms
+    title: { en: "Rented VMs", uz: "VM ijarasi" }
+  # ...
+```
+
+### 6.2 `lab.yaml`
+```yaml
+id: 1.4-systemd-service          # must match folder name
+module: 1
+order: 4
+title:
+  en: Run the app as a systemd service
+  uz: Dasturni systemd servis sifatida ishga tushiring
+difficulty: easy                 # easy | medium | hard | boss
+minutes: 20                      # estimated time
+requires: [1.3-processes]        # soft prerequisite (UI shows a hint, does not block)
+profile: standard                # minimum VM profile; "lite" labs work on 8 GB hosts
+vms: [lab1]                      # VMs that must be running
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md]
+links:                           # optional: buttons shown in UI when lab is running
+  - label: "Open site"
+    vm: lb
+    port: 80
+    path: /
+tags: [systemd, journalctl]
+```
+
+Validation rules (`LabValidator`, also run in CI):
+- `id` matches folder name and the pattern `^\d+\.\d+-[a-z0-9-]+$`.
+- All referenced files exist. All VMs in `vms` exist in `vms/`. `setup.on` / `check.on` ∈ `vms`.
+- `title.en` required; other languages optional.
+- Scripts start with `#!/usr/bin/env bash` and contain no CRLF.
+
+### 6.3 Check script protocol
+`check.sh` runs as root inside the VM. It sources the helper library and prints **one line per requirement**:
+
+```
+PASS <message>
+FAIL <message>
+INFO <message>       # optional extra context, shown greyed out
+```
+Exit code `0` = all passed, anything else = failed. Lines not starting with `PASS`/`FAIL`/`INFO` are ignored by the parser (but saved in the job log).
+
+`vm-lib/check.sh` (installed at `/opt/devlab/lib/check.sh`):
+```bash
+#!/usr/bin/env bash
+DEVLAB_FAILED=0
+
+# check "<message>" '<bash command>'
+check() {
+  if bash -c "$2" &>/dev/null; then
+    echo "PASS $1"
+  else
+    echo "FAIL $1"
+    DEVLAB_FAILED=1
+  fi
+}
+
+# retry "<message>" <seconds> '<bash command>'  — for things that take time (service restarts)
+retry() {
+  local msg="$1" secs="$2" cmd="$3"
+  for _ in $(seq "$secs"); do
+    if bash -c "$cmd" &>/dev/null; then echo "PASS $msg"; return; fi
+    sleep 1
+  done
+  echo "FAIL $msg"; DEVLAB_FAILED=1
+}
+
+info() { echo "INFO $*"; }
+finish() { exit "$DEVLAB_FAILED"; }
+```
+
+Example `check.sh`:
+```bash
+#!/usr/bin/env bash
+source /opt/devlab/lib/check.sh
+
+check "shop.service is enabled"     'systemctl is-enabled shop'
+check "app answers on :8080"        'curl -fs localhost:8080/actuator/health'
+retry "app comes back after kill -9" 30 \
+  'systemctl kill -s KILL shop; sleep 2; curl -fs localhost:8080/actuator/health'
+finish
+```
+
+### 6.4 Setup script
+- Runs as root inside `setup.on` VM before the learner starts.
+- Prepares the scenario (install packages, copy demo app, **break things on purpose** for break-fix labs).
+- Must be **idempotent** (safe to run twice).
+- May reach other lab VMs by name (`/etc/hosts` is synced before setup runs).
+
+### 6.5 Solution script
+`solution/solve.sh` runs inside the VM and solves the lab. Used only by CI (`labs-e2e.yml`): `start → check must FAIL → solve → check must PASS`. Never shown in the UI.
+
+### 6.6 Languages
+UI and labs support English (`en`) and Uzbek (`uz`). README files: `README.md` (en, required), `README.uz.md` (optional). UI falls back to English when a translation is missing. UI strings live in Spring `messages.properties` / `messages_uz.properties`.
+
+---
+
+## 7. VM definitions
+
+### 7.1 `vms/profiles.yaml`
+```yaml
+standard: { cpus: 2, memory: 2G, disk: 15G }
+lite:     { cpus: 1, memory: 1G, disk: 10G }
+big:      { cpus: 4, memory: 6G, disk: 30G }   # ci VM (GitLab), k8s VM
+```
+The user picks `standard` or `lite` in Settings (default chosen by `doctor` from host RAM: <12 GB → lite). VMs can override with their own sizes.
+
+### 7.2 Per-VM file (`vms/web1.yaml`)
+```yaml
+name: web1
+image: "24.04"
+size: standard            # profile name, or explicit { cpus, memory, disk }
+cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if needed
+```
+
+### 7.3 Base cloud-init must
+- Create user `learner` with passwordless sudo, bash shell.
+- Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
+- Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
+- Install `/opt/devlab/lib/check.sh`.
+- Set a friendly prompt showing the VM name.
+
+VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
+
+---
+
+## 8. Core engine (devlab-core)
+
+### 8.1 Main interfaces
+```java
+public interface LabEngine {
+    Course course();                                   // modules + lab summaries + progress
+    LabDetail lab(String labId, Locale locale);        // rendered README, hints count, status
+    Job start(String labId);                           // async
+    Job reset(String labId);                           // async
+    CheckReport check(String labId);                   // sync, bounded by timeout
+    String hint(String labId, int index, Locale locale);
+    ShellSession openShell(String vmName, ShellSize size);
+    DoctorReport doctor();
+    List<VmStatus> vms();
+    Job stopAll();
+}
+
+public interface VmProvider {                          // MultipassProvider is the only impl for now
+    List<VmStatus> list();
+    void launch(VmSpec spec, Path cloudInit, LogSink log);
+    void start(String name, LogSink log);
+    void stop(String name, LogSink log);
+    void delete(String name, LogSink log);             // delete + purge
+    boolean supportsSnapshots();
+    void snapshot(String name, String snapshot, LogSink log);
+    void restore(String name, String snapshot, LogSink log);
+    Optional<String> ipv4(String name);
+    ProviderInfo info();                               // version, driver
+}
+```
+
+### 8.2 MultipassProvider
+- Calls the `multipass` CLI via `ProcessBuilder`. Always use `--format json` and parse with Jackson.
+- Find the binary: `PATH`, then known install locations per OS (`C:\Program Files\Multipass\bin\multipass.exe`, `/usr/local/bin/multipass`, `/snap/bin/multipass`).
+- Stream stdout/stderr lines to the `LogSink`.
+- Timeouts on every call. Clear error messages ("Multipass is not running — start it from the Start menu").
+
+### 8.3 Start flow (`start(labId)`)
+1. Load lab, validate.
+2. Stop running devlab VMs not in `lab.vms`.
+3. For each VM in `lab.vms`:
+   - missing → `launch` with merged cloud-init, wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
+   - exists → start if stopped; restore `clean` snapshot **only on reset**, not on every start (a learner may continue where they left off).
+4. Sync `/etc/hosts` in all lab VMs (`HostsFileSync`).
+5. Copy `setup.sh` (+ `vm-lib/`) to `/opt/devlab/run/<labId>/` on `setup.on`, run it as root, stream output.
+6. Mark lab `IN_PROGRESS` in progress store.
+
+### 8.4 Reset flow
+- Snapshots supported → stop VM, restore `clean`, start, then run start flow from step 4.
+- Not supported → delete + relaunch (slower; show a warning with expected time).
+
+### 8.5 Check flow
+- Copy `check.sh` to `check.on`, run as root with timeout, parse `PASS/FAIL/INFO` lines into `CheckReport`.
+- All PASS and exit 0 → mark lab `COMPLETED` with timestamp.
+
+### 8.6 Jobs
+- Long operations return a `Job { id, labId, type, status, startedAt }` immediately and run on a bounded executor.
+- Log lines go to an in-memory ring buffer per job + `~/.devlab/logs/<jobId>.log`.
+- Only **one VM-mutating job at a time** (start/reset/stopAll). A second request returns HTTP 409 with the running job id.
+
+### 8.7 SSH
+- `SshKeyManager`: on first run, generate an ed25519 key pair in `~/.devlab/ssh/` (OpenSSH format). Public key goes into cloud-init.
+- `SshClientService`: one MINA `SshClient`, sessions per VM, host key verification relaxed for devlab VMs only (they are recreated often) — keep a known_hosts per VM name and replace it on relaunch.
+- `RemoteExec`: run command, stream output, return exit code.
+- `ShellSession`: PTY shell (`xterm-256color`), resize support, as user `learner`.
+
+### 8.8 Progress store
+`~/.devlab/progress.json`:
+```json
+{
+  "version": 1,
+  "labs": {
+    "1.4-systemd-service": { "status": "COMPLETED", "startedAt": "...", "completedAt": "...", "checks": 3, "hintsUsed": 1 }
+  }
+}
+```
+Write atomically (temp file + rename).
+
+### 8.9 Doctor
+Checks and reports with a fix message each:
+- Multipass installed + version (≥ 1.17 recommended on Windows), daemon reachable, driver.
+- Host RAM (≥ 8 GB required, ≥ 16 GB recommended), CPU cores (≥ 4 recommended), free disk (≥ 30 GB).
+- Virtualization available (inferred from Multipass errors).
+- SSH key present.
+Returns per-OS install instructions (link to official Multipass download page; `brew install --cask multipass` on macOS; `sudo snap install multipass` on Linux).
+
+### 8.10 Data directory
+`~/.devlab/` (Windows: `%USERPROFILE%\.devlab\`)
+```
+config.yaml       # profile (standard/lite), language, port
+progress.json
+ssh/id_ed25519, ssh/id_ed25519.pub, ssh/known_hosts/
+logs/
+cloud-init/       # rendered cloud-init files per VM
+```
+
+---
+
+## 9. Web app (devlab-app)
+
+### 9.1 Screens
+1. **Setup** (`/setup`) — doctor results with ✅/❌, fix instructions, profile choice, language. Shown automatically when doctor has blocking failures.
+2. **Course map** (`/`) — modules as sections, labs as rows: status icon (not started / in progress / completed), title, difficulty, minutes. Progress bar per module.
+3. **Lesson** (`/labs/{id}`) — two panes:
+   - Left: rendered README, hints (revealed one by one), check results list.
+   - Right: terminal with one tab per VM in `lab.vms`.
+   - Bottom bar: **Start**, **Check**, **Hint**, **Reset**, plus `links` buttons when running.
+   - Start/Reset show a live log panel (SSE) until done.
+4. **VMs** (`/vms`) — devlab VMs, state, IP, memory; Stop / Stop all.
+5. **Settings** (`/settings`) — profile, language, data folder path, "delete all devlab VMs".
+
+### 9.2 Endpoints (HTMX returns HTML fragments; JSON variants under `/api/` for the CLI)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Course map |
+| GET | `/labs/{id}` | Lesson page |
+| POST | `/labs/{id}/start` | Start job → returns log panel fragment |
+| POST | `/labs/{id}/reset` | Reset job → log panel fragment |
+| POST | `/labs/{id}/check` | Run check → results fragment |
+| GET | `/labs/{id}/hints/{n}` | Hint fragment |
+| GET | `/jobs/{jobId}/events` | SSE log stream (`log`, `status`, `done` events) |
+| GET | `/vms` | VM list page |
+| POST | `/vms/stop-all` | Stop all job |
+| GET | `/setup` | Doctor page |
+| GET/POST | `/settings` | Settings |
+| WS | `/ws/terminal?vm={name}&cols=&rows=` | Terminal stream |
+| GET | `/api/course`, `/api/labs/{id}`, `/api/jobs/{id}` | JSON for CLI |
+| POST | `/api/labs/{id}/start` \| `/reset` \| `/check` | JSON for CLI |
+
+### 9.3 Terminal WebSocket protocol
+- Client → server: binary/text frames = keystrokes; JSON control message `{"type":"resize","cols":120,"rows":32}`.
+- Server → client: raw terminal output bytes.
+- On WS close → close SSH channel. On SSH close → close WS with a reason; UI shows "Session ended — reconnect".
+- One terminal per (browser tab, VM). Reconnect button.
+
+### 9.4 Security (must-have, not optional)
+- Bind to **`127.0.0.1` only**. Never `0.0.0.0`. Port 7777 by default, next free port if busy.
+  - Enforced in code by `LoopbackOnlyCustomizer`: the embedded server is always bound to `127.0.0.1`, whatever `server.address` says in config, env vars or command-line flags.
+- On startup, generate a random 32-byte **access token**. Open the browser at `http://127.0.0.1:7777/?token=...`. The token is exchanged for an `HttpOnly`, `SameSite=Strict` cookie, then removed from the URL by redirect.
+- Every request (including WebSocket handshake) requires the cookie, except static assets.
+- **Host header check:** reject requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (blocks DNS-rebinding attacks).
+- **Origin check** on WebSocket and all POST requests.
+- CLI reads the token from `~/.devlab/session.json` (file readable only by the user).
+- No lab script ever runs on the host. No `sudo` on the host, ever.
+
+### 9.5 Startup behavior
+- Double-click app → Spring Boot starts → opens default browser (`Desktop.browse`, with a fallback to printing the URL).
+- If an instance is already running (port + session file), just open the browser to it and exit.
+- Tray icon: out of scope for v0.1.
+
+---
+
+## 10. CLI (devlab-cli)
+
+Thin picocli client. Talks to the running app over HTTP (`/api/...`). If the app isn't running, it starts it in the background (headless, no browser) and waits for readiness.
+
+```
+devlab ui                 # start app (if needed) and open browser
+devlab doctor
+devlab list
+devlab start 1.4
+devlab check 1.4
+devlab reset 1.4
+devlab hint 1.4
+devlab vms
+devlab stop-all
+devlab lint labs/         # validate lab folders (used by contributors + CI, runs without the app)
+```
+Packaged in the same installer; the installer adds `devlab` to PATH where the OS allows it.
+
+---
+
+## 11. Demo app: `apps/shop`
+
+A small Spring Boot app that learners deploy across the modules.
+
+- Stack: Spring Boot, Spring Web, Spring Data JPA, PostgreSQL, Redis (cache), Actuator, Micrometer Prometheus registry, JSON logging (logstash encoder or Spring Boot structured logging).
+- Domain: products + orders (keep it tiny: 2 entities, ~6 endpoints).
+- Config only through env vars (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `CHAOS_ENABLED`, `SERVER_PORT`) — 12-factor, so it works on VMs, Docker, K8s unchanged.
+- Health: `/actuator/health` (liveness + readiness groups), metrics: `/actuator/prometheus`.
+- **Chaos endpoints** (only active when `CHAOS_ENABLED=true`):
+  - `POST /chaos/slow?ms=2000` — add latency to all requests
+  - `POST /chaos/errors?percent=30` — fail a % of requests with 500
+  - `POST /chaos/leak?mb=50` — allocate and keep memory
+  - `POST /chaos/cpu?seconds=60` — burn CPU (for autoscaling labs)
+  - `POST /chaos/crash` — `System.exit(1)`
+  - `POST /chaos/reset` — turn everything off
+- Release artifacts: `shop.jar` on GitHub Releases, `ghcr.io/<owner>/devlab-shop:<version>` multi-arch image (amd64 + arm64). Labs download pre-built artifacts unless the lab is about building.
+
+Small apps:
+- `go-hello`: net/http, `/` and `/health`, port from env. Pre-built binaries for amd64/arm64 on releases.
+- `py-hello`: Flask, `/` and `/health`, served with gunicorn.
+- `django-blog`: minimal Django project with one model, for the Docker module.
+
+---
+
+## 12. Packaging & releases
+
+### 12.1 Installers (jlink + jpackage)
+- `jlink` builds a trimmed runtime with only the modules we need (`jdeps` to find them).
+- `jpackage` per OS:
+  - Windows: `.msi` (WiX Toolset required on the build machine) + portable `.zip` (app-image).
+  - macOS: `.dmg` for arm64 and x64 (separate builds) + portable `.zip`.
+  - Linux: `.deb` + `.tar.gz` (app-image). (`.rpm` later.)
+- App name `devlab`, desktop/start-menu shortcut, icon in `packaging/`.
+- Code signing: **not in v0.1.** README documents the Windows SmartScreen ("More info → Run anyway") and macOS ("Right click → Open") steps. Signing is a later milestone.
+
+### 12.2 GitHub Actions
+- `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
+- `labs-e2e.yml` (nightly + manual): on a runner with KVM (Linux), install Multipass, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. If GitHub-hosted runners can't run Multipass reliably, use a self-hosted runner — decide in Milestone 5.
+- `release.yml` (on tag `v*`): matrix `windows-latest`, `macos-latest` (arm64), macOS x64 runner, `ubuntu-latest` → build installers → attach to a GitHub Release with checksums (`SHA256SUMS`).
+- `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
+
+### 12.3 Versioning
+- SemVer. `lab.yaml` has an implicit format version through `course.yaml: formatVersion: 1`. The engine refuses unknown major format versions with a clear message.
+
+---
+
+## 13. Lab list
+
+`(B)` = boss fight / break-fix. Module 1 is fully specified because it ships in v0.1; later modules are outlines to be refined when we reach them.
+
+### Module 1 — Foundation (v0.1)
+| ID | Task | Check verifies |
+|---|---|---|
+| 1.1-shell-basics | Navigate, create a project folder structure, find files by name/size | Expected dirs/files exist with correct content |
+| 1.2-disk-full | Disk is "full": find what's eating space and clean it safely | Big junk file gone, `/var/log/app` kept, free space > X |
+| 1.3-users-permissions | Create users/groups, shared folder with correct permissions | `id`, `stat` modes, group membership, setgid on shared dir |
+| 1.4-processes | Find and stop a runaway CPU process; find who holds a file | Process gone, learner wrote PID to answer file |
+| 1.5-bash-backup-script | Write `backup.sh` with args, validation, exit codes, timestamped archive | Script runs with good/bad args, correct exit codes, archive valid |
+| 1.6-systemd-service | Run `shop.jar` as a systemd service, auto-restart, start on boot | Enabled, active, survives `kill -9`, survives reboot |
+| 1.7-journalctl-fix (B) | Service is broken by setup; fix using only logs | Service active, health endpoint OK |
+| 1.8-ports-and-firewall | Find which process uses a port; open/close ports with ufw | Correct answers file, ufw rules as required, curl from `lab2` works/blocked |
+| 1.9-two-machines-talk | `lab1` and `lab2`: DNS names, ping, curl, capture an HTTP request with tcpdump | Pcap file contains the request; hosts resolve |
+
+### Module 2 — Rented VMs
+2.1 nginx static site · 2.2 nginx reverse proxy to shop · 2.3 local DNS with dnsmasq · 2.4 deploy Go + Python apps as services behind nginx · 2.5 backups with cron + restic · 2.6 VM snapshot & restore · 2.7 PostgreSQL install + users + remote access · 2.8 restore a dropped table from `pg_dump` (B) · 2.9 deploy script with health check + rollback · 2.10 load balancer: web1 + web2, kill one, traffic continues · 2.11 SSH hardening + firewall on all VMs · 2.12 (B) "site down at 3am" multi-cause incident.
+
+### Module 3 — Docker
+3.1 run/manage containers (ports, volumes, logs, exec, limits) · 3.2 write a Dockerfile for shop · 3.3 containerize django-blog · 3.4 Compose: shop + Postgres + Redis + nginx · 3.5 multi-stage build, shrink image (measured) · 3.6 fix bad layer caching · 3.7 local registry push/pull + inspect layers · 3.8 (B) fresh VM → `docker compose up` → full stack.
+
+### Module 4 — Kubernetes
+4.1 explore the cluster (nodes, control plane, kubectl basics) · 4.2 Pods + Deployments + Services · 4.3 rolling update + rollback · 4.4 probes on Actuator · 4.5 ConfigMaps + Secrets · 4.6 HPA under load (chaos cpu + k6) · 4.7 Traefik Ingress + Gateway API routing for two apps · 4.8 namespaces, quotas, drain/cordon · 4.9 (B) break-fix pack: CrashLoopBackOff, ImagePullBackOff, wrong selector, Pending pod.
+
+### Module 5 — CI/CD
+5.1 GitHub Actions: build + test shop on PR · 5.2 build + push image to GHCR · 5.3 self-hosted runner in the `ci` VM · 5.4 staged pipeline: staging → manual approval → prod · 5.5 Jenkins pipeline (Jenkinsfile) · 5.6 GitLab CE + GitLab CI · 5.7 (B) `git push` → live on k8s in < 5 min, failing test blocks deploy.
+
+### Module 6 — AWS & GCP (learner's own accounts; every lab ends with teardown)
+6.1 account safety: MFA, budget alert, IAM user/role · 6.2 EC2 + security groups · 6.3 S3 + RDS for shop · 6.4 Terraform basics (state, plan, apply, destroy) · 6.5 Terraform: VPC + ASG + ALB (module 2 rebuilt in the cloud) · 6.6 GCP: Compute Engine + managed instance group · 6.7 one managed data/AI service · Checks use read-only cloud API calls from the `tools` VM; teardown check verifies nothing billable is left.
+
+### Module 7 — Observability
+7.1 where logs go (journald, docker, kubectl) · 7.2 structured JSON logs in shop · 7.3 Loki + Alloy log shipping · 7.4 Prometheus + node_exporter · 7.5 Grafana dashboard for shop · 7.6 alert rules + Alertmanager · 7.7 (B) "API is slow" — find the cause using dashboards only (chaos slow/leak).
+
+### Module 8 — Security
+8.1 private network: DB reachable only from web VMs · 8.2 fail2ban + SSH hardening, verify with nmap · 8.3 OWASP Top 10 hands-on with Juice Shop · 8.4 find + fix the same class of bug in shop · 8.5 Trivy image scan in CI · 8.6 secrets path: hardcoded → env → K8s Secret → CI secrets → SOPS + age · 8.7 gitleaks on git history · 8.8 (B) security audit of the module 2 setup.
+
+### Capstone
+Shop on Kubernetes, infra via Terraform, deployed by CI, monitored with alerts, secrets encrypted, network locked down.
+
+---
+
+## 14. Milestones (build order)
+
+Each milestone ends with a working, demoable state and passing CI. Don't start a milestone before the previous one's acceptance criteria pass.
+
+### M0 — Repo bootstrap
+- Multi-module Maven project (`devlab-core`, `devlab-app`, `devlab-cli`), Java version set, Spotless or similar formatter, `.gitattributes`, `.editorconfig`, licenses, README stub, CONTRIBUTING stub, `build.yml`.
+- **Done when:** `mvn verify` passes locally and in CI; app starts and serves a "Hello devlab" page on `127.0.0.1:7777`.
+
+### M1 — Core engine + Multipass
+- Model classes, `LabRepository`, `LabValidator`, `MultipassProvider`, `SshKeyManager`, `RemoteExec`, `HostsFileSync`, `JobManager`, `ProgressStore`, `DoctorService`, `DefaultLabEngine` (start / check / reset).
+- A temporary dev-only sample lab (`labs/00-sandbox/0.1-hello`) to exercise the engine.
+- Unit tests with a fake `VmProvider`; one manual integration test against real Multipass.
+- Verify Multipass snapshot support on the current OS/driver; implement the delete+relaunch fallback.
+- **Done when:** a JUnit/integration run can launch `devlab-lab1`, run setup, run check (FAIL), solve, check (PASS), reset.
+
+### M2 — Web UI
+- Security filters (token cookie, Host check, Origin check) first.
+- Layout + course map + lesson page + hints + check results (HTMX fragments).
+- SSE job log panel for start/reset.
+- Terminal: WebSocket handler ↔ MINA PTY shell, xterm.js + fit addon, resize, reconnect, one tab per VM.
+- Setup (doctor) page, VMs page, Settings page, en/uz UI strings.
+- **Done when:** a new user can open the UI, pass Setup, start the sandbox lab, use the terminal, check, reset — without touching a command line on the host.
+
+### M3 — Module 1 content + demo app
+- `apps/shop` (with chaos endpoints, env config, actuator), `go-hello`, `py-hello`; release workflow for their artifacts.
+- `vms/` definitions for `lab1`, `lab2`; base cloud-init; `vm-lib/check.sh`.
+- Labs 1.1–1.9 with README (en; uz where ready), setup, check, hints, solution.
+- `devlab lint` + shellcheck green.
+- **Done when:** every Module 1 lab passes the `start → FAIL → solve → PASS` cycle locally.
+
+### M4 — CLI + packaging → **v0.1 release**
+- picocli client (`ui`, `doctor`, `list`, `start`, `check`, `reset`, `hint`, `vms`, `stop-all`, `lint`).
+- jlink + jpackage per OS, `release.yml`, checksums.
+- README with install steps per OS, screenshots, hardware requirements, SmartScreen/Gatekeeper notes.
+- Manual test on Windows (Home or Pro), macOS (Apple Silicon), Ubuntu.
+- **Done when:** a person who has never seen the project installs from the GitHub Release and completes lab 1.1 in under 15 minutes.
+
+### M5 — Lab CI
+- `labs-e2e.yml` running all labs in real VMs (GitHub-hosted with KVM, or self-hosted runner).
+- **Done when:** nightly run is green and failures point to the exact lab + check line.
+
+### After v0.1 — one module per release
+- v0.2 Module 2 · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
+
+---
+
+## 15. Quality bar
+
+- **Tests:** core logic unit-tested with a fake `VmProvider` and fake SSH. Parsers (`lab.yaml`, check output, multipass JSON) have table-driven tests with real sample outputs saved under `src/test/resources/`.
+- **Errors:** every failure shown to the learner says what happened and what to do next. No stack traces in the UI (log them to `~/.devlab/logs/`).
+- **Timeouts:** every external call (multipass, SSH, scripts) has a timeout.
+- **Cross-platform:** use `Path`, never string-concatenated paths. Test path handling on Windows. No shelling out to host bash/PowerShell except to run the `multipass` binary.
+- **Accessibility:** buttons have text labels, terminal has a visible focus state, colors pass contrast in light and dark mode.
+- **Performance:** course map renders < 200 ms; check results return within the lab's timeout; UI never blocks on a VM operation (always a job).
+- **Dependencies:** keep the list short. Every new dependency needs a one-line reason in the PR description. Vendored JS files are pinned and listed with versions in `static/vendor/VERSIONS.md`.
+
+---
+
+## 16. Rules for Claude Code (copy into CLAUDE.md)
+
+1. Work milestone by milestone (Section 14). Before coding, restate the milestone's "Done when" and list the files you'll create/change.
+2. Keep PRs small: one feature per branch, tests included, CI green before merge.
+3. Never add npm, Node, a frontend build step, Tailwind, React, or a database. Frontend = Thymeleaf + HTMX + Alpine + xterm.js, vendored.
+4. Never run lab `setup.sh` / `check.sh` / `solve.sh` on the host. Only inside VMs over SSH.
+5. Never bind the server to anything other than `127.0.0.1`. Never remove the token/Host/Origin checks.
+6. All VM operations go through `VmProvider`; all remote commands through `RemoteExec`. No ad-hoc `ProcessBuilder` or SSH code elsewhere.
+7. Lab content changes must pass `devlab lint` and shellcheck. Scripts use LF line endings and `#!/usr/bin/env bash`.
+8. Prefer the standard Spring/Java way over clever code. Explain any non-obvious design choice in a short comment or the PR description.
+9. When a decision isn't covered here, propose it, explain the trade-off in 2–3 lines, and wait for approval before building on it. Then update this file.
+10. Keep this file up to date: when something is decided or changes, edit the relevant section in the same PR.
+
+---
+
+## 17. Open decisions
+
+| Topic | Options | Default until decided |
+|---|---|---|
+| Project name | — | `devlab` |
+| Lab languages | en only / en + uz | en required, uz optional per lab |
+| Licenses | MIT + CC BY 4.0 / Apache-2.0 + CC BY 4.0 | MIT (code) + CC BY 4.0 (content) |
+| Snapshots on Multipass HCS driver | supported / not | Decide in M1 after testing; fallback ready |
+| Lab e2e CI runner | GitHub-hosted with KVM / self-hosted | Decide in M5 |
+| Code signing | none / Windows + macOS signing | None until v1.0 |
+| Tray icon / auto-update | — | Out of scope for v0.1 |
+
+### Decided (2026-12-06)
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| D1 | Java version | **Java 25** from M0 | LTS; avoids a re-test before release. Dev machines can use a portable JDK in `~/.jdks`. |
+| D2 | JSON/YAML | **Jackson 3** everywhere | Spring Boot 4 ships Jackson 3; one version, no duplicate libraries. |
+| D3 | Lab content location | Read from a **directory**: repo `labs/`, `vms/`, `vm-lib/` in development (`devlab.content-dir`), `<app-image>/content/` when installed. No classpath loading. | One code path; `devlab lint` and contributors use the same folder. |
+| D4 | Demo artifacts in VMs | `setup.sh` downloads a **pinned GitHub Release URL** (`apps-v*` release) with a SHA-256 check | Smaller installer, lab format unchanged; VMs need internet for apt anyway. |
+| D5 | Scope moves | `devlab lint` is built in M1 (not M4). The real-VM cycle (`start → FAIL → solve → PASS`) is a `@Tag("vm")` JUnit harness (`LabCycleIT`), reused by `labs-e2e.yml`; there is no `solve` command in the shipped app. | CI needs lint before M4; keeps `solve.sh` out of the product. |
+| D6 | M3 split | M3a (apps + VM base), M3b (labs) | M3 is the largest milestone. |
+| D7 | GitHub | Private repo for now; made public before v0.1 | Owner decides when to publish. |
+| D8 | Bind + formatting | `LoopbackOnlyCustomizer` forces 127.0.0.1 in code; Spotless + google-java-format in `verify` | Defense in depth for rule 5; zero-config formatting. |

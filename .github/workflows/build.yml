@@ -1,0 +1,53 @@
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: mvn verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Build, test, format check
+        run: ./mvnw -B -ntp verify
+
+  lab-lint:
+    name: lab lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No CRLF in scripts, YAML or Markdown
+        run: |
+          bad=$(git ls-files -z -- '*.sh' '*.yaml' '*.yml' '*.md' '*.conf' '*.cfg' \
+                | xargs -0 -r grep -lI $'\r' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::CRLF line endings found (scripts must use LF):"
+            echo "$bad"
+            exit 1
+          fi
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          git ls-files -z -- '*.sh' | xargs -0 -r shellcheck
+      # `devlab lint labs/` is added here in milestone M1 (step 1.2).

@@ -1,0 +1,21 @@
+# Default: let Git normalize text files.
+*         text=auto
+
+# Scripts and configs run inside Linux VMs: always LF, or bash fails with $'\r': command not found.
+*.sh      text eol=lf
+*.yaml    text eol=lf
+*.yml     text eol=lf
+*.md      text eol=lf
+*.conf    text eol=lf
+*.cfg     text eol=lf
+/mvnw     text eol=lf
+
+# Windows-only scripts
+*.cmd     text eol=crlf
+*.bat     text eol=crlf
+
+# Binaries
+*.png     binary
+*.ico     binary
+*.icns    binary
+*.jar     binary
