@@ -44,7 +44,8 @@ class PagesTest {
   }
 
   Response get(String path) throws Exception {
-    return RawHttp.send(port, "GET", path, "Cookie: " + SessionToken.COOKIE + "=" + token.value());
+    return RawHttp.send(
+        port, "GET", path, "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue());
   }
 
   Response post(String path) throws Exception {
@@ -52,7 +53,7 @@ class PagesTest {
         port,
         "POST",
         path,
-        "Cookie: " + SessionToken.COOKIE + "=" + token.value(),
+        "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue(),
         "Origin: http://127.0.0.1:" + port);
   }
 

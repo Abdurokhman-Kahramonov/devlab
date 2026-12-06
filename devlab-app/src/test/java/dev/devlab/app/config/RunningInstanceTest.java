@@ -31,10 +31,10 @@ class RunningInstanceTest {
     try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       Path f = session(server.getLocalPort(), otherLivePid(), TOKEN);
 
-      assertThat(RunningInstance.find(f))
-          .hasValueSatisfying(uri ->
-              assertThat(uri.toString())
-                  .isEqualTo("http://127.0.0.1:" + server.getLocalPort() + "/?token=" + TOKEN));
+      var found = RunningInstance.find(f);
+
+      assertThat(found).contains(new RunningInstance.Instance(server.getLocalPort(), TOKEN));
+      assertThat(found.orElseThrow().toString()).doesNotContain(TOKEN);
     }
   }
 

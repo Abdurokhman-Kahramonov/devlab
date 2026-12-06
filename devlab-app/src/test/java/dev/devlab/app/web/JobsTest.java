@@ -51,7 +51,8 @@ class JobsTest {
   }
 
   Response get(String path) throws Exception {
-    return RawHttp.send(port, "GET", path, "Cookie: " + SessionToken.COOKIE + "=" + token.value());
+    return RawHttp.send(
+        port, "GET", path, "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue());
   }
 
   Response post(String path) throws Exception {
@@ -59,7 +60,7 @@ class JobsTest {
         port,
         "POST",
         path,
-        "Cookie: " + SessionToken.COOKIE + "=" + token.value(),
+        "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue(),
         "Origin: http://127.0.0.1:" + port,
         "HX-Request: true");
   }
@@ -163,7 +164,7 @@ class JobsTest {
             port,
             "POST",
             "/labs/1.1-demo/start",
-            "Cookie: " + SessionToken.COOKIE + "=" + token.value());
+            "Cookie: " + SessionToken.COOKIE + "=" + token.cookieValue());
 
     assertThat(r.status()).isEqualTo(403);
     assertThat(engine.jobs().running()).isEmpty();

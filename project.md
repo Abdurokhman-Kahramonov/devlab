@@ -82,7 +82,7 @@ Full lab list: see **Section 13**.
 | Framework | Spring Boot (latest stable) | Spring MVC, not WebFlux. Currently 4.2.0 |
 | Build | Maven, multi-module | Maven Wrapper (`mvnw`) pins the Maven version |
 | Templates | Thymeleaf | Server-rendered HTML |
-| Interactivity | HTMX 2.x + Alpine.js 3.x | Vendored files, **no npm, no build step** |
+| Interactivity | HTMX 2.x (+ Alpine.js 3.x when a page needs it) | Vendored files, **no npm, no build step**. Alpine isn't loaded today; the CSP forbids eval, so use Alpine's CSP build if it is added. |
 | Terminal | xterm.js (`@xterm/xterm`) + fit addon | Vendored |
 | WebSocket | `spring-boot-starter-websocket` | Raw WebSocket handler (no STOMP) |
 | Live logs | `SseEmitter` (Server-Sent Events) | |
@@ -155,7 +155,7 @@ devlab/
 │           └── static/
 │               ├── css/app.css
 │               ├── js/app.js   # terminal wiring, small helpers
-│               └── vendor/     # htmx.min.js, alpine.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
+│               └── vendor/     # htmx.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
 │
 ├── devlab-cli/                 # picocli thin client
 │   └── src/main/java/dev/devlab/cli/
@@ -492,8 +492,10 @@ cloud-init/       # rendered cloud-init files per VM
 ### 9.4 Security (must-have, not optional)
 - Bind to **`127.0.0.1` only**. Never `0.0.0.0`. Port 7777 by default, next free port if busy.
   - Enforced in code by `LoopbackOnlyCustomizer`: the embedded server is always bound to `127.0.0.1`, whatever `server.address` says in config, env vars or command-line flags.
-- On startup, generate a random 32-byte **access token**. Open the browser at `http://127.0.0.1:7777/?token=...`. The token is exchanged for an `HttpOnly`, `SameSite=Strict` cookie, then removed from the URL by redirect.
-- Every request (including WebSocket handshake) requires the cookie, except static assets.
+- On startup, generate three random 32-byte secrets: the **master token** (`session.json`; CLI Bearer, the only credential `/api/**` accepts), a separate **cookie secret**, and **single-use login codes** (valid 5 minutes). The browser is opened at `http://127.0.0.1:7777/?token=<login code>`; the code is exchanged for an `HttpOnly`, `SameSite=Strict` cookie, then removed from the URL by redirect. A used code is worthless, which matters because a browser's command line is readable by other local users on Linux and the URL stays in its history. A second launch asks the running instance for a new code (`POST /api/login-code` with the master token).
+- Every request (including WebSocket handshake) requires the cookie, except static assets. Public paths are matched on the container-normalized servlet path, never the raw URI.
+- Every response carries `Content-Security-Policy` (scripts only from devlab itself, no inline or eval'd JavaScript, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`. Browsers treat all ports of 127.0.0.1 as one site, so framing protection matters even with `SameSite=Strict`.
+- Residual risk, accepted: cookies are not port-scoped, so the browser also sends the session cookie to other web servers on 127.0.0.1 while devlab runs. The cookie can drive the UI but is refused on `/api/**` (Bearer master token only), and it changes on every start.
 - **Host header check:** reject requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (blocks DNS-rebinding attacks).
 - **Origin check** on WebSocket and all POST requests.
 - CLI reads the token from `~/.devlab/session.json` (`{port, token, pid}`, file readable only by the user; written when the server is listening, deleted on clean shutdown).

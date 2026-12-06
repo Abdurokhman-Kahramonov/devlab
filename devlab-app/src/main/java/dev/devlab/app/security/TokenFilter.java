@@ -14,9 +14,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Every request needs the session cookie, except static assets (project.md 9.4). The browser gets
- * the cookie once, by opening {@code /?token=...}: the token is swapped for an {@code HttpOnly},
- * {@code SameSite=Strict} cookie and the token is removed from the address bar by a redirect. The
- * CLI sends {@code Authorization: Bearer <token>}, accepted on {@code /api/**} only.
+ * the cookie by opening {@code /?token=<login code>}: the single-use code (see {@link
+ * SessionToken}) is swapped for an {@code HttpOnly}, {@code SameSite=Strict} cookie and removed
+ * from the address bar by a redirect. The CLI sends {@code Authorization: Bearer <master token>},
+ * accepted on {@code /api/**} only.
  */
 public class TokenFilter extends OncePerRequestFilter {
 
@@ -32,22 +33,25 @@ public class TokenFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    String path = request.getRequestURI();
+    // The servlet path is decoded and normalized by the container ("/css/%2e%2e/x" -> "/x"), so the
+    // public-path and /api/ checks see the path that will actually be served.
+    String path = servletPath(request);
     String fromUrl = request.getParameter(SessionToken.QUERY_PARAM);
     if (fromUrl != null && "GET".equals(request.getMethod())) {
-      if (!token.matches(fromUrl)) {
+      if (!token.redeemLoginCode(fromUrl)) {
         reject(response);
         return;
       }
       ResponseCookie cookie =
-          ResponseCookie.from(SessionToken.COOKIE, token.value())
+          ResponseCookie.from(SessionToken.COOKIE, token.cookieValue())
               .httpOnly(true)
               .sameSite("Strict")
               .path("/")
               .build();
       response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
       String clean =
-          UriComponentsBuilder.fromPath(path)
+          // A single leading slash: "//host/..." would be read as another site.
+          UriComponentsBuilder.fromPath("/" + path.replaceFirst("^/+", ""))
               .query(request.getQueryString())
               .replaceQueryParam(SessionToken.QUERY_PARAM)
               .build()
@@ -58,11 +62,20 @@ public class TokenFilter extends OncePerRequestFilter {
       response.setHeader("Referrer-Policy", "no-referrer");
       return;
     }
-    if (isPublic(path) || hasValidCookie(request) || hasValidBearer(request, path)) {
+    // /api/** is for the CLI and takes only the master token; the browser never calls it, so a
+    // leaked cookie can't be turned into the master token's powers there.
+    boolean api = path.startsWith("/api/");
+    if (isPublic(path) || (!api && hasValidCookie(request)) || hasValidBearer(request, path)) {
       chain.doFilter(request, response);
       return;
     }
     reject(response);
+  }
+
+  static String servletPath(HttpServletRequest request) {
+    String path =
+        request.getServletPath() + (request.getPathInfo() == null ? "" : request.getPathInfo());
+    return path.isEmpty() ? "/" : path;
   }
 
   static boolean isPublic(String path) {
@@ -75,7 +88,7 @@ public class TokenFilter extends OncePerRequestFilter {
       return false;
     }
     for (Cookie c : cookies) {
-      if (SessionToken.COOKIE.equals(c.getName()) && token.matches(c.getValue())) {
+      if (SessionToken.COOKIE.equals(c.getName()) && token.matchesCookie(c.getValue())) {
         return true;
       }
     }
