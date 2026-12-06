@@ -48,6 +48,14 @@ public final class DefaultLabEngine implements LabEngine {
   public static final String CLEAN_SNAPSHOT = "clean";
   static final String RUN_DIR = "/opt/devlab/run/";
   static final String LIB_DIR = "/opt/devlab/lib/";
+
+  /**
+   * Which lab a VM was last set up for (decision D13). Inside the VM, so restoring the clean
+   * snapshot removes it along with everything else.
+   */
+  static final String LAB_MARKER = RUN_DIR + "current-lab";
+
+  static final Duration MARKER_TIMEOUT = Duration.ofSeconds(60);
   static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(20);
 
   /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
@@ -169,10 +177,15 @@ public final class DefaultLabEngine implements LabEngine {
             JobType.START,
             labId,
             log -> {
-              prepareVms(lab, false, log);
-              runSetup(lab, log);
+              boolean resumed = prepareVms(lab, false, log);
+              if (!resumed) {
+                runSetup(lab, log);
+                writeMarkers(lab);
+              }
               d.progress().markStarted(labId);
-              return "Lab ready. Read the task and use the terminal; click Check when you're done.";
+              return resumed
+                  ? "Lab ready. Continuing where you left off; click Reset to start over."
+                  : "Lab ready. Read the task and use the terminal; click Check when you're done.";
             });
   }
 
@@ -186,6 +199,7 @@ public final class DefaultLabEngine implements LabEngine {
             log -> {
               prepareVms(lab, true, log);
               runSetup(lab, log);
+              writeMarkers(lab);
               d.progress().markStarted(labId);
               return "Lab reset to a clean state.";
             });
@@ -240,16 +254,33 @@ public final class DefaultLabEngine implements LabEngine {
         .ifPresent(job -> {
           throw new JobBusyException(job);
         });
-    ScriptRef ref = lab.definition().check();
-    Optional<VmStatus> vm = d.vms().status(ref.on());
-    if (vm.isEmpty() || vm.get().state() != VmState.RUNNING) {
-      return report(
-          labId,
-          List.of(
-              new CheckItem(
-                  CheckStatus.FAIL, "VM '" + ref.on() + "' is not running. Click Start first.")),
-          -1);
+    List<ScriptRef> refs = lab.definition().check();
+    for (ScriptRef ref : refs) {
+      Optional<VmStatus> vm = d.vms().status(ref.on());
+      if (vm.isEmpty() || vm.get().state() != VmState.RUNNING) {
+        return report(
+            labId,
+            List.of(
+                new CheckItem(
+                    CheckStatus.FAIL, "VM '" + ref.on() + "' is not running. Click Start first.")),
+            -1);
+      }
     }
+    List<CheckItem> items = new ArrayList<>();
+    int exitCode = 0;
+    for (ScriptRef ref : refs) {
+      int exit = runCheck(lab, ref, items);
+      if (exitCode == 0) {
+        exitCode = exit;
+      }
+    }
+    CheckReport report = report(labId, items, exitCode);
+    d.progress().recordCheck(labId, report.passed());
+    return report;
+  }
+
+  /** Runs one check script and adds its results to {@code items}; returns its exit code. */
+  private int runCheck(Lab lab, ScriptRef ref, List<CheckItem> items) {
     upload(lab, ref, 0700);
     ExecResult r =
         d.remote()
@@ -258,24 +289,32 @@ public final class DefaultLabEngine implements LabEngine {
                 scriptCommand(lab, ref),
                 Duration.ofSeconds(ref.timeoutSeconds()).plus(GRACE),
                 LogSink.NONE);
-    List<CheckItem> items = new ArrayList<>(parser.parse(r.output()));
+    List<CheckItem> parsed = parser.parse(r.output());
+    items.addAll(parsed);
     // `timeout` exits 124 when it had to stop the script.
     if (r.timedOut() || r.exitCode() == 124 || r.exitCode() == 137) {
       items.add(
           new CheckItem(
               CheckStatus.FAIL,
-              "The check did not finish within " + ref.timeoutSeconds() + " seconds."));
-    } else if (items.isEmpty()) {
+              "The check on "
+                  + ref.on()
+                  + " did not finish within "
+                  + ref.timeoutSeconds()
+                  + " seconds."));
+      return r.exitCode() == 0 ? 124 : r.exitCode();
+    }
+    if (parsed.isEmpty()) {
       items.add(
           new CheckItem(
               CheckStatus.FAIL,
-              "The check printed no results (exit code "
+              "The check on "
+                  + ref.on()
+                  + " printed no results (exit code "
                   + r.exitCode()
                   + "). This is a bug in the lab; please report it."));
+      return r.exitCode() == 0 ? 1 : r.exitCode();
     }
-    CheckReport report = report(labId, items, r.exitCode());
-    d.progress().recordCheck(labId, report.passed());
-    return report;
+    return r.exitCode();
   }
 
   private CheckReport report(String labId, List<CheckItem> items, int exitCode) {
@@ -287,7 +326,12 @@ public final class DefaultLabEngine implements LabEngine {
 
   // ---------------------------------------------------------------- start / reset internals
 
-  private void prepareVms(Lab lab, boolean reset, LogSink log) {
+  /**
+   * Gets every lab VM running (project.md 8.3, decision D13). Returns true when the lab can simply
+   * continue: no VM was created or reset, and every VM was last set up for this very lab. Otherwise
+   * all lab VMs end up clean (created, restored or recreated) and setup must run.
+   */
+  private boolean prepareVms(Lab lab, boolean reset, LogSink log) {
     List<String> needed = lab.definition().vms();
     for (VmStatus vm : d.vms().list()) {
       if (!needed.contains(vm.name()) && vm.state() == VmState.RUNNING) {
@@ -295,19 +339,52 @@ public final class DefaultLabEngine implements LabEngine {
         d.vms().stop(vm.name(), log);
       }
     }
+    List<String> clean = new ArrayList<>();
     for (String name : needed) {
       Optional<VmStatus> status = d.vms().status(name);
       if (status.isEmpty()) {
         createVm(name, log);
+        clean.add(name);
       } else if (reset) {
         resetVm(name, status.get(), log);
+        clean.add(name);
       } else if (status.get().state() != VmState.RUNNING) {
         d.vms().start(name, log);
       } else {
         log.line("VM " + name + " is already running.");
       }
     }
+    if (!reset) {
+      List<String> used = needed.stream().filter(n -> !clean.contains(n)).toList();
+      boolean sameLab = used.stream().allMatch(n -> lab.id().equals(marker(n)));
+      if (clean.isEmpty() && sameLab) {
+        d.hosts().sync(needed, log);
+        log.line("Continuing where you left off (click Reset to start this lab over).");
+        return true;
+      }
+      for (String name : used) {
+        log.line("Resetting " + name + " to a clean state for this lab.");
+        resetVm(name, d.vms().status(name).orElseThrow(), log);
+      }
+    }
     d.hosts().sync(needed, log);
+    return false;
+  }
+
+  /** The lab the VM was last set up for, or "" if none (fresh VM, or set up by an older devlab). */
+  private String marker(String vm) {
+    ExecResult r =
+        d.remote()
+            .exec(vm, "cat " + LAB_MARKER + " 2>/dev/null || true", MARKER_TIMEOUT, LogSink.NONE);
+    return r.ok() ? r.output().strip() : "";
+  }
+
+  private void writeMarkers(Lab lab) {
+    byte[] id =
+        (Ids.requireLabId(lab.id()) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    for (String vm : lab.definition().vms()) {
+      d.remote().upload(vm, LAB_MARKER, id, 0644);
+    }
   }
 
   private void createVm(String name, LogSink log) {
@@ -357,30 +434,44 @@ public final class DefaultLabEngine implements LabEngine {
     createVm(name, log);
   }
 
+  /** Setup scripts in lab.yaml order (D14); each VM gets the check library first. */
   private void runSetup(Lab lab, LogSink log) {
-    ScriptRef ref = lab.definition().setup();
-    log.line("Preparing the lab on " + ref.on() + "...");
-    uploadLib(ref.on());
-    upload(lab, ref, 0700);
-    uploadFilesDir(lab, ref.on());
-    ExecResult r =
-        d.remote()
-            .exec(
-                ref.on(),
-                scriptCommand(lab, ref),
-                Duration.ofSeconds(ref.timeoutSeconds()).plus(GRACE),
-                log.prefixed("  "));
-    if (r.timedOut() || r.exitCode() == 124) {
-      throw new LabFailedException(
-          "Lab setup did not finish within "
-              + ref.timeoutSeconds()
-              + " seconds. Click Reset to try again.");
+    for (String vm : lab.definition().vms()) {
+      uploadLib(vm);
     }
-    if (r.exitCode() != 0) {
-      throw new LabFailedException(
-          "Lab setup failed (exit code "
-              + r.exitCode()
-              + "). See the log above, then click Reset.");
+    List<String> filesCopied = new ArrayList<>();
+    boolean several = lab.definition().setup().size() > 1;
+    for (ScriptRef ref : lab.definition().setup()) {
+      String where = several ? " (" + scriptName(ref) + ")" : "";
+      log.line("Preparing the lab on " + ref.on() + where + "...");
+      upload(lab, ref, 0700);
+      if (!filesCopied.contains(ref.on())) {
+        uploadFilesDir(lab, ref.on());
+        filesCopied.add(ref.on());
+      }
+      ExecResult r =
+          d.remote()
+              .exec(
+                  ref.on(),
+                  scriptCommand(lab, ref),
+                  Duration.ofSeconds(ref.timeoutSeconds()).plus(GRACE),
+                  log.prefixed("  "));
+      if (r.timedOut() || r.exitCode() == 124) {
+        throw new LabFailedException(
+            "Lab setup on "
+                + ref.on()
+                + " did not finish within "
+                + ref.timeoutSeconds()
+                + " seconds. Click Reset to try again.");
+      }
+      if (r.exitCode() != 0) {
+        throw new LabFailedException(
+            "Lab setup on "
+                + ref.on()
+                + " failed (exit code "
+                + r.exitCode()
+                + "). See the log above, then click Reset.");
+      }
     }
   }
 

@@ -26,6 +26,33 @@ class LabValidatorTest {
     assertThat(lint(ContentFixture.create(dir))).isEmpty();
   }
 
+  static final String SINGLE_SETUP =
+      "setup:\n  on: lab1\n  script: setup.sh\n  timeoutSeconds: 60\n";
+  static final String SINGLE_CHECK =
+      "check:\n  on: lab1\n  script: check.sh\n  timeoutSeconds: 30\n";
+  static final String LIST_CHECK =
+      "check:\n"
+          + "  - { on: lab1, script: check.sh, timeoutSeconds: 30 }\n"
+          + "  - { on: lab2, script: check-lab2.sh, timeoutSeconds: 30 }\n";
+
+  @Test
+  void listFormCheck_onTwoVms_withSolvePerVm_isValid() {
+    ContentFixture f = ContentFixture.create(dir);
+    f.write(
+        "vms/lab2.yaml",
+        "name: lab2\nimage: \"24.04\"\nsize: standard\ncloudInit: [base-cloud-init.yaml]\n");
+    f.write("labs/01-foundation/1.1-hello/check-lab2.sh", "#!/usr/bin/env bash\necho PASS x\n");
+    f.write("labs/01-foundation/1.1-hello/solution/solve-lab2.sh", "#!/usr/bin/env bash\ntrue\n");
+    f.labYaml(
+        ContentFixture.LAB_YAML
+            .replace("vms: [lab1]", "vms: [lab1, lab2]")
+            .replace(SINGLE_CHECK, LIST_CHECK));
+
+    assertThat(lint(f)).isEmpty();
+    var lab = new LabRepository(f.dirs(), new Yaml()).find(ContentFixture.LAB_ID).orElseThrow();
+    assertThat(lab.definition().check()).extracting(c -> c.on()).containsExactly("lab1", "lab2");
+  }
+
   static Stream<Arguments> brokenContent() {
     String y = ContentFixture.LAB_YAML;
     return Stream.of(
@@ -55,6 +82,25 @@ class LabValidatorTest {
                 f.labYaml(
                     y.replace("  on: lab1\n  script: setup.sh", "  on: web1\n  script: setup.sh")),
             "setup.on must be one of vms"),
+        broken(
+            "two check scripts with the same name on one VM",
+            f ->
+                f.labYaml(
+                    y.replace(
+                        SINGLE_CHECK,
+                        LIST_CHECK.replace("lab2, script: check-lab2", "lab1, script: check"))),
+            "two scripts named 'check.sh' would run on lab1"),
+        broken(
+            "empty setup list",
+            f -> f.labYaml(y.replace(SINGLE_SETUP, "setup: []\n")),
+            "setup is required"),
+        broken(
+            "solve script for a VM the lab doesn't use",
+            f ->
+                f.write(
+                    "labs/01-foundation/1.1-hello/solution/solve-lab7.sh",
+                    "#!/usr/bin/env bash\ntrue\n"),
+            "must name one of vms"),
         broken(
             "missing check script",
             f -> f.delete("labs/01-foundation/1.1-hello/check.sh"),

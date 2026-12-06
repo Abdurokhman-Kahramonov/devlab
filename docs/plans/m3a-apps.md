@@ -1,6 +1,8 @@
 # Plan: M3a — Demo apps + VM base
 
-Status: **in progress** (started 2026-12-07).
+Status: **done 2026-12-07**. PR #3; release `apps-v0.1.0` published (shop.jar, go-hello
+amd64/arm64, SHA256SUMS), downloaded anonymously and checksum-verified. shop smoke-tested on JDK 21.
+Added during the work: `LOG_FORMAT=plain` for text logs.
 
 ## Goal
 Done when:

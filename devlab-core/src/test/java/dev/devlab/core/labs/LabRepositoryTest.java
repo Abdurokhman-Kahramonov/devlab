@@ -24,7 +24,7 @@ class LabRepositoryTest {
     assertThat(lab.definition().title().get(Locale.GERMAN)).isEqualTo("Say hello");
     assertThat(lab.definition().difficulty()).isEqualTo(Difficulty.EASY);
     // "on" is a YAML 1.1 boolean keyword; it must still work as a field name
-    assertThat(lab.definition().setup().on()).isEqualTo("lab1");
+    assertThat(lab.definition().setup().getFirst().on()).isEqualTo("lab1");
     assertThat(lab.definition().links().getFirst().port()).isEqualTo(80);
   }
 

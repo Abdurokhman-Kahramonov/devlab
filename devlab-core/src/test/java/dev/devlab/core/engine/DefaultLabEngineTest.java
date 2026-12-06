@@ -45,6 +45,7 @@ class DefaultLabEngineTest {
   ProgressStore progress;
   List<String> forgotten;
   DefaultLabEngine engine;
+  DevlabHome home;
 
   @BeforeEach
   void setUp() {
@@ -53,31 +54,35 @@ class DefaultLabEngineTest {
     content.write("labs/01-foundation/1.1-hello/files/app.conf", "port=80\n");
     vms = new FakeVmProvider();
     remote = new FakeRemoteExec();
-    DevlabHome home = new DevlabHome(dir.resolve("home")).ensureDirs();
+    vms.onWipe = name -> remote.uploads.remove(name + ":" + DefaultLabEngine.LAB_MARKER);
+    home = new DevlabHome(dir.resolve("home")).ensureDirs();
     jobs = new JobManager(home, Clock.systemUTC());
     progress = new ProgressStore(home.progressFile(), Clock.systemUTC());
     forgotten = new ArrayList<>();
+    engine = newEngine();
+  }
+
+  DefaultLabEngine newEngine() {
     Yaml yaml = new Yaml();
     VmCatalog catalog = new VmCatalog(content.dirs(), yaml);
-    engine =
-        new DefaultLabEngine(
-            new DefaultLabEngine.Deps(
-                new LabRepository(content.dirs(), yaml),
-                catalog,
-                vms,
-                remote,
-                (vm, size, listener) -> {
-                  throw new UnsupportedOperationException();
-                },
-                new CloudInitRenderer(content.dirs(), catalog, yaml, home),
-                new SshKeyManager(home),
-                forgotten::add,
-                new HostsFileSync(vms, remote),
-                jobs,
-                progress,
-                new DoctorService(vms, SystemInfo.host(), home.root(), () -> true),
-                () -> "lite",
-                Clock.systemUTC()));
+    return new DefaultLabEngine(
+        new DefaultLabEngine.Deps(
+            new LabRepository(content.dirs(), yaml),
+            catalog,
+            vms,
+            remote,
+            (vm, size, listener) -> {
+              throw new UnsupportedOperationException();
+            },
+            new CloudInitRenderer(content.dirs(), catalog, yaml, home),
+            new SshKeyManager(home),
+            forgotten::add,
+            new HostsFileSync(vms, remote),
+            jobs,
+            progress,
+            new DoctorService(vms, SystemInfo.host(), home.root(), () -> true),
+            () -> "lite",
+            Clock.systemUTC()));
   }
 
   @AfterEach
@@ -114,18 +119,78 @@ class DefaultLabEngineTest {
     assertThat(done.message()).startsWith("Lab ready");
   }
 
+  void markLab(String vm, String labId) {
+    remote.uploads.put(vm + ":" + DefaultLabEngine.LAB_MARKER, labId + "\n");
+  }
+
+  boolean setupRan() {
+    return remote.commands.stream().anyMatch(c -> c.contains("setup.sh"));
+  }
+
   @Test
-  void start_stoppedVm_isStarted_notRestored() {
+  void start_writesLabMarker_onEveryLabVm() {
+    run(engine.start(LAB));
+
+    assertThat(remote.uploads.get("lab1:" + DefaultLabEngine.LAB_MARKER)).isEqualTo(LAB + "\n");
+  }
+
+  @Test
+  void start_sameLabAgain_resumes_withoutSetupOrRestore() {
     vms.with("lab1", VmState.STOPPED);
+    markLab("lab1", LAB);
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("start lab1");
+    assertThat(setupRan()).isFalse();
+    assertThat(done.message()).contains("Continuing where you left off");
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.IN_PROGRESS);
+  }
+
+  @Test
+  void start_twice_secondStartKeepsTheLearnersWork() {
+    run(engine.start(LAB));
+    remote.commands.clear();
+    vms.ops.clear();
+
+    Job again = run(engine.start(LAB));
+
+    assertThat(again.message()).contains("Continuing");
+    assertThat(vms.ops).isEmpty();
+    assertThat(setupRan()).isFalse();
+  }
+
+  @Test
+  void start_vmUsedByAnotherLab_isRestoredToClean_thenSetUp() {
+    vms.with("lab1", VmState.STOPPED);
+    vms.snapshots.add("lab1." + DefaultLabEngine.CLEAN_SNAPSHOT);
+    markLab("lab1", "1.2-other");
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).as(done.message()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("start lab1", "stop lab1", "restore lab1", "start lab1");
+    assertThat(setupRan()).isTrue();
+    assertThat(remote.uploads.get("lab1:" + DefaultLabEngine.LAB_MARKER)).isEqualTo(LAB + "\n");
+    assertThat(done.message()).doesNotContain("Continuing");
+  }
+
+  @Test
+  void start_vmWithoutMarker_isRestoredToClean_thenSetUp() {
+    vms.with("lab1", VmState.RUNNING);
+    vms.snapshots.add("lab1." + DefaultLabEngine.CLEAN_SNAPSHOT);
 
     run(engine.start(LAB));
 
-    assertThat(vms.ops).containsExactly("start lab1");
+    assertThat(vms.ops).containsExactly("stop lab1", "restore lab1", "start lab1");
+    assertThat(setupRan()).isTrue();
   }
 
   @Test
   void start_stopsOtherDevlabVms() {
     vms.with("lab1", VmState.RUNNING).with("web1", VmState.RUNNING);
+    markLab("lab1", LAB);
 
     run(engine.start(LAB));
 
@@ -174,7 +239,7 @@ class DefaultLabEngineTest {
     Job done = run(engine.start(LAB));
 
     assertThat(done.status()).isEqualTo(JobStatus.FAILED);
-    assertThat(done.message()).contains("Lab setup failed (exit code 3)");
+    assertThat(done.message()).contains("Lab setup on lab1 failed (exit code 3)");
     assertThat(jobs.lines(done.id())).contains("  apt failed");
     assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.NOT_STARTED);
   }
@@ -273,6 +338,115 @@ class DefaultLabEngineTest {
     assertThat(engine.check(LAB).items())
         .singleElement()
         .satisfies(i -> assertThat(i.message()).contains("no results"));
+  }
+
+  /** A lab on lab1 + lab2 with list-form setup and check (D14). */
+  void twoVmLab() {
+    content.write(
+        "vms/lab2.yaml",
+        """
+        name: lab2
+        image: "24.04"
+        size: standard
+        cloudInit: [base-cloud-init.yaml]
+        """);
+    content.write("labs/01-foundation/1.1-hello/setup-lab2.sh", "#!/usr/bin/env bash\necho two\n");
+    content.write(
+        "labs/01-foundation/1.1-hello/check-lab2.sh", "#!/usr/bin/env bash\necho PASS two\n");
+    content.labYaml(
+        ContentFixture.LAB_YAML
+            .replace("vms: [lab1]", "vms: [lab1, lab2]")
+            .replace(
+                """
+                setup:
+                  on: lab1
+                  script: setup.sh
+                  timeoutSeconds: 60
+                check:
+                  on: lab1
+                  script: check.sh
+                  timeoutSeconds: 30
+                """,
+                """
+                setup:
+                  - { on: lab1, script: setup.sh, timeoutSeconds: 60 }
+                  - { on: lab2, script: setup-lab2.sh, timeoutSeconds: 60 }
+                check:
+                  - { on: lab1, script: check.sh, timeoutSeconds: 30 }
+                  - { on: lab2, script: check-lab2.sh, timeoutSeconds: 30 }
+                """));
+    engine = newEngine(); // the lab repository reads lab.yaml once
+  }
+
+  @Test
+  void multiVm_setupRunsInOrder_onEachVm_andMarksBoth() {
+    twoVmLab();
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).as(done.message()).isEqualTo(JobStatus.SUCCEEDED);
+    List<String> setups = remote.commands.stream().filter(c -> c.contains("bash /opt")).toList();
+    assertThat(setups).hasSize(2);
+    assertThat(setups.get(0)).startsWith("lab1: ").endsWith("/setup.sh");
+    assertThat(setups.get(1)).startsWith("lab2: ").endsWith("/setup-lab2.sh");
+    assertThat(remote.uploads)
+        .containsKeys(
+            "lab1:" + DefaultLabEngine.LAB_MARKER,
+            "lab2:" + DefaultLabEngine.LAB_MARKER,
+            "lab2:/opt/devlab/lib/check.sh");
+  }
+
+  @Test
+  void multiVm_oneVmFromAnotherLab_resetsBoth() {
+    twoVmLab();
+    vms.with("lab1", VmState.RUNNING).with("lab2", VmState.RUNNING);
+    vms.snapshots.add("lab1.clean");
+    vms.snapshots.add("lab2.clean");
+    markLab("lab1", LAB);
+    markLab("lab2", "1.9-other");
+
+    run(engine.start(LAB));
+
+    assertThat(vms.ops).contains("restore lab1", "restore lab2");
+    assertThat(setupRan()).isTrue();
+  }
+
+  @Test
+  void multiVm_check_concatenatesResults() {
+    twoVmLab();
+    run(engine.start(LAB));
+    remote.respond("check.sh", 0, "PASS one");
+    remote.respond("check-lab2.sh", 0, "PASS two");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.items()).extracting(i -> i.message()).containsExactly("one", "two");
+    assertThat(report.passed()).isTrue();
+  }
+
+  @Test
+  void multiVm_check_failsIfOneScriptFails() {
+    twoVmLab();
+    run(engine.start(LAB));
+    remote.respond("check-lab2.sh", 1, "FAIL lab2 can still reach port 9090");
+    remote.respond("check.sh", 0, "PASS one");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.items()).extracting(i -> i.status()).contains(CheckStatus.FAIL);
+  }
+
+  @Test
+  void multiVm_check_secondVmNotRunning_runsNothing() {
+    twoVmLab();
+    vms.with("lab1", VmState.RUNNING).with("lab2", VmState.STOPPED);
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.items().getFirst().message()).contains("lab2").contains("not running");
+    assertThat(remote.commands).isEmpty();
   }
 
   @Test

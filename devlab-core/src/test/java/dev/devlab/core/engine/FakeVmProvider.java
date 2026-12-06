@@ -24,6 +24,10 @@ final class FakeVmProvider implements VmProvider {
   boolean snapshotsSupported = true;
   boolean snapshotsKnownUnsupported;
   RuntimeException launchFailure;
+
+  /** Called when a VM's disk is wiped (restore or delete); tests clear in-VM state with it. */
+  java.util.function.Consumer<String> onWipe = name -> {};
+
   private int nextIp = 10;
 
   FakeVmProvider with(String name, VmState state) {
@@ -66,6 +70,7 @@ final class FakeVmProvider implements VmProvider {
     require(name);
     vms.remove(name);
     snapshots.removeIf(s -> s.startsWith(name + "."));
+    onWipe.accept(name);
   }
 
   @Override
@@ -95,6 +100,7 @@ final class FakeVmProvider implements VmProvider {
     if (!snapshots.contains(name + "." + snapshot)) {
       throw new VmException("snapshot does not exist");
     }
+    onWipe.accept(name);
   }
 
   @Override
