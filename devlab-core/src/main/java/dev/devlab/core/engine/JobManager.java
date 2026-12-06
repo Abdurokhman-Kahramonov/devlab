@@ -99,6 +99,25 @@ public final class JobManager implements AutoCloseable {
     return r == null ? List.of() : new ArrayList<>(r.lines);
   }
 
+  /** The job's lines from absolute line number {@code from} (0-based) on, at most what is kept. */
+  public synchronized LogSlice lines(String id, long from) {
+    Record r = jobs.get(id);
+    if (r == null) {
+      return new LogSlice(List.of(), Math.max(0, from));
+    }
+    long first = r.dropped;
+    long end = first + r.lines.size();
+    List<String> out = new ArrayList<>();
+    long i = first;
+    for (String line : r.lines) {
+      if (i >= from) {
+        out.add(line);
+      }
+      i++;
+    }
+    return new LogSlice(out, end);
+  }
+
   /**
    * Replays the job's lines and then streams new ones. If the job is already done, {@code finished}
    * is called right away. Returns a handle to stop listening.
@@ -177,6 +196,7 @@ public final class JobManager implements AutoCloseable {
     synchronized (this) {
       if (r.lines.size() == MAX_LINES) {
         r.lines.removeFirst();
+        r.dropped++;
       }
       r.lines.addLast(line);
     }
@@ -258,6 +278,7 @@ public final class JobManager implements AutoCloseable {
   private static final class Record {
     volatile Job job;
     final ArrayDeque<String> lines = new ArrayDeque<>();
+    long dropped;
     final List<JobListener> listeners = new CopyOnWriteArrayList<>();
     BufferedWriter file;
 

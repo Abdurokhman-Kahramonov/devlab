@@ -4,6 +4,7 @@ import dev.devlab.core.engine.LabDetail;
 import dev.devlab.core.engine.LabEngine;
 import dev.devlab.core.model.CheckReport;
 import dev.devlab.core.model.Job;
+import dev.devlab.core.model.LabDefinition;
 import dev.devlab.core.model.LabLink;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
@@ -39,24 +40,9 @@ public class LabController {
   @GetMapping("/labs/{id}")
   public String lesson(@PathVariable String id, Locale locale, Model model) {
     LabDetail detail = engine.lab(id, locale);
-    Map<String, VmStatus> status =
-        engine.vms().stream().collect(Collectors.toMap(VmStatus::name, Function.identity()));
-    List<VmView> vms = new ArrayList<>();
-    for (String name : detail.lab().definition().vms()) {
-      VmStatus s = status.get(name);
-      vms.add(
-          new VmView(name, s != null && s.state() == VmState.RUNNING, s == null ? null : s.ipv4()));
-    }
-    List<LinkView> links = new ArrayList<>();
-    for (LabLink l : detail.lab().definition().links()) {
-      VmStatus s = status.get(l.vm());
-      if (s != null && s.state() == VmState.RUNNING && s.ipv4() != null) {
-        links.add(
-            new LinkView(
-                l.label(),
-                "http://" + s.ipv4() + ":" + l.port() + (l.path() == null ? "/" : l.path())));
-      }
-    }
+    Map<String, VmStatus> status = vmStatus(engine);
+    List<VmView> vms = vmViews(detail.lab().definition(), status);
+    List<LinkView> links = linkViews(detail.lab().definition(), status);
     model.addAttribute("detail", detail);
     model.addAttribute("lab", detail.lab().definition());
     model.addAttribute("readmeHtml", markdown.toHtml(detail.readme()));
@@ -93,6 +79,36 @@ public class LabController {
     model.addAttribute("hintHtml", markdown.toHtml(engine.hint(id, n, locale)));
     model.addAttribute("next", n < detail.hintCount() ? n + 1 : null);
     return "fragments/hint :: hint";
+  }
+
+  static Map<String, VmStatus> vmStatus(LabEngine engine) {
+    return engine.vms().stream().collect(Collectors.toMap(VmStatus::name, Function.identity()));
+  }
+
+  /** The lab's VMs in {@code vms} order, with state and address. */
+  static List<VmView> vmViews(LabDefinition lab, Map<String, VmStatus> status) {
+    List<VmView> vms = new ArrayList<>();
+    for (String name : lab.vms()) {
+      VmStatus s = status.get(name);
+      vms.add(
+          new VmView(name, s != null && s.state() == VmState.RUNNING, s == null ? null : s.ipv4()));
+    }
+    return vms;
+  }
+
+  /** The lab's {@code links:} whose VM runs, as URLs. */
+  static List<LinkView> linkViews(LabDefinition lab, Map<String, VmStatus> status) {
+    List<LinkView> links = new ArrayList<>();
+    for (LabLink l : lab.links()) {
+      VmStatus s = status.get(l.vm());
+      if (s != null && s.state() == VmState.RUNNING && s.ipv4() != null) {
+        links.add(
+            new LinkView(
+                l.label(),
+                "http://" + s.ipv4() + ":" + l.port() + (l.path() == null ? "/" : l.path())));
+      }
+    }
+    return links;
   }
 
   static String panel(Job job, Model model) {
