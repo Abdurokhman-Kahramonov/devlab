@@ -95,6 +95,9 @@
                 <version>${spotless.version}</version>
                 <configuration>
                     <java>
+                        <excludes>
+                            <exclude>**/src/test/resources/**</exclude>
+                        </excludes>
                         <googleJavaFormat/>
                         <removeUnusedImports/>
                     </java>

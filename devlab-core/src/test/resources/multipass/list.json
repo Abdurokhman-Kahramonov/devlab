@@ -1,0 +1,35 @@
+{
+    "list": [
+        {
+            "ipv4": [
+                "172.23.48.12",
+                "10.1.0.1"
+            ],
+            "name": "devlab-lab1",
+            "release": "Ubuntu 24.04 LTS",
+            "state": "Running"
+        },
+        {
+            "ipv4": [
+            ],
+            "name": "devlab-lab2",
+            "release": "Ubuntu 24.04 LTS",
+            "state": "Stopped"
+        },
+        {
+            "ipv4": [
+                "172.23.48.20"
+            ],
+            "name": "my-own-vm",
+            "release": "Ubuntu 22.04 LTS",
+            "state": "Running"
+        },
+        {
+            "ipv4": [
+            ],
+            "name": "devlab-Bad;Name",
+            "release": "",
+            "state": "Running"
+        }
+    ]
+}
