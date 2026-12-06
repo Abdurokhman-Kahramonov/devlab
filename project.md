@@ -191,7 +191,7 @@ devlab/
 ├── packaging/                  # jpackage resources: icons, WiX overrides, scripts
 └── .github/workflows/
     ├── build.yml               # PR: build + unit tests + lab lint
-    ├── labs-e2e.yml            # nightly/manual: run labs end-to-end in real VMs
+    ├── labs-e2e.yml            # nightly/manual/lab PRs: run labs end-to-end in real VMs
     ├── release.yml             # tag: build installers per OS, publish release
     └── shop-image.yml          # build + push demo app image to GHCR
 ```
@@ -614,7 +614,7 @@ Small apps:
 
 ### 12.2 GitHub Actions
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
-- `labs-e2e.yml` (nightly + manual): on a runner with KVM (Linux), install Multipass, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. If GitHub-hosted runners can't run Multipass reliably, use a self-hosted runner — decide in Milestone 5.
+- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. A per-lab result table goes to the job summary.
 - `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
 - `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
 

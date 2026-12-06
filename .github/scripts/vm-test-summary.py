@@ -19,7 +19,7 @@ for path in sorted(glob.glob("devlab-core/target/surefire-reports/TEST-*LabCycle
         else:
             failed += 1
             msg = (problem.get("message") or problem.text or "").strip().splitlines()
-            detail = " ".join(msg[:3]).replace("|", "\|")[:600]
+            detail = " ".join(msg[:3]).replace("|", r"\|")[:600]
             rows.append(f"| {lab} | **FAIL** | {secs:.0f} s | {detail} |")
 
 out = ["## Labs on real VMs", "", "| Lab | Result | Time | What failed |", "|---|---|---|---|"]

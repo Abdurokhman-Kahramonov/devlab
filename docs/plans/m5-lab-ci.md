@@ -16,7 +16,9 @@ one infrastructure failure a week).
 - Triggers:
   - nightly (02:17 UTC)
   - by hand, optionally for one lab
-  - on PRs that change `labs/`, `vms/`, `vm-lib/`, the engine or the workflow
+  - on PRs that change `labs/`, `vms/`, `vm-lib/`, the engine or the workflow. Engine PRs are
+    included on purpose: the engine runs every lab script, and a real-VM run (~15 min for Module 1)
+    is cheap next to shipping a broken Start. Docs-only and UI-only PRs don't trigger it.
 - Steps: enable `/dev/kvm` for everyone (udev rule), `snap install multipass`, let the runner user
   use the daemon socket, then `LabCycleVmTest` (all labs, or one).
 - Failure reporting: `.github/scripts/vm-test-summary.py` writes one row per lab to the job summary.

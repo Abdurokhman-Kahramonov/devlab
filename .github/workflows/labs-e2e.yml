@@ -79,4 +79,5 @@ jobs:
             devlab-core/target/surefire-reports/
             ~/.devlab-it/logs/
           if-no-files-found: ignore
+          include-hidden-files: true # ~/.devlab-it is a hidden folder
           retention-days: 14
