@@ -1,0 +1,462 @@
+package dev.devlab.core.engine;
+
+import dev.devlab.core.Ids;
+import dev.devlab.core.doctor.DoctorReport;
+import dev.devlab.core.doctor.DoctorService;
+import dev.devlab.core.labs.LabRepository;
+import dev.devlab.core.labs.VmCatalog;
+import dev.devlab.core.model.CheckItem;
+import dev.devlab.core.model.CheckReport;
+import dev.devlab.core.model.CheckStatus;
+import dev.devlab.core.model.Course;
+import dev.devlab.core.model.Course.CourseModule;
+import dev.devlab.core.model.Course.LabSummary;
+import dev.devlab.core.model.Job;
+import dev.devlab.core.model.JobType;
+import dev.devlab.core.model.Lab;
+import dev.devlab.core.model.LabDefinition;
+import dev.devlab.core.model.ModuleInfo;
+import dev.devlab.core.model.ScriptRef;
+import dev.devlab.core.model.VmState;
+import dev.devlab.core.model.VmStatus;
+import dev.devlab.core.progress.ProgressStore;
+import dev.devlab.core.ssh.ExecResult;
+import dev.devlab.core.ssh.RemoteExec;
+import dev.devlab.core.ssh.ShellListener;
+import dev.devlab.core.ssh.ShellOpener;
+import dev.devlab.core.ssh.ShellSession;
+import dev.devlab.core.ssh.ShellSize;
+import dev.devlab.core.ssh.SshKeyManager;
+import dev.devlab.core.vm.VmException;
+import dev.devlab.core.vm.VmProvider;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+/** The lab lifecycle of project.md 8.3–8.5. */
+public final class DefaultLabEngine implements LabEngine {
+
+  public static final String CLEAN_SNAPSHOT = "clean";
+  static final String RUN_DIR = "/opt/devlab/run/";
+  static final String LIB_DIR = "/opt/devlab/lib/";
+  static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(20);
+
+  /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
+  static final Duration GRACE = Duration.ofSeconds(20);
+
+  /** Everything the engine works with; keeps the constructor readable. */
+  public record Deps(
+      LabRepository labs,
+      VmCatalog vmCatalog,
+      VmProvider vms,
+      RemoteExec remote,
+      ShellOpener shells,
+      CloudInitRenderer cloudInit,
+      SshKeyManager sshKeys,
+      HostKeys hostKeys,
+      HostsFileSync hosts,
+      JobManager jobs,
+      ProgressStore progress,
+      DoctorService doctor,
+      Supplier<String> userProfile,
+      Clock clock) {}
+
+  private final Deps d;
+  private final CheckOutputParser parser = new CheckOutputParser();
+
+  public DefaultLabEngine(Deps deps) {
+    this.d = deps;
+  }
+
+  @Override
+  public JobManager jobs() {
+    return d.jobs();
+  }
+
+  // ---------------------------------------------------------------- read-only
+
+  @Override
+  public Course course() {
+    List<CourseModule> modules = new ArrayList<>();
+    for (ModuleInfo m : d.labs().course().modules()) {
+      List<LabSummary> labs =
+          d.labs().labs().stream()
+              .filter(l -> l.definition().module() == m.id())
+              .map(l -> {
+                LabDefinition def = l.definition();
+                return new LabSummary(
+                    def.id(),
+                    def.title(),
+                    def.difficulty(),
+                    def.minutes(),
+                    def.requires(),
+                    d.progress().get(def.id()).status());
+              })
+              .toList();
+      modules.add(new CourseModule(m, labs));
+    }
+    return new Course(modules);
+  }
+
+  @Override
+  public LabDetail lab(String labId, Locale locale) {
+    Lab lab = find(labId);
+    String readme =
+        readLocalized(lab.dir(), "README", locale)
+            .orElseThrow(() -> new LabNotFoundException("README of lab " + labId));
+    return new LabDetail(lab, readme, lab.definition().hints().size(), d.progress().get(labId));
+  }
+
+  @Override
+  public String hint(String labId, int index, Locale locale) {
+    Lab lab = find(labId);
+    List<String> hints = lab.definition().hints();
+    if (index < 1 || index > hints.size()) {
+      throw new LabNotFoundException("Hint " + index + " of lab " + labId);
+    }
+    Path file = lab.dir().resolve(hints.get(index - 1)).normalize();
+    if (!file.startsWith(lab.dir())) {
+      throw new LabNotFoundException("Hint " + index + " of lab " + labId);
+    }
+    String name = file.getFileName().toString();
+    String base = name.endsWith(".md") ? name.substring(0, name.length() - 3) : name;
+    String text =
+        readLocalized(file.getParent(), base, locale)
+            .orElseThrow(() -> new LabNotFoundException("Hint " + index + " of lab " + labId));
+    d.progress().recordHint(labId, index);
+    return text;
+  }
+
+  @Override
+  public List<VmStatus> vms() {
+    return d.vms().list();
+  }
+
+  @Override
+  public DoctorReport doctor() {
+    return d.doctor().run();
+  }
+
+  @Override
+  public ShellSession openShell(String vmName, ShellSize size, ShellListener listener) {
+    Ids.requireVmName(vmName);
+    VmStatus vm =
+        d.vms()
+            .status(vmName)
+            .filter(v -> v.state() == VmState.RUNNING)
+            .orElseThrow(() ->
+                new LabFailedException(
+                    "VM '" + vmName + "' is not running. Click Start on the lab first."));
+    return d.shells().open(vm.name(), size, listener);
+  }
+
+  // ---------------------------------------------------------------- jobs
+
+  @Override
+  public Job start(String labId) {
+    Lab lab = find(labId);
+    return d.jobs()
+        .submit(
+            JobType.START,
+            labId,
+            log -> {
+              prepareVms(lab, false, log);
+              runSetup(lab, log);
+              d.progress().markStarted(labId);
+              return "Lab ready. Read the task and use the terminal; click Check when you're done.";
+            });
+  }
+
+  @Override
+  public Job reset(String labId) {
+    Lab lab = find(labId);
+    return d.jobs()
+        .submit(
+            JobType.RESET,
+            labId,
+            log -> {
+              prepareVms(lab, true, log);
+              runSetup(lab, log);
+              d.progress().markStarted(labId);
+              return "Lab reset to a clean state.";
+            });
+  }
+
+  @Override
+  public Job stopAll() {
+    return d.jobs()
+        .submit(
+            JobType.STOP_ALL,
+            null,
+            log -> {
+              int stopped = 0;
+              for (VmStatus vm : d.vms().list()) {
+                if (vm.state() == VmState.RUNNING || vm.state() == VmState.STARTING) {
+                  d.vms().stop(vm.name(), log);
+                  stopped++;
+                }
+              }
+              return stopped == 0
+                  ? "No devlab VMs were running."
+                  : "Stopped " + stopped + " VM(s).";
+            });
+  }
+
+  // ---------------------------------------------------------------- check
+
+  @Override
+  public CheckReport check(String labId) {
+    Lab lab = find(labId);
+    d.jobs()
+        .running()
+        .ifPresent(job -> {
+          throw new JobBusyException(job);
+        });
+    ScriptRef ref = lab.definition().check();
+    Optional<VmStatus> vm = d.vms().status(ref.on());
+    if (vm.isEmpty() || vm.get().state() != VmState.RUNNING) {
+      return report(
+          labId,
+          List.of(
+              new CheckItem(
+                  CheckStatus.FAIL, "VM '" + ref.on() + "' is not running. Click Start first.")),
+          -1);
+    }
+    upload(lab, ref, 0700);
+    ExecResult r =
+        d.remote()
+            .exec(
+                ref.on(),
+                scriptCommand(lab, ref),
+                Duration.ofSeconds(ref.timeoutSeconds()).plus(GRACE),
+                LogSink.NONE);
+    List<CheckItem> items = new ArrayList<>(parser.parse(r.output()));
+    // `timeout` exits 124 when it had to stop the script.
+    if (r.timedOut() || r.exitCode() == 124 || r.exitCode() == 137) {
+      items.add(
+          new CheckItem(
+              CheckStatus.FAIL,
+              "The check did not finish within " + ref.timeoutSeconds() + " seconds."));
+    } else if (items.isEmpty()) {
+      items.add(
+          new CheckItem(
+              CheckStatus.FAIL,
+              "The check printed no results (exit code "
+                  + r.exitCode()
+                  + "). This is a bug in the lab; please report it."));
+    }
+    CheckReport report = report(labId, items, r.exitCode());
+    d.progress().recordCheck(labId, report.passed());
+    return report;
+  }
+
+  private CheckReport report(String labId, List<CheckItem> items, int exitCode) {
+    boolean anyPass = items.stream().anyMatch(i -> i.status() == CheckStatus.PASS);
+    boolean anyFail = items.stream().anyMatch(i -> i.status() == CheckStatus.FAIL);
+    return new CheckReport(
+        labId, items, exitCode, exitCode == 0 && anyPass && !anyFail, d.clock().instant());
+  }
+
+  // ---------------------------------------------------------------- start / reset internals
+
+  private void prepareVms(Lab lab, boolean reset, LogSink log) {
+    List<String> needed = lab.definition().vms();
+    for (VmStatus vm : d.vms().list()) {
+      if (!needed.contains(vm.name()) && vm.state() == VmState.RUNNING) {
+        log.line("Stopping " + vm.name() + " (not used by this lab) to free memory.");
+        d.vms().stop(vm.name(), log);
+      }
+    }
+    for (String name : needed) {
+      Optional<VmStatus> status = d.vms().status(name);
+      if (status.isEmpty()) {
+        createVm(name, log);
+      } else if (reset) {
+        resetVm(name, status.get(), log);
+      } else if (status.get().state() != VmState.RUNNING) {
+        d.vms().start(name, log);
+      } else {
+        log.line("VM " + name + " is already running.");
+      }
+    }
+    d.hosts().sync(needed, log);
+  }
+
+  private void createVm(String name, LogSink log) {
+    Path cloudInit = d.cloudInit().render(name, d.sshKeys().publicKeyLine());
+    d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
+    d.hostKeys().forget(name);
+    log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");
+    ExecResult r =
+        d.remote().exec(name, "cloud-init status --wait", CLOUD_INIT_TIMEOUT, log.prefixed("  "));
+    // Exit code 2 means "done, with recoverable warnings" (e.g. a deprecated key); that's fine.
+    if (r.timedOut() || (r.exitCode() != 0 && r.exitCode() != 2)) {
+      throw new LabFailedException(
+          "VM " + name + " did not finish its first-boot setup. Click Reset to recreate it.");
+    }
+    if (d.vms().supportsSnapshots()) {
+      try {
+        d.vms().stop(name, log);
+        d.vms().snapshot(name, CLEAN_SNAPSHOT, log);
+      } catch (VmException.SnapshotsUnsupported e) {
+        log.line(
+            "Snapshots are not available with this VM driver; Reset will recreate VMs instead (slower).");
+      }
+      d.vms().start(name, log);
+    }
+  }
+
+  private void resetVm(String name, VmStatus status, LogSink log) {
+    if (d.vms().supportsSnapshots()) {
+      try {
+        if (status.state() != VmState.STOPPED) {
+          d.vms().stop(name, log);
+        }
+        d.vms().restore(name, CLEAN_SNAPSHOT, log);
+        d.vms().start(name, log);
+        return;
+      } catch (VmException e) {
+        log.line(
+            "Could not restore the snapshot (" + e.getMessage() + "). Recreating the VM instead.");
+      }
+    } else {
+      log.line(
+          "Recreating "
+              + name
+              + " (snapshots are not available with this VM driver; this takes a few minutes).");
+    }
+    d.vms().delete(name, log);
+    createVm(name, log);
+  }
+
+  private void runSetup(Lab lab, LogSink log) {
+    ScriptRef ref = lab.definition().setup();
+    log.line("Preparing the lab on " + ref.on() + "...");
+    uploadLib(ref.on());
+    upload(lab, ref, 0700);
+    uploadFilesDir(lab, ref.on());
+    ExecResult r =
+        d.remote()
+            .exec(
+                ref.on(),
+                scriptCommand(lab, ref),
+                Duration.ofSeconds(ref.timeoutSeconds()).plus(GRACE),
+                log.prefixed("  "));
+    if (r.timedOut() || r.exitCode() == 124) {
+      throw new LabFailedException(
+          "Lab setup did not finish within "
+              + ref.timeoutSeconds()
+              + " seconds. Click Reset to try again.");
+    }
+    if (r.exitCode() != 0) {
+      throw new LabFailedException(
+          "Lab setup failed (exit code "
+              + r.exitCode()
+              + "). See the log above, then click Reset.");
+    }
+  }
+
+  /** {@code timeout} inside the VM makes sure a hung script is killed, not just abandoned. */
+  static String scriptCommand(Lab lab, ScriptRef ref) {
+    String dir = RUN_DIR + Ids.requireLabId(lab.id());
+    return "cd "
+        + dir
+        + " && timeout -k 10 "
+        + ref.timeoutSeconds()
+        + " bash "
+        + dir
+        + "/"
+        + scriptName(ref);
+  }
+
+  private static String scriptName(ScriptRef ref) {
+    return Path.of(ref.script()).getFileName().toString();
+  }
+
+  private void upload(Lab lab, ScriptRef ref, int mode) {
+    Path script = lab.dir().resolve(ref.script()).normalize();
+    if (!script.startsWith(lab.dir())) {
+      throw new LabFailedException(
+          "Lab " + lab.id() + " is broken: script outside the lab folder.");
+    }
+    d.remote().upload(ref.on(), RUN_DIR + lab.id() + "/" + scriptName(ref), readLf(script), mode);
+  }
+
+  /** Optional {@code files/} folder next to the scripts: copied as data for setup to use. */
+  private void uploadFilesDir(Lab lab, String vm) {
+    Path files = lab.dir().resolve("files");
+    if (!Files.isDirectory(files)) {
+      return;
+    }
+    try (Stream<Path> walk = Files.walk(files)) {
+      for (Path f : walk.filter(Files::isRegularFile).sorted().toList()) {
+        String rel = files.relativize(f).toString().replace('\\', '/');
+        d.remote().upload(vm, RUN_DIR + lab.id() + "/files/" + rel, Files.readAllBytes(f), 0644);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private void uploadLib(String vm) {
+    Path lib = d.labs().content().vmLib();
+    if (!Files.isDirectory(lib)) {
+      return;
+    }
+    try (Stream<Path> files = Files.list(lib)) {
+      for (Path f : files.filter(Files::isRegularFile).sorted().toList()) {
+        d.remote().upload(vm, LIB_DIR + f.getFileName(), readLf(f), 0755);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** Scripts run in Linux: strip CR in case a Windows checkout converted them. */
+  private static byte[] readLf(Path file) {
+    try {
+      byte[] raw = Files.readAllBytes(file);
+      String text = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+      return text.indexOf('\r') < 0
+          ? raw
+          : text.replace("\r\n", "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private Lab find(String labId) {
+    return d.labs()
+        .find(labId)
+        .orElseThrow(() -> new LabNotFoundException("Lab " + (Ids.isLabId(labId) ? labId : "")));
+  }
+
+  /** {@code <base>.<lang>.md} if it exists, else {@code <base>.md}. */
+  private static Optional<String> readLocalized(Path dir, String base, Locale locale) {
+    try {
+      if (locale != null && !locale.getLanguage().isEmpty() && !locale.getLanguage().equals("en")) {
+        Path localized = dir.resolve(base + "." + locale.getLanguage() + ".md");
+        if (Files.isRegularFile(localized)) {
+          return Optional.of(Files.readString(localized));
+        }
+      }
+      Path fallback = dir.resolve(base + ".md");
+      return Files.isRegularFile(fallback)
+          ? Optional.of(Files.readString(fallback))
+          : Optional.empty();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+}
