@@ -418,7 +418,7 @@ public interface VmProvider {                          // MultipassProvider is t
 1. Load lab, validate.
 2. Stop running devlab VMs not in `lab.vms`.
 3. For each VM in `lab.vms`:
-   - missing → `launch` with merged cloud-init, wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
+   - missing → `launch` with merged cloud-init (passed on stdin, `--cloud-init -`: snap-confined Multipass on Linux can't read the rendered file under the hidden `~/.devlab`), wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
    - exists → start if stopped.
 4. Decision D13: each VM holds a marker `/opt/devlab/run/current-lab` (written after setup). If no VM
    was just created and every lab VM's marker is this lab → **resume**: no setup, the learner
