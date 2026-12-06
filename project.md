@@ -748,7 +748,6 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | Lab languages | en only / en + uz | en required, uz optional per lab |
 | Licenses | MIT + CC BY 4.0 / Apache-2.0 + CC BY 4.0 | MIT (code) + CC BY 4.0 (content) |
 | Snapshots on Multipass HCS driver | supported / not | Decide in M1 after testing; fallback ready |
-| Lab e2e CI runner | GitHub-hosted with KVM / self-hosted | Decide in M5 |
 | Code signing | none / Windows + macOS signing | None until v1.0 |
 | Tray icon / auto-update | — | Out of scope for v0.1 |
 
@@ -771,3 +770,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D14 | Multi-VM labs | `setup`/`check` accept one script or a list on several VMs; `solution/solve-<vm>.sh` per VM. | Lab 1.8 checks from `lab2`; Module 2 sets up load balancer + web VMs. |
 | D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
+| D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |
