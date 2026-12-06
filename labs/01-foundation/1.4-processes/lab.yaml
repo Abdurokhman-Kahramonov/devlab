@@ -1,0 +1,22 @@
+id: 1.4-processes
+module: 1
+order: 4
+title:
+  en: Runaway processes
+  uz: Nazoratdan chiqqan jarayonlar
+difficulty: medium
+minutes: 20
+requires: [1.1-shell-basics]
+profile: lite
+vms: [lab1]
+setup:
+  on: lab1
+  script: setup.sh
+  timeoutSeconds: 300
+check:
+  on: lab1
+  script: check.sh
+  timeoutSeconds: 60
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [ps, top, kill, lsof, processes]

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Keeps /var/tmp/locked.dat open and appends a line now and then (lab 1.4).
+# printf's %(...)T is built in (no child process), and sleep gets "3>&-", so only this process
+# ever holds the file: lsof shows exactly one PID.
+exec 3>>/var/tmp/locked.dat
+while :; do
+  printf '%(%Y-%m-%dT%H:%M:%S)T still here\n' -1 >&3
+  sleep 10 3>&-
+done

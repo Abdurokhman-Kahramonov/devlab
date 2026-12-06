@@ -9,6 +9,9 @@
 *.conf    text eol=lf
 *.cfg     text eol=lf
 /mvnw     text eol=lf
+# Lab data files and the VM helper library are copied into VMs byte for byte.
+labs/**/files/**  text eol=lf
+vm-lib/**         text eol=lf
 
 # Windows-only scripts
 *.cmd     text eol=crlf
