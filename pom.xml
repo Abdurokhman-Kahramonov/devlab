@@ -67,6 +67,11 @@
                     <artifactId>maven-surefire-plugin</artifactId>
                     <configuration>
                         <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+                        <!-- Report display names (e.g. the lab id of a parameterized VM test), not
+                             "fullCycle(String)[1]": the labs-e2e summary points at the failing lab. -->
+                        <statelessTestsetReporter implementation="org.apache.maven.plugin.surefire.extensions.junit5.JUnit5Xml30StatelessReporter">
+                            <usePhrasedTestCaseMethodName>true</usePhrasedTestCaseMethodName>
+                        </statelessTestsetReporter>
                     </configuration>
                 </plugin>
             </plugins>
