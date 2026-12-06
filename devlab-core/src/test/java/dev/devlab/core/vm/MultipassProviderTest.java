@@ -105,11 +105,12 @@ class MultipassProviderTest {
   }
 
   @Test
-  void launch_passesSizeAndCloudInit_asSeparateArgs() {
+  void launch_passesSizeAndCloudInit_asSeparateArgs(@org.junit.jupiter.api.io.TempDir Path dir)
+      throws Exception {
+    Path cloudInit = dir.resolve("ci.yaml");
+    java.nio.file.Files.writeString(cloudInit, "#cloud-config\n");
     provider.launch(
-        new VmSpec("lab1", "24.04", new VmResources(2, "2G", "15G")),
-        Path.of("ci.yaml"),
-        LogSink.NONE);
+        new VmSpec("lab1", "24.04", new VmResources(2, "2G", "15G")), cloudInit, LogSink.NONE);
 
     assertThat(runner.lastArgs())
         .containsSequence(
@@ -123,8 +124,12 @@ class MultipassProviderTest {
             "2G",
             "--disk",
             "15G",
-            "--cloud-init")
+            "--cloud-init",
+            "-")
         .contains("--timeout");
+    // Through stdin: snap-confined Multipass can't read ~/.devlab (a hidden folder).
+    assertThat(new String(runner.lastStdin, java.nio.charset.StandardCharsets.UTF_8))
+        .isEqualTo("#cloud-config\n");
   }
 
   @Test

@@ -34,6 +34,21 @@ class ProcessCommandRunnerTest {
   }
 
   @Test
+  void stdin_isWrittenThenClosed() {
+    String src = Path.of("src", "test", "resources", "Echo.java").toAbsolutePath().toString();
+
+    CommandResult r =
+        runner.run(
+            List.of(JAVA, src),
+            "#cloud-config\nusers: []\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            Duration.ofSeconds(60),
+            l -> {});
+
+    assertThat(r.exitCode()).isZero();
+    assertThat(r.stdout()).contains("#cloud-config").contains("users: []");
+  }
+
+  @Test
   void timeout_killsProcess() {
     // A single-file Java program that sleeps for a minute.
     String src = Path.of("src", "test", "resources", "Sleep.java").toAbsolutePath().toString();

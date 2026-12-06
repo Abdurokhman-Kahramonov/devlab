@@ -14,5 +14,13 @@ public interface CommandRunner {
    * @param command program and arguments, never a shell string
    * @param log receives stdout and stderr lines as they arrive ({@link LogSink#NONE} for JSON)
    */
-  CommandResult run(List<String> command, Duration timeout, LogSink log);
+  default CommandResult run(List<String> command, Duration timeout, LogSink log) {
+    return run(command, null, timeout, log);
+  }
+
+  /**
+   * Like {@link #run(List, Duration, LogSink)}, with {@code stdin} (may be null) written to the
+   * program's standard input, which is then closed.
+   */
+  CommandResult run(List<String> command, byte[] stdin, Duration timeout, LogSink log);
 }

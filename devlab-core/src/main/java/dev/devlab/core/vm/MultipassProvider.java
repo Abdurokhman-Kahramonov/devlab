@@ -5,6 +5,9 @@ import dev.devlab.core.engine.LogSink;
 import dev.devlab.core.model.VmSpec;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -88,8 +91,17 @@ public final class MultipassProvider implements VmProvider {
             + " RAM, "
             + spec.resources().disk()
             + " disk). This can take a few minutes...");
+    // Through stdin, not as a path: the snap-confined Multipass on Linux can't read files in hidden
+    // folders of the home directory such as ~/.devlab.
+    byte[] userData;
+    try {
+      userData = Files.readAllBytes(cloudInit);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read " + cloudInit, e);
+    }
     run(
         LAUNCH,
+        userData,
         log,
         "launch",
         spec.image(),
@@ -102,7 +114,7 @@ public final class MultipassProvider implements VmProvider {
         "--disk",
         spec.resources().disk(),
         "--cloud-init",
-        cloudInit.toAbsolutePath().toString(),
+        "-",
         "--timeout",
         Long.toString(LAUNCH.minusMinutes(1).toSeconds()));
   }
@@ -214,7 +226,11 @@ public final class MultipassProvider implements VmProvider {
   }
 
   private CommandResult run(Duration timeout, LogSink log, String... args) {
-    CommandResult r = exec(timeout, log, args);
+    return run(timeout, null, log, args);
+  }
+
+  private CommandResult run(Duration timeout, byte[] stdin, LogSink log, String... args) {
+    CommandResult r = exec(timeout, stdin, log, args);
     if (r.timedOut()) {
       throw new VmException(
           "Multipass did not finish '"
@@ -230,6 +246,10 @@ public final class MultipassProvider implements VmProvider {
   }
 
   private CommandResult exec(Duration timeout, LogSink log, String... args) {
+    return exec(timeout, null, log, args);
+  }
+
+  private CommandResult exec(Duration timeout, byte[] stdin, LogSink log, String... args) {
     Path bin =
         binary
             .get()
@@ -241,6 +261,7 @@ public final class MultipassProvider implements VmProvider {
     cmd.addAll(List.of(args));
     return runner.run(
         cmd,
+        stdin,
         timeout,
         line -> {
           String clean = cleanForLog(line);
