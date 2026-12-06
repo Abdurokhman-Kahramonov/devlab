@@ -4,7 +4,8 @@
 set -euo pipefail
 
 if ! command -v ufw >/dev/null; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q ufw
+  apt-get update -q -o DPkg::Lock::Timeout=300
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=300 ufw
 fi
 mkdir -p /srv/inventory /srv/legacy
 echo '{"items": 42, "status": "ok"}' > /srv/inventory/index.html

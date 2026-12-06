@@ -13,8 +13,10 @@ DEVLAB_SHOP_JAR=/opt/shop/shop.jar
 devlab_install_shop() {
   if ! command -v java >/dev/null; then
     echo "Installing Java 21 from the Ubuntu archive (about a minute)..."
-    DEBIAN_FRONTEND=noninteractive apt-get update -q
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openjdk-21-jre-headless
+    # Lock timeout: on a VM's first boot, cloud-init or unattended-upgrades may still hold apt.
+    apt-get update -q -o DPkg::Lock::Timeout=300
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=300 \
+      --no-install-recommends openjdk-21-jre-headless
   fi
   install -d -m 755 /opt/shop
   if ! { test -f "$DEVLAB_SHOP_JAR" && echo "$DEVLAB_SHOP_SHA256  $DEVLAB_SHOP_JAR" | sha256sum -c --quiet - >/dev/null 2>&1; }; then
@@ -31,6 +33,13 @@ devlab_install_shop() {
   if ! id shop &>/dev/null; then
     useradd --system --no-create-home --home-dir /opt/shop --shell /usr/sbin/nologin shop
   fi
+}
+
+# True when what listens on :8080 belongs to shop.service, not to a java started by hand.
+devlab_port_8080_is_service() {
+  local pid
+  pid=$(ss -ltnpH 'sport = :8080' | grep -o 'pid=[0-9]*' | head -n 1 | cut -d= -f2)
+  test -n "$pid" && grep -q '/shop\.service$' "/proc/$pid/cgroup"
 }
 
 # Waits until the shop answers its health check on localhost:8080 (default 120 s).

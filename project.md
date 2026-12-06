@@ -330,7 +330,9 @@ finish
 - Runs in `/opt/devlab/run/<labId>/`; the lab's optional `files/` folder is copied there as
   `files/` (data for setup: unit files, small programs).
 - Expected answers that `check.sh` compares against (random paths, PIDs, checksums) go in
-  `/var/lib/devlab/<labId>/`, created with mode `700`, so the learner can't read them.
+  `/var/lib/devlab/<labId>/`, created with mode `700`, so the learner doesn't see them by accident.
+  (Labs that give the learner `sudo` can't hide them from a determined learner; that's fine for
+  self-study.)
 - Programs the learner must find by name (in `top`, `ps`, `ss`, `lsof`) run under a binary with
   that name, for example a copy of `bash` installed as `/usr/local/bin/cruncher`, not as a
   `#!/usr/bin/env bash` script, which `ps` would show as `bash`.

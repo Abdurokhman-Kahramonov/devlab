@@ -12,11 +12,19 @@ SECRET=/var/lib/devlab/1.4-processes
 install -d -m 700 "$SECRET"
 
 if ! command -v lsof >/dev/null || ! command -v fuser >/dev/null; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q lsof psmisc
+  apt-get update -q -o DPkg::Lock::Timeout=300
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=300 lsof psmisc
 fi
 
 pkill -x cruncher || true
 pkill -x logkeeper || true
+# Wait for old copies to exit, so the PIDs saved below are the new ones.
+for _ in $(seq 20); do
+  if ! pgrep -x cruncher >/dev/null && ! pgrep -x logkeeper >/dev/null; then
+    break
+  fi
+  sleep 0.5
+done
 install -d -m 755 /usr/local/lib/devlab
 for p in cruncher logkeeper; do
   install -m 755 "$(command -v bash)" "/usr/local/bin/$p"

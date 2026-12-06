@@ -3,7 +3,8 @@
 set -euo pipefail
 
 if ! command -v tcpdump >/dev/null; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q tcpdump
+  apt-get update -q -o DPkg::Lock::Timeout=300
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=300 tcpdump
 fi
 mkdir -p /srv/www
 echo "hello from lab1" > /srv/www/hello.txt

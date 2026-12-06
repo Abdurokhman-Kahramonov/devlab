@@ -11,8 +11,8 @@ export LAB2_IP
 check "/tmp/capture.pcap is a capture file" 'tcpdump -nn -r "$PCAP" -c 1'
 check "the capture contains the request GET /hello.txt" \
   'tcpdump -nn -r "$PCAP" -A 2>/dev/null | grep -q "GET /hello.txt"'
-check "the request came from lab2" \
-  'test -n "$LAB2_IP" && tcpdump -nn -r "$PCAP" "src host $LAB2_IP and tcp dst port 8000" 2>/dev/null | grep -q .'
+check "that request came from lab2" \
+  'test -n "$LAB2_IP" && tcpdump -nn -A -r "$PCAP" "src host $LAB2_IP and tcp dst port 8000" 2>/dev/null | grep -q "GET /hello.txt"'
 check "~/answers/lab2-ip.txt holds lab2's IP address" \
   'test -n "$LAB2_IP" && test "$(head -n 1 /home/learner/answers/lab2-ip.txt | tr -d "[:space:]")" = "$LAB2_IP"'
 info "lab2 is $LAB2_IP"
