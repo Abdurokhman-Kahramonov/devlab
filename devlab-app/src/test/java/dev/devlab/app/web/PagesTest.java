@@ -75,7 +75,9 @@ class PagesTest {
     assertThat(r.header("Location")).endsWith("/setup");
     Response setup = get("/setup");
     assertThat(setup.status()).isEqualTo(200);
-    assertThat(setup.body()).contains("canonical.com/multipass");
+    // The install hint is per OS (Linux: snap, others: the download page), so check the common
+    // part.
+    assertThat(setup.body()).contains("Multipass installed").contains("<p class=\"fix\">");
   }
 
   @Test
