@@ -455,7 +455,7 @@
   // ---------------------------------------------------------------- resize (terminal | lesson)
   // The handle between the terminal and the lesson panel sets the panel's width. The width is
   // remembered for all labs; the terminal refits through its ResizeObserver.
-  var PANEL_KEY = "devlab.panelWidth";
+  var PANEL_KEY = "devlab:panelWidth";
   var PANEL_MIN = 320;
 
   function initResize() {
@@ -468,67 +468,87 @@
     function maxWidth() { return Math.max(PANEL_MIN, Math.round(main.clientWidth * 0.6)); }
     function clamp(w) { return Math.min(maxWidth(), Math.max(PANEL_MIN, Math.round(w))); }
 
-    function apply(w, save) {
+    // The width the learner chose (null = the default, flexible one). What is shown is this,
+    // clamped to the current window, so a window that shrinks and grows again gets it back.
+    var wanted = parseInt(recall(PANEL_KEY), 10);
+    if (!(wanted > 0)) wanted = null;
+
+    function show(w) {
       if (w == null) {
         main.classList.remove("sized");
         main.style.removeProperty("--panel-width");
-        if (save) { try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage off */ } }
       } else {
-        w = clamp(w);
         main.classList.add("sized");
-        main.style.setProperty("--panel-width", w + "px");
-        if (save) remember(PANEL_KEY, String(w));
+        main.style.setProperty("--panel-width", clamp(w) + "px");
       }
+      var now = Math.round(panel.getBoundingClientRect().width);
       handle.setAttribute("aria-valuemin", String(PANEL_MIN));
       handle.setAttribute("aria-valuemax", String(maxWidth()));
-      handle.setAttribute("aria-valuenow", String(Math.round(panel.getBoundingClientRect().width)));
+      handle.setAttribute("aria-valuenow", String(now));
     }
 
-    var saved = null;
-    try { saved = parseInt(localStorage.getItem(PANEL_KEY), 10); } catch (e) { /* storage off */ }
-    apply(saved > 0 ? saved : null, false);
+    function choose(w) {
+      wanted = w == null ? null : clamp(w);
+      if (wanted == null) {
+        try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage off */ }
+      } else {
+        remember(PANEL_KEY, String(wanted));
+      }
+      show(wanted);
+    }
 
-    var startX = 0, startW = 0;
+    show(wanted);
+
+    var startX = 0, startW = 0, moved = false, frame = 0, lastX = 0;
     handle.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !e.isPrimary) return;
       e.preventDefault();
-      startX = e.clientX;
+      startX = lastX = e.clientX;
       startW = panel.getBoundingClientRect().width;
+      moved = false;
       handle.setPointerCapture(e.pointerId);
       handle.classList.add("dragging");
       document.body.classList.add("resizing");
     });
     handle.addEventListener("pointermove", function (e) {
       if (!handle.hasPointerCapture(e.pointerId)) return;
-      apply(startW + (startX - e.clientX), false); // dragging left widens the panel
+      lastX = e.clientX;
+      if (lastX !== startX) moved = true;
+      // One layout per frame: each change refits the terminal and tells the VM its new size.
+      if (!frame) {
+        frame = requestAnimationFrame(function () {
+          frame = 0;
+          show(startW + (startX - lastX)); // dragging left widens the panel
+        });
+      }
     });
-    function stop(e) {
-      if (!handle.hasPointerCapture(e.pointerId)) return;
-      handle.releasePointerCapture(e.pointerId);
+    // Up, cancel and any other loss of capture all end here.
+    handle.addEventListener("lostpointercapture", function () {
       handle.classList.remove("dragging");
       document.body.classList.remove("resizing");
-      apply(panel.getBoundingClientRect().width, true);
-    }
-    handle.addEventListener("pointerup", stop);
-    handle.addEventListener("pointercancel", stop);
-    handle.addEventListener("dblclick", function () { apply(null, true); });
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      // A click without movement changes nothing (and doesn't pin the default width).
+      if (moved) choose(startW + (startX - lastX));
+      else show(wanted);
+    });
+    handle.addEventListener("pointercancel", function () { moved = false; });
+    handle.addEventListener("dblclick", function () { choose(null); });
 
+    // Splitter keys (WAI-ARIA): arrows move, Home/End go to the smallest/largest, Enter resets.
     handle.addEventListener("keydown", function (e) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       var w = panel.getBoundingClientRect().width;
       var step = e.shiftKey ? 96 : 24;
-      if (e.key === "ArrowLeft") apply(w + step, true);
-      else if (e.key === "ArrowRight") apply(w - step, true);
-      else if (e.key === "Home") apply(null, true);
+      if (e.key === "ArrowLeft") choose(w + step);
+      else if (e.key === "ArrowRight") choose(w - step);
+      else if (e.key === "Home") choose(PANEL_MIN);
+      else if (e.key === "End") choose(maxWidth());
+      else if (e.key === "Enter") choose(null);
       else return;
       e.preventDefault();
     });
 
-    // A smaller window can make the saved width too wide: clamp it again (without saving).
-    window.addEventListener("resize", function () {
-      if (main.classList.contains("sized")) {
-        apply(parseFloat(main.style.getPropertyValue("--panel-width")), false);
-      }
-    });
+    window.addEventListener("resize", function () { show(wanted); });
   }
 
   document.addEventListener("DOMContentLoaded", function () {

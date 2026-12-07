@@ -37,7 +37,7 @@ step the owner checks it in the browser before the next one starts.
 - **`p` shortcut** on the course page opens the hero lab (ignored while typing in a field).
 - ~~The drag divider from `ui-refresh.md` step 2 is removed~~ **Changed after step 5 (owner):** a
   resize handle sits in the 12px gap between terminal and lesson panel. Drag, or focus it and use
-  ←/→ (Shift for bigger steps, Home to reset); double-click resets. The panel stays between 320px
+  ←/→ (Shift for bigger steps), Home/End for the smallest/largest, Enter or double-click to reset. The panel stays between 320px
   and 60% of the row; the width is remembered for all labs (localStorage). Hidden under 1000px,
   where the lesson sits below the terminal.
 - **xterm details** (step 4): ligatures are off in the terminal (xterm measures a character by

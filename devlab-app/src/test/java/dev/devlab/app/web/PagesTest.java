@@ -146,13 +146,13 @@ class PagesTest {
         // Terminal first: one top bar with a breadcrumb; no site header, divider or action bar.
         .contains("<a class=\"crumb-home\" href=\"/\">devlab</a>")
         .contains("<a class=\"crumb\" href=\"/#module-1\">Basics</a>")
-        .contains("<aside class=\"lesson-panel\" aria-label=\"Lesson\">")
+        .contains("<aside id=\"lesson-panel\" class=\"lesson-panel\" aria-label=\"Lesson\">")
         .contains("aria-selected=\"true\"><span>Learn</span>")
         .doesNotContain("class=\"topbar\"")
         // The resize handle between terminal and lesson panel (back by the owner's request).
         .contains(
             "<div class=\"lab-resize\" role=\"separator\" aria-orientation=\"vertical\""
-                + " tabindex=\"0\"")
+                + " tabindex=\"0\" aria-controls=\"lesson-panel\"")
         .contains("aria-label=\"Lesson panel width\"")
         .doesNotContain("actionbar")
         .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
