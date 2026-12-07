@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# devlab helpers for the small demo apps (project.md 11, decision D22), installed at
+# /opt/devlab/lib/apps.sh. Setup scripts: `source /opt/devlab/lib/apps.sh; devlab_install_go_hello`.
+#
+# Both come from the pinned apps-v0.2.0 GitHub Release, checked against SHA-256 (D4). The helpers
+# only put the files in place (owned by root, readable by all); creating the user, the systemd unit
+# and the nginx site is the learner's job in the labs. Idempotent: a correct file is kept.
+
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/apt.sh"
+
+DEVLAB_APPS_VERSION=apps-v0.2.0
+DEVLAB_APPS_URL="https://github.com/Abdurokhman-Kahramonov/devlab/releases/download/${DEVLAB_APPS_VERSION}"
+DEVLAB_GO_HELLO_SHA256_amd64=c1a80d6e2970b57b0ea01e1dc0f6b96676713c0bdd3606b5afcfeb1f6a8dede3
+DEVLAB_GO_HELLO_SHA256_arm64=282cc47dbeabe1144d2e53ab76198135645b50fec44d5ea7577325cc7f8836db
+DEVLAB_PY_HELLO_SHA256=ef0b510961b2579d273b29d07e516f01bf2a7f66019759ad2b81854a39d418db
+
+# devlab_fetch <release file> <sha256> <destination>
+# Downloads a release file unless the destination already has the right checksum.
+devlab_fetch() {
+  local name=$1 sha=$2 dest=$3
+  if test -f "$dest" && echo "$sha  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Downloading $name ($DEVLAB_APPS_VERSION)..."
+  curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 -o "$dest.tmp" "$DEVLAB_APPS_URL/$name"
+  if ! echo "$sha  $dest.tmp" | sha256sum -c --quiet -; then
+    rm -f "$dest.tmp"
+    echo "$name download is corrupt (SHA-256 mismatch)." >&2
+    return 1
+  fi
+  mv "$dest.tmp" "$dest"
+}
+
+# devlab_install_go_hello [dir]  (default /opt/go-hello): the binary at <dir>/go-hello, mode 755.
+# Run it with PORT (default 8080) and optionally HOST=127.0.0.1 to listen on loopback only.
+devlab_install_go_hello() {
+  local dir=${1:-/opt/go-hello} arch sha
+  arch=$(dpkg --print-architecture)
+  case "$arch" in
+    amd64) sha=$DEVLAB_GO_HELLO_SHA256_amd64 ;;
+    arm64) sha=$DEVLAB_GO_HELLO_SHA256_arm64 ;;
+    *)
+      echo "go-hello has no build for $arch." >&2
+      return 1
+      ;;
+  esac
+  install -d -m 755 "$dir"
+  devlab_fetch "go-hello-linux-$arch" "$sha" "$dir/go-hello"
+  chown root:root "$dir/go-hello"
+  chmod 755 "$dir/go-hello"
+}
+
+# devlab_install_py_hello [dir]  (default /opt/py-hello): app.py and requirements.txt in <dir>,
+# plus Flask and gunicorn from Ubuntu's archive (no PyPI, D22).
+# Run it with: gunicorn --chdir <dir> -b 127.0.0.1:9002 app:app
+devlab_install_py_hello() {
+  local dir=${1:-/opt/py-hello}
+  local tarball=/var/cache/devlab/py-hello-$DEVLAB_APPS_VERSION.tar.gz
+  devlab_apt_install python3-flask gunicorn
+  install -d -m 755 "$dir" /var/cache/devlab
+  devlab_fetch py-hello.tar.gz "$DEVLAB_PY_HELLO_SHA256" "$tarball"
+  tar -xzf "$tarball" -C "$dir" --no-same-owner --no-same-permissions app.py requirements.txt
+  chown root:root "$dir/app.py" "$dir/requirements.txt"
+  chmod 644 "$dir/app.py" "$dir/requirements.txt"
+}
