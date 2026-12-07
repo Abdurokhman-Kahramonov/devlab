@@ -26,6 +26,7 @@ import dev.devlab.core.ssh.ShellListener;
 import dev.devlab.core.ssh.ShellOpener;
 import dev.devlab.core.ssh.ShellSession;
 import dev.devlab.core.ssh.ShellSize;
+import dev.devlab.core.ssh.SshException;
 import dev.devlab.core.ssh.SshKeyManager;
 import dev.devlab.core.vm.VmException;
 import dev.devlab.core.vm.VmProvider;
@@ -40,6 +41,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The lab lifecycle of project.md 8.3–8.5. */
@@ -60,6 +63,16 @@ public final class DefaultLabEngine implements LabEngine {
 
   /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
   static final Duration GRACE = Duration.ofSeconds(20);
+
+  /** Report exit code when devlab could not reach a VM over SSH (ssh itself uses 255). */
+  static final int SSH_FAILED = 255;
+
+  /** Multipass size notation: {@code 1G}, {@code 512M}, {@code 2GiB}, {@code 1.5G}. */
+  private static final Pattern SIZE =
+      Pattern.compile("(?i)\\s*(\\d+(?:\\.\\d+)?)\\s*([KMGT]?)(?:i?B)?\\s*");
+
+  // devlab-core has no logging library; System.Logger ends up in app.log through Spring Boot.
+  private static final System.Logger LOG = System.getLogger(DefaultLabEngine.class.getName());
 
   /** Everything the engine works with; keeps the constructor readable. */
   public record Deps(
@@ -181,6 +194,7 @@ public final class DefaultLabEngine implements LabEngine {
             JobType.START,
             labId,
             log -> {
+              announceVms(lab, log);
               boolean resumed = prepareVms(lab, false, log);
               if (!resumed) {
                 runSetup(lab, log);
@@ -201,6 +215,7 @@ public final class DefaultLabEngine implements LabEngine {
             JobType.RESET,
             labId,
             log -> {
+              announceVms(lab, log);
               prepareVms(lab, true, log);
               runSetup(lab, log);
               writeMarkers(lab);
@@ -273,7 +288,18 @@ public final class DefaultLabEngine implements LabEngine {
     List<CheckItem> items = new ArrayList<>();
     int exitCode = 0;
     for (ScriptRef ref : refs) {
-      int exit = runCheck(lab, ref, items);
+      int exit;
+      try {
+        exit = runCheck(lab, ref, items);
+      } catch (SshException e) {
+        // A lab can cut devlab's own SSH access (firewall, sshd, resolver: 2.3, 2.11, 2.12).
+        // Report it like any failed check instead of an error page; the other VMs still count.
+        // The cause (timeout, lost connection, a host key that no longer matches) goes to the
+        // log only: it helps a lab author, and a key mismatch must stay visible somewhere.
+        LOG.log(System.Logger.Level.WARNING, "Check on VM " + ref.on() + " could not use SSH", e);
+        items.add(new CheckItem(CheckStatus.FAIL, lockedOut(ref.on())));
+        exit = SSH_FAILED;
+      }
       if (exitCode == 0) {
         exitCode = exit;
       }
@@ -321,6 +347,16 @@ public final class DefaultLabEngine implements LabEngine {
     return r.exitCode();
   }
 
+  static String lockedOut(String vm) {
+    return "devlab could not reach "
+        + vm
+        + " over SSH, so this part of the check could not run. A firewall or SSH change on "
+        + vm
+        + " may have locked devlab out: undo it if a terminal to "
+        + vm
+        + " is still open, or click Reset to start the lab over.";
+  }
+
   private CheckReport report(String labId, List<CheckItem> items, int exitCode) {
     boolean anyPass = items.stream().anyMatch(i -> i.status() == CheckStatus.PASS);
     boolean anyFail = items.stream().anyMatch(i -> i.status() == CheckStatus.FAIL);
@@ -344,9 +380,15 @@ public final class DefaultLabEngine implements LabEngine {
       }
     }
     List<String> clean = new ArrayList<>();
+    List<String> missing =
+        needed.stream().distinct().filter(n -> d.vms().status(n).isEmpty()).toList();
     for (String name : needed) {
       Optional<VmStatus> status = d.vms().status(name);
       if (status.isEmpty()) {
+        if (missing.size() > 1) {
+          log.line(
+              "Creating VM " + (missing.indexOf(name) + 1) + " of " + missing.size() + ": " + name);
+        }
         createVm(name, log);
         clean.add(name);
       } else if (reset) {
@@ -373,6 +415,58 @@ public final class DefaultLabEngine implements LabEngine {
     }
     d.hosts().sync(needed, log);
     return false;
+  }
+
+  /** First line of Start/Reset: which VMs the lab uses and about how much memory they take. */
+  private void announceVms(Lab lab, LogSink log) {
+    List<String> names = lab.definition().vms();
+    // Sizes for the current Settings profile; VMs created under another profile keep their own
+    // size (D10), hence "about". Only a hint: a broken VM file must not stop Start here.
+    long megabytes = 0;
+    try {
+      String profile = d.userProfile().get();
+      for (String name : names) {
+        long one = megabytes(d.vmCatalog().spec(name, profile).resources().memory());
+        if (one <= 0) {
+          megabytes = 0;
+          break;
+        }
+        megabytes += one;
+      }
+    } catch (RuntimeException e) {
+      megabytes = 0;
+    }
+    log.line(
+        "This lab uses "
+            + names.size()
+            + (names.size() == 1 ? " VM: " : " VMs: ")
+            + String.join(", ", names)
+            + (megabytes > 0 ? " (about " + gigabytes(megabytes) + " of memory)." : "."));
+  }
+
+  /** Multipass size notation ({@code 1G}, {@code 512M}, {@code 2GiB}) in MiB; 0 if unreadable. */
+  static long megabytes(String size) {
+    Matcher m = SIZE.matcher(size == null ? "" : size);
+    if (!m.matches()) {
+      return 0;
+    }
+    double value = Double.parseDouble(m.group(1));
+    double factor =
+        switch (m.group(2).toUpperCase(Locale.ROOT)) {
+          case "K" -> 1.0 / 1024;
+          case "G" -> 1024;
+          case "T" -> 1024 * 1024;
+          case "M" -> 1;
+          default -> 1.0 / (1024 * 1024); // plain bytes
+        };
+    return Math.round(value * factor);
+  }
+
+  /** {@code 3072} → "3 GB", {@code 1536} → "1.5 GB". */
+  static String gigabytes(long megabytes) {
+    return megabytes % 1024 == 0
+        ? megabytes / 1024 + " GB"
+        : String.format(Locale.ROOT, "%.1f GB", megabytes / 1024.0);
   }
 
   /** The lab the VM was last set up for, or "" if none (fresh VM, or set up by an older devlab). */

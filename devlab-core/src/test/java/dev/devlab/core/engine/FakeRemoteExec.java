@@ -2,12 +2,15 @@ package dev.devlab.core.engine;
 
 import dev.devlab.core.ssh.ExecResult;
 import dev.devlab.core.ssh.RemoteExec;
+import dev.devlab.core.ssh.SshException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Records commands and uploads; answers commands containing a given text with a canned result. */
 final class FakeRemoteExec implements RemoteExec {
@@ -15,6 +18,21 @@ final class FakeRemoteExec implements RemoteExec {
   final List<String> commands = new ArrayList<>();
   final Map<String, String> uploads = new LinkedHashMap<>();
   private final Map<String, ExecResult> responses = new LinkedHashMap<>();
+
+  /** Every upload in order, as {@code vm:path} (uploads keeps only the last per path). */
+  final List<String> uploadLog = new ArrayList<>();
+
+  /** VMs devlab can no longer log in to (e.g. a learner's firewall rule): every call throws. */
+  final Set<String> unreachable = new HashSet<>();
+
+  /** VMs where uploads work but running a command loses the connection (sshd restarted). */
+  final Set<String> dropsOnExec = new HashSet<>();
+
+  private void reach(String vm) {
+    if (unreachable.contains(vm)) {
+      throw new SshException("Could not connect to VM '" + vm + "'.");
+    }
+  }
 
   FakeRemoteExec respond(String contains, ExecResult result) {
     responses.put(contains, result);
@@ -42,6 +60,10 @@ final class FakeRemoteExec implements RemoteExec {
 
   @Override
   public ExecResult exec(String vm, String command, Duration timeout, LogSink log) {
+    reach(vm);
+    if (dropsOnExec.contains(vm)) {
+      throw new SshException("Lost the SSH connection to VM '" + vm + "' while running a command.");
+    }
     if (blockOn != null && command.contains(blockOn)) {
       entered.countDown();
       try {
@@ -72,6 +94,8 @@ final class FakeRemoteExec implements RemoteExec {
 
   @Override
   public synchronized void upload(String vm, String remotePath, byte[] content, int permissions) {
+    reach(vm);
+    uploadLog.add(vm + ":" + remotePath);
     uploads.put(vm + ":" + remotePath, new String(content, StandardCharsets.UTF_8));
   }
 }

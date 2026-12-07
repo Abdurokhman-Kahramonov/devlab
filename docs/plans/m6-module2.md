@@ -148,6 +148,7 @@ disk has ~14 GB free.
 1. **project.md** (architect): §13 Module 2 table from this plan, §17 D19–D24 as decided, §7, §12.2,
    §14 M6. *Done when:* owner approved; docs-only PR merged.
 2. **Engine E1–E3** (senior-developer; security-reviewer for E1, it touches SSH error handling).
+   E4 is checked in step 10, with the first 3-VM lab.
    *Done when:* tests below pass; `mvnw -B verify` green; Module 1 labs-e2e still green.
 3. **CI split** (release-engineer): module matrix, PR path → module selection, disk cleanup step,
    summary per job. *Done when:* a manual run shows two jobs; Module 1 job green; Module 2 job

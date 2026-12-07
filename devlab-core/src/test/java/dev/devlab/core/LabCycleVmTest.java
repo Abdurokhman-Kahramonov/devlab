@@ -25,8 +25,9 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The real thing, with Multipass VMs: for every lab, start → check FAILS → solution/solve.sh →
  * check PASSES → reset → check FAILS again (project.md 6.5, decision D5). Excluded from the normal
  * build; run with {@code ./mvnw -Pvm-tests -pl devlab-core test -Dtest=LabCycleVmTest}. Limit to
- * one lab with {@code -Ddevlab.it.lab=1.1-shell-basics}. Uses its own data folder ({@code
- * ~/.devlab-it}) so it never touches the learner's progress.
+ * labs with {@code -Ddevlab.it.lab=1.1-shell-basics,1.2-disk-full} and/or a module with {@code
+ * -Ddevlab.it.module=2} ({@link LabSelection}). Uses its own data folder ({@code ~/.devlab-it}) so
+ * it never touches the learner's progress.
  */
 @Tag("vm")
 class LabCycleVmTest {
@@ -56,15 +57,23 @@ class LabCycleVmTest {
   }
 
   static Stream<String> labs() {
-    String only = System.getProperty("devlab.it.lab");
     ContentDirs content = ContentDirs.locate(Path.of("")).orElseThrow();
     var repo = new dev.devlab.core.labs.LabRepository(content, new dev.devlab.core.labs.Yaml());
-    return repo.labs().stream()
-        .map(Lab::id)
-        .filter(id -> only == null || only.isBlank() || id.equals(only));
+    List<String> ids = repo.labs().stream().map(Lab::id).toList();
+    String asked = System.getProperty("devlab.it.lab", "");
+    for (String id : asked.split(",")) {
+      if (!id.isBlank() && !ids.contains(id.strip())) {
+        // A typo would otherwise give a green run with zero tests.
+        System.err.println("devlab.it.lab: no lab with id '" + id.strip() + "'");
+      }
+    }
+    return LabSelection.select(
+        ids, System.getProperty("devlab.it.lab"), System.getProperty("devlab.it.module"))
+        .stream();
   }
 
-  @ParameterizedTest(name = "{0}")
+  // An empty selection (a module with no labs yet) runs nothing instead of failing (D23).
+  @ParameterizedTest(name = "{0}", allowZeroInvocations = true)
   @MethodSource("labs")
   void fullCycle(String labId) throws Exception {
     Job started = await(core.engine().start(labId), Duration.ofMinutes(30));

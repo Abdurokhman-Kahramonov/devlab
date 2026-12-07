@@ -53,6 +53,23 @@ class LabValidatorTest {
     assertThat(lab.definition().check()).extracting(c -> c.on()).containsExactly("lab1", "lab2");
   }
 
+  @Test
+  void sameScriptName_onTwoDifferentVms_isValid() {
+    // Lab 2.10 runs one setup-web.sh on web1 and on web2: names must be unique per VM only.
+    ContentFixture f = ContentFixture.create(dir);
+    f.write(
+        "vms/lab2.yaml",
+        "name: lab2\nimage: \"24.04\"\nsize: standard\ncloudInit: [base-cloud-init.yaml]\n");
+    f.write("labs/01-foundation/1.1-hello/solution/solve-lab2.sh", "#!/usr/bin/env bash\ntrue\n");
+    f.labYaml(
+        ContentFixture.LAB_YAML
+            .replace("vms: [lab1]", "vms: [lab1, lab2]")
+            .replace(
+                SINGLE_CHECK, LIST_CHECK.replace("script: check-lab2.sh", "script: check.sh")));
+
+    assertThat(lint(f)).isEmpty();
+  }
+
   static Stream<Arguments> brokenContent() {
     String y = ContentFixture.LAB_YAML;
     return Stream.of(
