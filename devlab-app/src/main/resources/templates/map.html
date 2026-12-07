@@ -21,10 +21,10 @@
         <span class="chip plain" th:text="#{lab.minutes(${next.lab.minutes})}">20 min</span>
       </p>
     </div>
-    <a class="button primary large" th:href="@{/labs/{id}(id=${next.lab.id})}"
-       th:text="${next.kind == 'continue'} ? #{map.btn.continue} : #{map.btn.start}">Continue →</a>
+    <a class="button primary large" th:href="@{/labs/{id}(id=${next.lab.id})}" aria-describedby="next-h"><span
+       th:text="${next.kind.name() == 'CONTINUE'} ? #{map.btn.continue} : #{map.btn.start}">Continue</span> <span aria-hidden="true">→</span></a>
   </section>
-  <section class="hero-card all-done" th:if="${next == null and !#lists.isEmpty(course.modules)}">
+  <section class="hero-card all-done" th:if="${allDone}">
     <p class="hero-text" th:text="#{map.allDone}">You finished every lab.</p>
   </section>
 
@@ -36,7 +36,7 @@
       </h2>
       <div class="module-progress" th:unless="${#lists.isEmpty(m.labs)}">
         <span class="muted small" th:text="#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">0 of 9 done</span>
-        <div class="progress" role="progressbar" th:attr="aria-valuenow=${percent[m.info.id]},aria-valuemin=0,aria-valuemax=100,aria-label=#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">
+        <div class="progress" role="progressbar" th:attr="aria-labelledby='module-' + ${m.info.id},aria-valuenow=${percent[m.info.id]},aria-valuemin=0,aria-valuemax=100,aria-valuetext=#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">
           <div class="bar" th:style="'width:' + ${percent[m.info.id]} + '%'"></div>
         </div>
       </div>
@@ -44,8 +44,9 @@
     <p class="muted" th:if="${#lists.isEmpty(m.labs)}" th:text="#{map.empty}">No labs yet.</p>
     <ol class="path" th:unless="${#lists.isEmpty(m.labs)}">
       <li th:each="l, it : ${m.labs}" class="path-item"
-          th:classappend="${'s-' + l.status} + (${l.id == nextId} ? ' is-next' : '')">
-        <a class="path-row" th:href="@{/labs/{id}(id=${l.id})}">
+          th:with="isNext=${next != null and l.id == next.lab.id}"
+          th:classappend="${'s-' + l.status} + (${isNext} ? ' is-next' : '')">
+        <a class="path-row" th:href="@{/labs/{id}(id=${l.id})}" th:attr="aria-current=${isNext} ? 'step' : null">
           <span class="node" aria-hidden="true" th:text="${l.status.name() == 'COMPLETED'} ? '✓' : ${it.count}">1</span>
           <span class="path-main">
             <span class="path-title">
@@ -55,7 +56,7 @@
             <span class="chips">
               <span class="chip" th:classappend="${'d-' + l.difficulty}" th:text="#{${'difficulty.' + l.difficulty}}">Easy</span>
               <span class="chip plain" th:text="#{lab.minutes(${l.minutes})}">10 min</span>
-              <span class="chip status" th:classappend="${'st-' + l.status}" th:text="#{${'status.' + l.status}}">Not started</span>
+              <span class="chip" th:classappend="${'st-' + l.status}" th:text="#{${'status.' + l.status}}">Not started</span>
             </span>
           </span>
           <span class="path-arrow" aria-hidden="true">›</span>

@@ -32,7 +32,8 @@ All ids and `data-*` hooks used by app.js and the tests stay.
 - **Labs as a path:** a numbered circle per lab, joined by a line.
   - done: green ✓
   - in progress: amber
-  - next up: accent colour
+  - next up (the lab the top card points to): its row is highlighted in the accent colour; its
+    circle is accent too, or stays amber if that lab is already in progress
   - Each row shows the title, chips and minutes. The whole row is clickable.
 
 ### 3. Lesson page

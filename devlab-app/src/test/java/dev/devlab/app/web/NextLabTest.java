@@ -29,7 +29,7 @@ class NextLabTest {
             course(lab("1.1-a", LabStatus.NOT_STARTED), lab("1.2-b", LabStatus.NOT_STARTED)));
 
     assertThat(next).hasValueSatisfying(n -> assertThat(n.lab().id()).isEqualTo("1.1-a"));
-    assertThat(next.get().kind()).isEqualTo("start");
+    assertThat(next.get().kind()).isEqualTo(PageController.Kind.START);
   }
 
   @Test
@@ -42,7 +42,7 @@ class NextLabTest {
                 lab("1.3-c", LabStatus.IN_PROGRESS)));
 
     assertThat(next.get().lab().id()).isEqualTo("1.3-c");
-    assertThat(next.get().kind()).isEqualTo("continue");
+    assertThat(next.get().kind()).isEqualTo(PageController.Kind.CONTINUE);
   }
 
   @Test
@@ -52,7 +52,7 @@ class NextLabTest {
             course(lab("1.1-a", LabStatus.COMPLETED), lab("1.2-b", LabStatus.NOT_STARTED)));
 
     assertThat(next.get().lab().id()).isEqualTo("1.2-b");
-    assertThat(next.get().kind()).isEqualTo("next");
+    assertThat(next.get().kind()).isEqualTo(PageController.Kind.NEXT);
   }
 
   @Test

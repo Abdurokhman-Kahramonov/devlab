@@ -16,11 +16,18 @@ import org.springframework.web.bind.annotation.RequestParam;
 @Controller
 public class PageController {
 
-  /**
-   * The lab the course map points the learner to. {@code kind} picks the card's heading: {@code
-   * continue} (a lab in progress), {@code start} (nothing done yet) or {@code next}.
-   */
-  public record NextLab(LabSummary lab, String kind) {}
+  /** Which heading the course map's top card gets. */
+  public enum Kind {
+    /** A lab is in progress. */
+    CONTINUE,
+    /** Nothing done yet. */
+    START,
+    /** Some labs done; this is the next one not started. */
+    NEXT
+  }
+
+  /** The lab the course map points the learner to. */
+  public record NextLab(LabSummary lab, Kind kind) {}
 
   private final LabEngine engine;
   private final DoctorCache doctor;
@@ -49,8 +56,9 @@ public class PageController {
     model.addAttribute("course", course);
     model.addAttribute("percent", percent);
     model.addAttribute("done", done);
+    boolean anyLabs = course.modules().stream().anyMatch(m -> !m.labs().isEmpty());
     model.addAttribute("next", next);
-    model.addAttribute("nextId", next == null ? null : next.lab().id());
+    model.addAttribute("allDone", next == null && anyLabs);
     model.addAttribute("active", "map");
     return "map";
   }
@@ -64,12 +72,12 @@ public class PageController {
     Optional<LabSummary> inProgress =
         labs.stream().filter(l -> l.status() == LabStatus.IN_PROGRESS).findFirst();
     if (inProgress.isPresent()) {
-      return Optional.of(new NextLab(inProgress.get(), "continue"));
+      return Optional.of(new NextLab(inProgress.get(), Kind.CONTINUE));
     }
     boolean anyDone = labs.stream().anyMatch(l -> l.status() == LabStatus.COMPLETED);
     return labs.stream()
         .filter(l -> l.status() == LabStatus.NOT_STARTED)
         .findFirst()
-        .map(l -> new NextLab(l, anyDone ? "next" : "start"));
+        .map(l -> new NextLab(l, anyDone ? Kind.NEXT : Kind.START));
   }
 }

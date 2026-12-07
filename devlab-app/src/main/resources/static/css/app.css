@@ -12,9 +12,10 @@
   --accent-bg: #3358d4;
   --accent-fg: #ffffff;
   --accent-soft: #eaf0ff;
-  --ok: #1a7f37;
+  --ok: #17702f;
+  --ok-fg: #ffffff;
   --ok-soft: #e7f5eb;
-  --warn: #9a6700;
+  --warn: #8a5c00;
   --warn-soft: #fff5d9;
   --bad: #c62828;
   --bad-soft: #fdeded;
@@ -37,6 +38,7 @@
     --accent-bg: #4263eb;
     --accent-soft: rgba(66, 99, 235, 0.18);
     --ok: #4ac26b;
+    --ok-fg: #0e1116;
     --ok-soft: rgba(74, 194, 107, 0.14);
     --warn: #e3b341;
     --warn-soft: rgba(227, 179, 65, 0.14);
@@ -97,9 +99,10 @@ button, .button {
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg);
   transition: background 0.15s, border-color 0.15s, filter 0.15s;
 }
-button:hover:not(:disabled), .button:hover { background: var(--panel); }
+/* Plain buttons get a hover background; tabs and coloured buttons keep theirs and only brighten. */
+button:not(.primary):not(.tab):not(.lesson-tab):hover:not(:disabled), .button:not(.primary):hover { background: var(--panel); }
 button.primary, .button.primary { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); }
-button.primary:hover:not(:disabled), .button.primary:hover { background: var(--accent-bg); filter: brightness(1.1); }
+button.primary:hover:not(:disabled), .button.primary:hover { filter: brightness(1.1); }
 button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
 button.small, .button.small { padding: 0.15rem 0.6rem; font-size: 0.85rem; }
 .button.large { padding: 0.65rem 1.3rem; font-weight: 600; font-size: 1.02rem; }
@@ -115,7 +118,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   box-shadow: var(--shadow); padding: 1.1rem 1.4rem;
 }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
-.chip, .tag {
+.chip {
   font-size: 0.75rem; font-weight: 600; line-height: 1.5; padding: 0.05rem 0.6rem;
   border-radius: 999px; border: 1px solid transparent; white-space: nowrap;
 }
@@ -123,7 +126,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .d-EASY { color: var(--ok); background: var(--ok-soft); }
 .d-MEDIUM { color: var(--warn); background: var(--warn-soft); }
 .d-HARD, .d-BOSS { color: var(--bad); background: var(--bad-soft); }
-.st-NOT_STARTED { display: none; }
+/* "Not started" is the default: hidden on screen, still read by screen readers. */
+.st-NOT_STARTED {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .st-IN_PROGRESS { color: var(--warn); border-color: var(--warn); }
 .st-COMPLETED { color: var(--ok); border-color: var(--ok); }
 
@@ -170,10 +177,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   width: 2rem; height: 2rem; border-radius: 50%; border: 2px solid var(--border-strong);
   background: var(--surface); color: var(--muted); font-size: 0.85rem; font-weight: 700;
 }
-.s-COMPLETED .node { background: var(--ok); border-color: var(--ok); color: #fff; }
+.s-COMPLETED .node { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
 .s-IN_PROGRESS .node { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .is-next .node { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); box-shadow: 0 0 0 4px var(--accent-soft); }
+.is-next.s-IN_PROGRESS .node { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .is-next .path-row { background: var(--accent-soft); }
+.is-next .path-row:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .path-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 .path-title { font-weight: 600; }
 .path-arrow { color: var(--muted); font-size: 1.4rem; line-height: 1; transition: transform 0.15s; }
@@ -199,6 +208,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent;
   color: var(--muted); font-weight: 600; padding: 0.45rem 0.9rem;
 }
+.lesson-tab:hover { color: var(--fg); }
 .lesson-tab.active { color: var(--fg); border-bottom-color: var(--accent); }
 .step-head { display: flex; justify-content: space-between; gap: 1rem; }
 .step-progress { height: 0.3rem; background: var(--border); border-radius: 999px; overflow: hidden; margin: 0.35rem 0 0.75rem; }
@@ -212,7 +222,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .readme :not(pre) > code { background: var(--panel); border: 1px solid var(--border); padding: 0 0.3rem; border-radius: 4px; font-size: 0.9em; }
 .run-block { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0; }
 .run-block pre { flex: 1 1 14rem; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.run-btn.ran { background: var(--ok); border-color: var(--ok); }
+.run-btn.ran { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
 .run-note { flex: 1 1 100%; }
 .run-note:empty { display: none; }
 .quiz { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.25rem 0.9rem 0.75rem; margin: 1rem 0; }
@@ -233,6 +243,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .terminal-tabs { display: flex; gap: 0.25rem; align-items: center; padding: 0.35rem 0.5rem; background: #161b22; }
 .terminal-tabs .tab { background: transparent; color: #9da7b3; border-color: transparent; }
+.terminal-tabs .tab:hover:not(.active) { color: #e6edf3; }
 .terminal-tabs .tab.active { color: #e6edf3; border-color: #30363d; background: #0d1117; }
 .terminal-tabs .spacer { flex: 1 1 auto; }
 .terminal { flex: 1 1 auto; min-height: 0; padding: 0.25rem; }
