@@ -220,7 +220,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .st-IN_PROGRESS { color: var(--warn); border-color: var(--warn); }
 .st-COMPLETED { color: var(--ok); border-color: var(--ok); }
 
-/* --- course map --- */
+/* --- summary card (setup page) --- */
 .hero-card {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 1.5rem;
   margin: 1.75rem 0 2rem; padding: 1.25rem 1.5rem;
@@ -229,49 +229,65 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .hero-card.all-done { border-left-color: var(--ok); }
 .hero-text { margin: 0; }
-.hero-card h2 { font-size: 1.4rem; margin: 0.2rem 0 0.55rem; }
-.eyebrow { margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--accent); }
 .lab-num, .lab-id { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-right: 0.3rem; }
 
-.module { margin-bottom: 2rem; }
-.module-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-bottom: 0.75rem; }
-.module-head h2 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.15rem; margin: 0; }
-.module-num {
-  display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: var(--radius-sm);
-  background: var(--accent-soft); color: var(--accent); font-size: 0.9rem; font-weight: 600;
+/* --- course page (spec 4): one column, the hero, then each track's labs --- */
+.course { max-width: 760px; margin: 0 auto; padding: 88px 32px 96px; }
+.hero { margin-bottom: 80px; }
+.hero h1 {
+  margin: 0 0 20px; font-size: 54px; line-height: 1.05; font-weight: 600;
+  letter-spacing: -0.035em; text-wrap: balance;
 }
-.module-progress { display: flex; align-items: center; gap: 0.75rem; }
-.progress { width: 9rem; height: 0.5rem; background: var(--panel); border-radius: 999px; overflow: hidden; }
-.progress .bar { height: 100%; background: var(--ok); border-radius: 999px; }
+.hero-state { margin: 0 0 32px; max-width: 32em; font-size: 19px; line-height: 1.55; color: var(--text-muted); }
+.hero-state span:empty { display: none; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin: 0; }
+.hero-btn {
+  display: inline-flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 22px;
+  border-radius: var(--radius-lg); background: var(--accent); color: var(--on-accent);
+  font-size: 17px; font-weight: 600; text-decoration: none;
+}
+.hero-btn:hover { filter: brightness(1.06); }
+.hero-btn kbd {
+  padding: 2px 6px; border: 1px solid var(--on-accent); border-radius: 6px;
+  font: 13px/1.2 var(--font-mono);
+}
+.text-link { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 
-/* Labs as a path: one numbered node per lab, joined by a line. */
-.path { list-style: none; padding: 0; margin: 0; }
-.path-item { position: relative; }
-.path-item:not(:last-child)::before {
-  content: ""; position: absolute; left: calc(0.75rem + 1rem - 1px); top: 50%; height: 100%;
-  width: 2px; background: var(--border);
+.track + .track { margin-top: 56px; }
+.track-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 4px 16px; margin-bottom: 8px;
 }
-.path-item.s-COMPLETED:not(:last-child)::before { background: var(--ok); opacity: 0.5; }
-.path-row {
-  position: relative; display: flex; align-items: center; gap: 1rem;
-  padding: 0.6rem 0.75rem; border-radius: 8px; color: var(--fg); text-decoration: none;
+.track-head h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.track-head p { margin: 0; font-size: 15px; color: var(--text-muted); }
+.labs { list-style: none; margin: 0; padding: 0; }
+.lab-row {
+  display: grid; grid-template-columns: 20px 44px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  min-height: 56px; padding: 0 16px; margin: 0 -16px; border-radius: var(--radius-md);
+  color: var(--text); text-decoration: none;
 }
-.path-row:hover { background: var(--panel); }
-.path-row:hover .path-arrow { color: var(--accent); transform: translateX(2px); }
-.node {
-  position: relative; z-index: 1; flex: none; display: grid; place-items: center;
-  width: 2rem; height: 2rem; border-radius: 50%; border: 2px solid var(--border-strong);
-  background: var(--surface); color: var(--muted); font-size: 0.85rem; font-weight: 600;
+.lab-row:hover, .lab-row[aria-current] { background: var(--surface-active); }
+.status-dot {
+  justify-self: center; width: 10px; height: 10px; border-radius: 50%;
+  border: 1.5px solid var(--text-faint);
 }
-.s-COMPLETED .node { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
-.s-IN_PROGRESS .node { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
-.is-next .node { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); box-shadow: 0 0 0 4px var(--accent-soft); }
-.is-next.s-IN_PROGRESS .node { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
-.is-next .path-row { background: var(--accent-soft); }
-.is-next .path-row:hover { box-shadow: inset 0 0 0 1px var(--accent); }
-.path-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-.path-title { font-weight: 600; }
-.path-arrow { color: var(--muted); font-size: 1.4rem; line-height: 1; transition: transform 0.15s; }
+.s-IN_PROGRESS .status-dot { background: var(--accent); border-color: var(--accent); }
+.s-COMPLETED .status-dot { background: var(--ok); border-color: var(--ok); }
+.lab-number { font: 15px var(--font-mono); color: var(--text-muted); }
+.lab-title { font-weight: 500; }
+.lab-meta { font-size: 15px; color: var(--text-muted); white-space: nowrap; }
+.more-labs {
+  min-height: 40px; margin-top: 8px; padding: 0 14px; border: 1px solid var(--border);
+  border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: 15px;
+}
+@media (max-width: 600px) {
+  .course { padding: 48px 20px 72px; }
+  .hero { margin-bottom: 56px; }
+  .hero h1 { font-size: 40px; }
+  /* The meta drops under the title. */
+  .lab-row { grid-template-columns: 20px 44px minmax(0, 1fr); row-gap: 2px; padding-block: 10px; }
+  .lab-meta { grid-column: 3; }
+}
 
 /* --- lesson: two panes (lesson | divider | terminal) over an action bar --- */
 .lesson-page { height: 100vh; display: flex; flex-direction: column; }

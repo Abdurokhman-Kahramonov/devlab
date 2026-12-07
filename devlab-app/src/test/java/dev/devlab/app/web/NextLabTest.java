@@ -46,6 +46,21 @@ class NextLabTest {
   }
 
   @Test
+  void severalInProgress_theMostRecentlyStartedWins() {
+    var earlier = java.time.Instant.parse("2026-12-01T10:00:00Z");
+    var later = java.time.Instant.parse("2026-12-05T10:00:00Z");
+    var next =
+        PageController.nextLab(
+            course(
+                lab("1.1-a", LabStatus.IN_PROGRESS, earlier),
+                lab("1.2-b", LabStatus.IN_PROGRESS, later),
+                lab("1.3-c", LabStatus.IN_PROGRESS, null)));
+
+    assertThat(next.get().lab().id()).isEqualTo("1.2-b");
+    assertThat(next.get().kind()).isEqualTo(PageController.Kind.CONTINUE);
+  }
+
+  @Test
   void afterSomeAreDone_pointsToTheNextNotStarted() {
     var next =
         PageController.nextLab(
