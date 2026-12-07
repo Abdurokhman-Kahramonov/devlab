@@ -479,6 +479,17 @@ class DefaultLabEngineTest {
   }
 
   @Test
+  void labDetail_tutorialIsOptional_andLocalized() {
+    assertThat(engine.lab(LAB, Locale.ENGLISH).tutorial()).isNull();
+
+    content.write("labs/01-foundation/1.1-hello/TUTORIAL.md", "## Learn\n");
+    content.write("labs/01-foundation/1.1-hello/TUTORIAL.uz.md", "## O'rganing\n");
+
+    assertThat(engine.lab(LAB, Locale.ENGLISH).tutorial()).isEqualTo("## Learn\n");
+    assertThat(engine.lab(LAB, Locale.forLanguageTag("uz")).tutorial()).isEqualTo("## O'rganing\n");
+  }
+
+  @Test
   void course_showsProgress() {
     progress.markStarted(LAB);
 

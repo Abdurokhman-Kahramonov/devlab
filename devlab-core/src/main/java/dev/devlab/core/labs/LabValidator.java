@@ -208,9 +208,27 @@ public final class LabValidator {
       }
     }
     requireFileInside(lab.dir(), "README.md", file, "README", problems);
+    validateTutorials(lab.dir(), problems);
     requireFileInside(lab.dir(), "solution/solve.sh", file, "solution", problems);
     validateSolveScriptNames(lab.dir(), d, file, problems);
     validateAllScripts(lab.dir(), problems);
+  }
+
+  /** {@code TUTORIAL.md} and its translations are optional, but must parse (project.md 6.7). */
+  private static void validateTutorials(Path labDir, List<LintProblem> problems) {
+    for (String name : List.of("TUTORIAL.md", "TUTORIAL.uz.md")) {
+      Path tutorial = labDir.resolve(name);
+      if (!Files.isRegularFile(tutorial)) {
+        continue;
+      }
+      try {
+        for (String problem : Tutorial.problems(Files.readString(tutorial))) {
+          problems.add(new LintProblem(tutorial, problem));
+        }
+      } catch (IOException e) {
+        problems.add(new LintProblem(tutorial, "cannot read: " + e.getMessage()));
+      }
+    }
   }
 
   /** One script or a list (D14); scripts land in one folder per VM, so names must differ there. */

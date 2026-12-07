@@ -118,6 +118,20 @@ class LabValidatorTest {
             f -> f.delete("labs/01-foundation/1.1-hello/README.md"),
             "README not found"),
         broken(
+            "tutorial quiz without a right answer",
+            f ->
+                f.write(
+                    "labs/01-foundation/1.1-hello/TUTORIAL.md",
+                    "## Step\n```quiz\nWhich?\n- [ ] a\n- [ ] b\n```\n"),
+            "line 2: quiz: exactly one option must be [x], found 0"),
+        broken(
+            "translated tutorial with two commands in one run block",
+            f ->
+                f.write(
+                    "labs/01-foundation/1.1-hello/TUTORIAL.uz.md",
+                    "## Qadam\n```run\nls\npwd\n```\n"),
+            "line 2: run: needs exactly one command line, has 2"),
+        broken(
             "CRLF script",
             f ->
                 f.write(

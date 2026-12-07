@@ -96,6 +96,33 @@ class PagesTest {
   }
 
   @Test
+  void lesson_newLabOpensOnLearn_withRunButtonsAndQuizzes() throws Exception {
+    String body = get("/labs/1.1-demo").body();
+
+    assertThat(body)
+        .contains("1 · Learn")
+        .contains("2 · Practice")
+        .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
+        .contains("<div id=\"practice\" role=\"tabpanel\" hidden=\"hidden\">")
+        .contains("Step 1 of 2")
+        .contains("<p>Welcome to the demo.</p>")
+        .contains("data-run=\"echo hello\">Run it</button>")
+        .contains("data-correct=\"true\">hello</button>")
+        .contains("data-start-first=\"Click Start at the bottom first");
+  }
+
+  @Test
+  void scriptsAndStyles_haveContentHashedUrls_thatLoadWithoutLogin() throws Exception {
+    String body = get("/labs/1.1-demo").body();
+    java.util.regex.Matcher js =
+        java.util.regex.Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
+
+    assertThat(js.find()).as("hashed app.js in %s", body).isTrue();
+    assertThat(body).containsPattern("href=\"/css/app-[0-9a-f]{32}\\.css\"");
+    assertThat(RawHttp.send(port, "GET", js.group(1)).status()).isEqualTo(200);
+  }
+
+  @Test
   void lesson_showsLinks_onlyWhenTheirVmRuns() throws Exception {
     assertThat(get("/labs/1.1-demo").body()).doesNotContain("Open site");
 
@@ -139,7 +166,11 @@ class PagesTest {
       assertThat(post("/settings?profile=lite&language=uz").status()).isEqualTo(302);
 
       assertThat(get("/?skipSetup=true").body()).contains("Kurs").contains("Namuna mashq");
-      assertThat(get("/labs/1.1-demo").body()).contains("Namuna vazifa");
+      // Messages without arguments too: '' in the .properties file must show as one apostrophe.
+      assertThat(get("/labs/1.1-demo").body())
+          .contains("Namuna vazifa")
+          .contains("1 · O&#39;rganish")
+          .doesNotContain("&#39;&#39;");
       // No hints/1.uz.md: the English hint is shown.
       assertThat(get("/labs/1.1-demo/hints/1").body()).contains("First hint");
     } finally {

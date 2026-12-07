@@ -121,7 +121,9 @@ public final class DefaultLabEngine implements LabEngine {
     String readme =
         readLocalized(lab.dir(), "README", locale)
             .orElseThrow(() -> new LabNotFoundException("README of lab " + labId));
-    return new LabDetail(lab, readme, lab.definition().hints().size(), d.progress().get(labId));
+    String tutorial = readLocalized(lab.dir(), "TUTORIAL", locale).orElse(null);
+    return new LabDetail(
+        lab, readme, tutorial, lab.definition().hints().size(), d.progress().get(labId));
   }
 
   @Override
