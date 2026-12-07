@@ -172,16 +172,17 @@ public final class MultipassProvider implements VmProvider {
     }
   }
 
+  /**
+   * From {@code multipass list}, not {@code info}: {@code info} also logs in to the VM for load and
+   * disk figures, with Multipass's own 5 s limit, and so fails for a VM that has only just started.
+   */
   @Override
   public Optional<String> ipv4(String name) {
-    String full = instanceName(name);
-    JsonNode root;
-    try {
-      root = runJson(QUICK, "info", full, "--format", "json");
-    } catch (VmException.NotFound e) {
-      return Optional.empty();
-    }
-    return Optional.ofNullable(firstIpv4(root.path("info").path(full).path("ipv4")));
+    String plain = Ids.requireVmName(name);
+    return list().stream()
+        .filter(vm -> vm.name().equals(plain))
+        .findFirst()
+        .flatMap(VmStatus::ipv4Address);
   }
 
   @Override

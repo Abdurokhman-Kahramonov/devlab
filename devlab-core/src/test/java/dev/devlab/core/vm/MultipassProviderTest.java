@@ -50,7 +50,7 @@ class MultipassProviderTest {
 
   @Test
   void ipv4_stoppedVm_realCapturedOutput_isEmpty() {
-    runner.ok("info devlab-lab1", fixture("info-real-stopped.json"));
+    runner.ok("list", fixture("list-real-stopped.json"));
 
     assertThat(provider.ipv4("lab1")).isEmpty();
   }
@@ -89,17 +89,17 @@ class MultipassProviderTest {
   }
 
   @Test
-  void ipv4_fromInfo() {
-    runner.ok("info devlab-lab1", fixture("info.json"));
+  void ipv4_fromList_withoutCallingInfo() {
+    // Multipass's info logs in to the VM and times out right after a start; list does not.
+    runner.ok("list --format json", fixture("list.json"));
+    runner.fail("info", "info failed: ssh ... timed out after 5000 ms");
 
     assertThat(provider.ipv4("lab1")).contains("172.23.48.12");
   }
 
   @Test
   void ipv4_missingVm_isEmpty() {
-    runner.fail(
-        "info devlab-lab9",
-        "info failed: The following errors occurred:\ninstance \"devlab-lab9\" does not exist");
+    runner.ok("list --format json", fixture("list.json"));
 
     assertThat(provider.ipv4("lab9")).isEmpty();
   }
