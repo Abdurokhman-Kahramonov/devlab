@@ -69,6 +69,14 @@
 
   function terminalEl() { return document.getElementById("terminal"); }
 
+  /** Terminal colours come from the colour theme (plain hex tokens in app.css; always dark). */
+  function terminalTheme() {
+    var css = getComputedStyle(document.documentElement);
+    var bg = css.getPropertyValue("--bg-terminal").trim() || "#1a101c";
+    var fg = css.getPropertyValue("--terminal-text").trim() || "#e9dde4";
+    return { background: bg, foreground: fg, cursor: fg };
+  }
+
   /** Types a command into the open terminal and presses Enter; false when no terminal is open. */
   function typeIntoTerminal(command) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -84,7 +92,7 @@
     currentVm = vm;
     el.textContent = "";
     term = new window.Terminal({ cursorBlink: true, fontSize: 14, convertEol: false,
-      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: { background: "#1a101c", foreground: "#e9dde4", cursor: "#e9dde4" } });
+      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: terminalTheme() });
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);

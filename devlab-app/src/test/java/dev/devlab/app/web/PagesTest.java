@@ -222,6 +222,28 @@ class PagesTest {
   }
 
   @Test
+  void theme_isSaved_andAppliedToEveryPage() throws Exception {
+    try {
+      assertThat(post("/settings?profile=standard&language=en&theme=forest&mode=light").status())
+          .isEqualTo(302);
+
+      assertThat(get("/?skipSetup=true").body())
+          .contains("data-theme=\"forest\" data-mode=\"light\"");
+      assertThat(get("/settings").body())
+          .contains("value=\"forest\" checked")
+          .contains("class=\"swatch\" data-theme=\"ocean\"");
+      // A save without theme and mode (e.g. an older form) keeps them.
+      post("/settings?profile=standard&language=en");
+      assertThat(get("/vms").body()).contains("data-theme=\"forest\" data-mode=\"light\"");
+      // Unknown values fall back to the defaults.
+      post("/settings?profile=standard&language=en&theme=neon&mode=dim");
+      assertThat(get("/vms").body()).contains("data-theme=\"plum\" data-mode=\"auto\"");
+    } finally {
+      post("/settings?profile=standard&language=en&theme=plum&mode=auto");
+    }
+  }
+
+  @Test
   void settings_invalidValues_fallBackToDefaults() throws Exception {
     post("/settings?profile=huge&language=xx");
 

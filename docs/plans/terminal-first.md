@@ -8,7 +8,16 @@ step the owner checks it in the browser before the next one starts.
 - **Fonts are self-hosted**, not loaded from Google Fonts. The CSP only allows `font-src 'self'`,
   and devlab is a local, offline app that should not call Google. Geist v1.9.2 (SIL OFL 1.1) is
   vendored in `static/vendor/fonts/` with its licence, listed in `VERSIONS.md`.
-- **Dark only.** The plum palette is the only theme; the light theme is removed.
+- **Colour themes, light and dark** (owner, later the same day; this replaced "dark only").
+  Four palettes on the one layout: Plum (the spec's colours, plus a light version), Forest, Ocean
+  and Mono. Settings has "Colour theme" (with swatches) and "Light or dark" (Same as my computer /
+  Light / Dark), saved in `config.yaml` as `theme` and `mode`; `<html>` carries `data-theme` and
+  `data-mode`. Colour tokens are `light-dark(light, dark)` pairs that follow `color-scheme`, so
+  each token is written once per theme. **The terminal stays dark in both modes** (terminal
+  tokens are plain hex, and the terminal area sets `color-scheme: dark`); xterm reads its colours
+  from the theme. `ThemeContrastTest` checks every text colour of every theme, both modes, for
+  4.5:1. Needs `light-dark()` (Chrome/Edge 123+, Firefox 120+, Safari 17.5+).
+  Alternative whole layouts were offered and declined: every page would exist twice.
 - **Two-VM labs (1.8, 1.9):** a small segmented control "lab1 | lab2" sits in the top bar's
   machine status and picks the terminal; the IP shown is the selected VM's. Lab `links` show next
   to it as text links while their VM runs. One-VM labs look exactly as in the spec.
@@ -25,7 +34,7 @@ step the owner checks it in the browser before the next one starts.
   Check results). Picked to fit the palette and pass 4.5:1 on every background.
 
 ## Steps (PRs)
-1. Tokens and fonts (this PR). Until steps 2-5 rewrite each page, the old token names stay as
+1. Tokens and fonts, plus colour themes and light/dark (this PR). Until steps 2-5 rewrite each page, the old token names stay as
    aliases of the new ones, so every page keeps working in the new colours.
 2. App header.
 3. Course page.

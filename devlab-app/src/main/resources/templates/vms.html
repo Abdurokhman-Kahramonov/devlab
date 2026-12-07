@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}" th:data-theme="${ui?.theme}" th:data-mode="${ui?.mode}">
 <head th:replace="~{layout :: head(#{vms.title})}"></head>
 <body>
 <header th:replace="~{layout :: header}"></header>

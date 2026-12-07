@@ -501,7 +501,7 @@ Returns per-OS install instructions (link to official Multipass download page; `
 ### 8.10 Data directory
 `~/.devlab/` (Windows: `%USERPROFILE%\.devlab\`)
 ```
-config.yaml       # profile (standard/lite), language, port
+config.yaml       # profile (standard/lite), language, theme, mode, port
 progress.json
 ssh/id_ed25519, ssh/id_ed25519.pub, ssh/known_hosts/
 logs/
@@ -513,8 +513,10 @@ cloud-init/       # rendered cloud-init files per VM
 ## 9. Web app (devlab-app)
 
 ### 9.1 Screens
-Look: "Terminal first", dark plum only (`docs/plans/terminal-first.md` has the spec, tokens and
-decisions; being rolled out page by page). Fonts are Geist and Geist Mono, self-hosted in
+Look: "Terminal first" (`docs/plans/terminal-first.md` has the spec, tokens and decisions; being
+rolled out page by page). Four colour themes (Plum, Forest, Ocean, Mono), each light and dark;
+the learner picks theme and "Light or dark" (default: same as the computer) in Settings. The
+terminal stays dark in both modes. Fonts are Geist and Geist Mono, self-hosted in
 `static/vendor/fonts` (the CSP allows only `font-src 'self'`; devlab never calls Google Fonts).
 
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
@@ -762,7 +764,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Errors:** every failure shown to the learner says what happened and what to do next. No stack traces in the UI (log them to `~/.devlab/logs/`).
 - **Timeouts:** every external call (multipass, SSH, scripts) has a timeout.
 - **Cross-platform:** use `Path`, never string-concatenated paths. Test path handling on Windows. No shelling out to host bash/PowerShell except to run the `multipass` binary.
-- **Accessibility:** buttons have text labels, terminal has a visible focus state, colors pass 4.5:1 contrast for text on every background (the UI is dark only).
+- **Accessibility:** buttons have text labels, terminal has a visible focus state, colors pass 4.5:1 contrast for text on every background, in every theme and mode (`ThemeContrastTest`).
 - **Performance:** course map renders < 200 ms; check results return within the lab's timeout; UI never blocks on a VM operation (always a job).
 - **Dependencies:** keep the list short. Every new dependency needs a one-line reason in the PR description. Vendored JS files are pinned and listed with versions in `static/vendor/VERSIONS.md`.
 
@@ -806,7 +808,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D7 | GitHub | Private repo for now; made public before v0.1 | Owner decides when to publish. |
 | D8 | Bind + formatting | `LoopbackOnlyCustomizer` forces 127.0.0.1 in code; Spotless + google-java-format in `verify` | Defense in depth for rule 5; zero-config formatting. |
 | D9 | Snapshots on Windows | Verified: Multipass 1.17.0 with the **HCS** driver supports `snapshot`/`restore` (real-VM cycle passed 2026-12-06, ~5 min incl. image download). Delete + recreate stays as the fallback for drivers without snapshots. | Fast resets on the main target platform. |
-| D10 | UI settings | `~/.devlab/config.yaml` (`profile`, `language`); the UI language comes from settings, not the browser. Settings also offers "delete all devlab VMs" (`LabEngine.deleteAllVms`) so a new profile can take effect. | One user, one machine; resizing VMs needs a recreate. |
+| D10 | UI settings | `~/.devlab/config.yaml` (`profile`, `language`, `theme`, `mode`); the UI language comes from settings, not the browser. `theme` is a colour palette and `mode` is auto/light/dark (auto follows the computer). Settings also offers "delete all devlab VMs" (`LabEngine.deleteAllVms`) so a new profile can take effect. | One user, one machine; resizing VMs needs a recreate. |
 | D11 | shop without services | `apps/shop` runs with **no external services by default**: `DB_URL` unset → in-memory H2, `REDIS_HOST` unset → in-process cache. Setting them switches to PostgreSQL / Redis without a rebuild. | Module 1 labs run only the jar on a 1–2 GB VM; later modules set the env vars. |
 | D12 | shop Java level | `apps/shop` targets **Java 21** (`maven.compiler.release=21`), built with JDK 25. | Ubuntu 24.04 ships `openjdk-21-jre-headless`, so labs install Java from the Ubuntu archive with no extra download. |
 | D13 | Lab state on Start | Each lab VM holds a marker of the lab it was last set up for. Start resumes (no setup) when every lab VM is on this lab; otherwise it restores the lab VMs to `clean` and runs setup. | Labs never start on a VM another lab changed, and Start never undoes a learner's fixes in break-fix labs. |

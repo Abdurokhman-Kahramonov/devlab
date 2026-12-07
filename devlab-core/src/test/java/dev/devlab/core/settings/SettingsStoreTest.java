@@ -41,6 +41,39 @@ class SettingsStoreTest {
   }
 
   @Test
+  void themeAndMode_areSavedAndReloaded() {
+    new SettingsStore(dir.resolve("config.yaml"), () -> "lite")
+        .save(new Settings("standard", "uz", "forest", "light"));
+
+    Settings reloaded = new SettingsStore(dir.resolve("config.yaml"), () -> "lite").get();
+
+    assertThat(reloaded.theme()).isEqualTo("forest");
+    assertThat(reloaded.mode()).isEqualTo("light");
+    assertThat(reloaded.withLanguage("en").theme()).isEqualTo("forest");
+  }
+
+  @Test
+  void fileFromBeforeThemes_getsPlumAndAuto() throws Exception {
+    Files.writeString(dir.resolve("config.yaml"), "profile: lite\nlanguage: uz\n");
+
+    Settings s = new SettingsStore(dir.resolve("config.yaml"), () -> "standard").get();
+
+    assertThat(s.language()).isEqualTo("uz");
+    assertThat(s.theme()).isEqualTo("plum");
+    assertThat(s.mode()).isEqualTo("auto");
+  }
+
+  @Test
+  void unknownThemeOrMode_fallBackToDefaults() throws Exception {
+    Files.writeString(dir.resolve("config.yaml"), "theme: neon\nmode: dim\n");
+
+    Settings s = new SettingsStore(dir.resolve("config.yaml"), () -> "standard").get();
+
+    assertThat(s.theme()).isEqualTo("plum");
+    assertThat(s.mode()).isEqualTo("auto");
+  }
+
+  @Test
   void damagedFile_meansDefaults() throws Exception {
     Files.writeString(dir.resolve("config.yaml"), "profile: [unclosed");
 

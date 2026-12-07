@@ -1,4 +1,5 @@
-/* devlab UI. Plain CSS, dark plum "Terminal first" (docs/plans/terminal-first.md, project.md 9.1). */
+/* devlab UI. Plain CSS, "Terminal first" in four colour themes, light and dark
+   (docs/plans/terminal-first.md, project.md 9.1). */
 
 /* Geist v1.9.2, SIL OFL 1.1, self-hosted (static/vendor/fonts, VERSIONS.md): no calls to Google. */
 @font-face { font-family: "Geist"; src: url("../vendor/fonts/Geist-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
@@ -8,29 +9,9 @@
 @font-face { font-family: "Geist Mono"; src: url("../vendor/fonts/GeistMono-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 
 :root {
-  color-scheme: dark;
-
-  /* Backgrounds */
-  --bg-page: #241726;        /* course page, header in the lab view */
-  --bg-terminal: #1a101c;    /* lab view and terminal area */
-  --surface: #2f2032;        /* lesson side panel */
-  --surface-active: #31213a; /* the current row in lists */
-  --surface-sunken: #241726; /* segmented control track */
-  --border: #4a3550;         /* dividers, secondary button borders, active segment */
-
-  /* Text */
-  --text: #f3e9ee;
-  --text-muted: #c2aebb;     /* meta text, secondary labels, inactive nav */
-  --text-faint: #8c7690;     /* decoration only ("/" separators, hollow dots); never body text */
-  --terminal-text: #e9dde4;
-
-  /* Accents */
-  --accent: #ff8fb1;         /* primary buttons, command names, "in progress" dot */
-  --on-accent: #241726;      /* text on --accent */
-  --ok: #8fe3b0;             /* "machine running" and "done" dots */
-  /* Not in the spec, needed for Setup checks and failed Check results; 4.5:1+ on every background. */
-  --warn: #f2cc7a;
-  --bad: #ff9e7a;
+  /* Mode: "auto" follows the computer; Settings can force light or dark (data-mode on <html>).
+     Colour tokens below are light-dark(light, dark) pairs, so they follow color-scheme. */
+  color-scheme: light dark;
 
   /* Type */
   --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
@@ -42,25 +23,105 @@
   --radius-lg: 12px;
   --radius-xl: 16px;
 
-  /* Old names, mapped onto the new palette so every page keeps working until steps 2-5 rewrite
+  /* Old names, mapped onto the new tokens so every page keeps working until steps 2-5 rewrite
      it. Step 5 removes this block. */
   --bg: var(--bg-page);
   --fg: var(--text);
   --muted: var(--text-muted);
-  --panel: var(--surface-sunken); /* visibly darker than --surface, which it mostly sits on */
-  --border-strong: #5e4766;
+  --panel: var(--surface-sunken); /* visibly different from --surface, which it mostly sits on */
+  --border-strong: color-mix(in srgb, var(--border), var(--text-faint));
   --accent-bg: var(--accent);
   --accent-fg: var(--on-accent);
-  --accent-soft: rgba(255, 143, 177, 0.14);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --ok-fg: var(--on-accent);
-  --ok-soft: rgba(143, 227, 176, 0.14);
-  --warn-soft: rgba(242, 204, 122, 0.14);
-  --bad-soft: rgba(255, 158, 122, 0.14);
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  --bad-soft: color-mix(in srgb, var(--bad) 14%, transparent);
   --term-bg: var(--bg-terminal);
   --radius: var(--radius-md);
   --read-width: 42rem;
   --shadow: none;
 }
+[data-mode="light"] { color-scheme: light; }
+[data-mode="dark"] { color-scheme: dark; }
+
+/* Colour themes (Settings > Theme; data-theme on <html>, or on a swatch to preview one).
+   Plum is the owner's spec; the others follow the same roles. Every text colour passes 4.5:1 on
+   every background it is used on, in both modes (ThemeContrastTest). --warn and --bad are not in
+   the spec: Setup checks and failed Check results need them. Terminal colours are plain, not
+   light-dark: the terminal stays dark in both modes. */
+:root,
+[data-theme="plum"] {
+  --bg-page: light-dark(#fbf6f8, #241726);
+  --surface: light-dark(#ffffff, #2f2032);
+  --surface-active: light-dark(#f4e9ef, #31213a);
+  --surface-sunken: light-dark(#f1e6ec, #241726);
+  --border: light-dark(#e3d3dc, #4a3550);
+  --text: light-dark(#2a1a2d, #f3e9ee);
+  --text-muted: light-dark(#6b5768, #c2aebb);
+  --text-faint: light-dark(#a592a3, #8c7690);
+  --accent: light-dark(#b8336a, #ff8fb1);
+  --on-accent: light-dark(#ffffff, #241726);
+  --ok: light-dark(#1a6e40, #8fe3b0);
+  --warn: light-dark(#8a5a00, #f2cc7a);
+  --bad: light-dark(#b33a1c, #ff9e7a);
+  --bg-terminal: #1a101c;
+  --terminal-text: #e9dde4;
+}
+[data-theme="forest"] {
+  --bg-page: light-dark(#f5f8f5, #14201a);
+  --surface: light-dark(#ffffff, #1b2a22);
+  --surface-active: light-dark(#e8f0ea, #1e3027);
+  --surface-sunken: light-dark(#e6eee8, #14201a);
+  --border: light-dark(#d2ded5, #2f4538);
+  --text: light-dark(#16241c, #e6f0ea);
+  --text-muted: light-dark(#4c5f54, #a9bdb0);
+  --text-faint: light-dark(#93a498, #6e8577);
+  --accent: light-dark(#8a5f00, #e8c468);
+  --on-accent: light-dark(#ffffff, #14201a);
+  --ok: light-dark(#1a6e40, #8fe3b0);
+  --warn: light-dark(#9a4e00, #f5a962);
+  --bad: light-dark(#b33a1c, #ff8f80);
+  --bg-terminal: #0e1712;
+  --terminal-text: #e1ece5;
+}
+[data-theme="ocean"] {
+  --bg-page: light-dark(#f3f9f9, #0e1c22);
+  --surface: light-dark(#ffffff, #15272f);
+  --surface-active: light-dark(#e3f1f1, #182c35);
+  --surface-sunken: light-dark(#e1eeef, #0e1c22);
+  --border: light-dark(#cbe0e1, #29434e);
+  --text: light-dark(#122427, #e4f1f3);
+  --text-muted: light-dark(#4b6468, #a3bfc5);
+  --text-faint: light-dark(#8fa8ab, #6a878f);
+  --accent: light-dark(#0e7470, #6fd6d0);
+  --on-accent: light-dark(#ffffff, #0e1c22);
+  --ok: light-dark(#1a6e40, #8fe3b0);
+  --warn: light-dark(#8a5a00, #f2cc7a);
+  --bad: light-dark(#b33a1c, #ff9e8a);
+  --bg-terminal: #0a1519;
+  --terminal-text: #ddedef;
+}
+[data-theme="mono"] {
+  --bg-page: light-dark(#f7f7f7, #1a1a1a);
+  --surface: light-dark(#ffffff, #232323);
+  --surface-active: light-dark(#ededed, #262626);
+  --surface-sunken: light-dark(#ebebeb, #1a1a1a);
+  --border: light-dark(#d9d9d9, #3a3a3a);
+  --text: light-dark(#1a1a1a, #ededed);
+  --text-muted: light-dark(#5c5c5c, #b0b0b0);
+  --text-faint: light-dark(#a0a0a0, #7a7a7a);
+  --accent: light-dark(#1a1a1a, #ededed);
+  --on-accent: light-dark(#ffffff, #1a1a1a);
+  --ok: light-dark(#1a6e40, #8fe3b0);
+  --warn: light-dark(#8a5a00, #f2cc7a);
+  --bad: light-dark(#b33a1c, #ff9e7a);
+  --bg-terminal: #121212;
+  --terminal-text: #e6e6e6;
+}
+
+/* The terminal and anything drawn like it stays dark, whatever the mode. */
+.pane.right, .terminal, .run-block { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -429,6 +490,21 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
 .choice:has(:focus-visible) { border-color: var(--accent-bg); }
 .choice:has(input:checked) { border-color: var(--accent-bg); background: var(--accent-soft); }
 .choice input { margin: 0.25rem 0 0; accent-color: var(--accent-bg); }
+/* clear: the legend is floated, and a grid next to a float would sit beside it. */
+.choice-grid { clear: both; display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; }
+.choice-grid .choice + .choice { margin-top: 0; }
+.choice-grid .choice { align-items: center; }
+/* A theme preview: the swatch carries data-theme, so these tokens are that theme's own. It always
+   shows the dark colours, which tell the themes apart best (in light mode they are all near black). */
+.swatch {
+  color-scheme: dark;
+  display: inline-flex; gap: 3px; padding: 4px; border-radius: 6px;
+  background: var(--bg-page); border: 1px solid var(--border);
+}
+.swatch > span { width: 0.7rem; height: 0.7rem; border-radius: 50%; }
+.swatch > span:nth-child(1) { background: var(--text); }
+.swatch > span:nth-child(2) { background: var(--accent); }
+.swatch > span:nth-child(3) { background: var(--bg-terminal); box-shadow: 0 0 0 1px var(--border); }
 .form .card > p:last-child { margin-bottom: 0; }
 .card > h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
 .danger-zone { border-left: 4px solid var(--bad); }
