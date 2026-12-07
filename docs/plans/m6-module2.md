@@ -1,7 +1,7 @@
 # Plan: M6 — Module 2 "Rented VMs" → v0.2
 
-Status: **proposed** (2026-12-07). Waiting for the owner's decisions D19–D24 (below). project.md
-§13 (refined lab table) and §17 (decisions) are updated in step 1 once the decisions are approved.
+Status: **approved** (2026-12-07): the owner took D19–D24 and the smaller choices as recommended.
+Step 1 (this PR) wrote them into project.md (§7.4, §12.2, §13, §14, §17).
 
 ## Goal
 Learners practise the everyday work on a few rented servers: nginx, DNS, deploying apps as
@@ -206,7 +206,9 @@ disk has ~14 GB free.
 - Check idempotence: run check twice after solve → PASS both times.
 - E1 by hand: in 2.11 deny port 22 on web1 → Check shows the lock-out FAIL item, Reset recovers.
 
-## Open decisions (owner approves; project rule 9)
+## Decisions (approved)
+
+Decided 2026-12-07 as recommended (project.md §17).
 
 | # | Topic | Options and trade-offs | Recommendation |
 |---|---|---|---|
