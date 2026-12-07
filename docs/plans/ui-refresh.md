@@ -42,7 +42,7 @@ All ids and `data-*` hooks used by app.js and the tests stay.
 - **"Recommended first":** a quiet one-line tip that links to that lab, instead of a warning box.
 - **Learn / Practice:** a two-step stepper, ① Learn → ② Practice. Learn gets a ✓ once its last step
   has been reached.
-- **Steps:** clickable step dots under the progress bar, so you can jump back.
+- **Steps:** clickable step dots (they replace the progress bar), so you can jump back.
 - **More room to read:** the panes split about 45/55 instead of 40/60. A divider you can drag
   changes the split, and it is remembered.
 - **Run blocks:** look like a mini terminal (dark, `$` prompt) with a **▶ Run** button inside.
@@ -58,9 +58,9 @@ All ids and `data-*` hooks used by app.js and the tests stay.
 Same cards and chips. Setup checks become rows with a coloured status badge and the fix underneath.
 
 ## Steps (PRs)
-1. Look and feel, plus the course map (CSS tokens, `layout.html`, `map.html`, controller data for
+1. (#16, merged) Look and feel, plus the course map (CSS tokens, `layout.html`, `map.html`, controller data for
    "Continue" and "x of y done", new message keys en/uz, tests).
-2. Lesson page (`lesson.html`, `app.js` for the stepper, dots, divider and action-bar state, CSS,
+2. (this PR) Lesson page (`lesson.html`, `app.js` for the stepper, dots, divider and action-bar state, CSS,
    tests).
 3. Setup, VMs and Settings pages.
 

@@ -111,8 +111,16 @@ class PagesTest {
     String body = get("/labs/1.1-demo").body();
 
     assertThat(body)
-        .contains("1 · Learn")
-        .contains("2 · Practice")
+        .contains("<span>Learn</span>")
+        .contains("<span>Practice</span>")
+        .contains("<h1>")
+        .contains("Demo lab")
+        .contains("data-goto=\"1\" aria-label=\"Go to step 2\"")
+        .contains("data-quiz-label=\"Quick check\"")
+        .contains("Your lab machine is off")
+        .contains("class=\"machine-state down\">Stopped</span>")
+        .contains("Press Start to create your lab machine.")
+        .contains("role=\"separator\"")
         .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
         .contains("<div id=\"practice\" role=\"tabpanel\" hidden=\"hidden\">")
         .contains("Step 1 of 2")
@@ -180,7 +188,8 @@ class PagesTest {
       // Messages without arguments too: '' in the .properties file must show as one apostrophe.
       assertThat(get("/labs/1.1-demo").body())
           .contains("Namuna vazifa")
-          .contains("1 · O&#39;rganish")
+          .contains("<span>O&#39;rganish</span>")
+          .contains("Mashq mashinangiz o&#39;chiq")
           .doesNotContain("&#39;&#39;");
       // No hints/1.uz.md: the English hint is shown.
       assertThat(get("/labs/1.1-demo/hints/1").body()).contains("First hint");
