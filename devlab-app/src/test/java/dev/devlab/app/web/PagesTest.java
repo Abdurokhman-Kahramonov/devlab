@@ -151,7 +151,13 @@ class PagesTest {
     assertThat(get("/labs/1.1-demo").body())
         .contains("Open site")
         .contains("http://10.1.2.3:8080/health")
-        .contains("data-running=\"true\"");
+        .contains("data-running=\"true\"")
+        // Running: the state pill says so, Check is the primary button, Start is not.
+        .contains("machine-state up\" data-busy=\"Working…\">Running</span>")
+        .contains("class=\"job-btn secondary\"")
+        .contains("class=\"job-btn primary\" data-check")
+        .contains("Done? Press Check to grade your work.")
+        .doesNotContain("Your lab machine is off");
   }
 
   @Test
