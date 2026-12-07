@@ -516,7 +516,9 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
   position: fixed; right: 1rem; bottom: 1rem; margin: 0; padding: 0.5rem 0.85rem;
   border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text);
 }
-.save-status:empty { display: none; }
+/* Empty: invisible but still in the page, so screen readers announce the next message. */
+.save-status:empty { padding: 0; border: 0; }
+.save-status.failed { color: var(--bad); border-color: var(--bad); }
 .danger-zone .job-area { margin-top: 0.75rem; }
 
 @media (max-width: 900px) {

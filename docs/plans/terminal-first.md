@@ -18,6 +18,9 @@ step the owner checks it in the browser before the next one starts.
   from the theme. `ThemeContrastTest` checks every text colour of every theme, both modes, for
   4.5:1. Needs `light-dark()` (Chrome/Edge 123+, Firefox 120+, Safari 17.5+).
   Alternative whole layouts were offered and declined: every page would exist twice.
+- **Settings save on click** (owner asked, 2026-12-07): no Save step; saves run one at a time
+  in the background, theme and light/dark apply at once, a language change reloads the page (a
+  note says so). The Save button remains for browsers without JavaScript.
 - **Two-VM labs (1.8, 1.9):** a small segmented control "lab1 | lab2" sits in the top bar's
   machine status and picks the terminal; the IP shown is the selected VM's. Lab `links` show next
   to it as text links while their VM runs. One-VM labs look exactly as in the spec.

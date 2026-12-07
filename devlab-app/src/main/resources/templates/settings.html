@@ -19,6 +19,7 @@
     </fieldset>
     <fieldset class="card">
       <legend th:text="#{settings.language}">Language</legend>
+      <p class="muted small" th:text="#{settings.language.note}">The page reloads in the language you pick.</p>
       <label class="choice"><input type="radio" name="language" value="en" th:checked="${language == 'en'}"> <span>English</span></label>
       <label class="choice"><input type="radio" name="language" value="uz" th:checked="${language == 'uz'}"> <span>O'zbekcha</span></label>
     </fieldset>
@@ -42,7 +43,7 @@
       <p class="muted small" th:text="#{settings.mode.note}">The terminal stays dark.</p>
     </fieldset>
     <p><button type="submit" class="primary" data-save th:text="#{settings.save}">Save</button></p>
-    <p class="muted small save-status" data-save-status role="status" aria-live="polite"></p>
+    <p class="small save-status" data-save-status role="status" aria-live="polite"></p>
   </form>
 
   <section class="card" aria-labelledby="data-h">

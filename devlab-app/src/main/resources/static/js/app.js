@@ -320,28 +320,41 @@
    */
   function initSettingsAutosave() {
     var form = document.querySelector("form[data-autosave]");
-    if (!form) return;
-    var status = form.querySelector("[data-save-status]");
+    var status = form && form.querySelector("[data-save-status]");
+    if (!form || !status) return;
     var button = form.querySelector("[data-save]");
-    if (button) button.hidden = true;
-    var pending = null;
+    if (button) button.parentElement.hidden = true;
+    // Saves go one at a time and each reads the form when it is sent, so the last one always
+    // carries the choices on screen (two parallel requests could reach the server in any order).
+    var queue = Promise.resolve();
+    var waiting = 0;
+
+    function send() {
+      // The POST answers with a redirect to GET /settings?saved (200); every rejection (token,
+      // Origin, bad value, disk error) is a 4xx/5xx, so r.ok means it was saved.
+      return fetch(form.action, {
+        method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin"
+      }).then(function (r) { return r.ok; }, function () { return false; })
+        .then(function (ok) {
+          waiting--;
+          if (waiting > 0) return; // a newer save is queued; it reports instead
+          status.textContent = ok ? form.dataset.saved : form.dataset.failed;
+          status.classList.toggle("failed", !ok);
+        });
+    }
 
     form.addEventListener("change", function (e) {
       var input = e.target;
-      if (input.name === "language") { form.submit(); return; }
       if (input.name === "theme") document.documentElement.dataset.theme = input.value;
       if (input.name === "mode") document.documentElement.dataset.mode = input.value;
-      // One request per click; a newer click wins if an older one is still on its way.
-      var body = new URLSearchParams(new FormData(form));
-      var request = fetch(form.action, { method: "POST", body: body, credentials: "same-origin" });
-      pending = request;
       status.textContent = "";
-      request.then(function (r) {
-        if (pending !== request) return;
-        status.textContent = r.ok ? form.dataset.saved : form.dataset.failed;
-      }).catch(function () {
-        if (pending === request) status.textContent = form.dataset.failed;
-      });
+      if (input.name === "language") {
+        // After any save still on its way, so that one cannot overwrite the new language.
+        queue = queue.then(function () { form.submit(); });
+        return;
+      }
+      waiting++;
+      queue = queue.then(send);
     });
   }
 

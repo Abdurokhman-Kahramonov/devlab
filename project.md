@@ -538,7 +538,7 @@ Firefox 120+ or Safari 17.5+. Fonts are Geist and Geist Mono, self-hosted in
      by one on the Practice tab.
    - Start/Reset show a live log panel (SSE) until done.
 4. **VMs** (`/vms`) — devlab VMs in a table with name, a translated state chip and IP; Stop all.
-5. **Settings** (`/settings`) — profile and language as selectable cards, data folder path, and "delete all devlab VMs" in a separate danger card.
+5. **Settings** (`/settings`) — profile, language, colour theme and light/dark as selectable cards that save on click (theme and light/dark apply at once, a language change reloads the page; the Save button shows only without JavaScript), data folder path, and "delete all devlab VMs" in a separate danger card.
 
 ### 9.2 Endpoints (HTMX returns HTML fragments; JSON variants under `/api/` for the CLI)
 | Method | Path | Purpose |
