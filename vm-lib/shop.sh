@@ -15,7 +15,7 @@ DEVLAB_SHOP_JAR=/opt/shop/shop.jar
 
 devlab_install_shop() {
   if ! command -v java >/dev/null; then
-    echo "Installing Java 21 from the Ubuntu archive (about a minute)..."
+    echo "Installing Java 21 (up to a minute)..."
     # From the VM's package cache when it has one (Module 2, D21), else downloaded.
     devlab_apt_install --no-install-recommends openjdk-21-jre-headless
   fi

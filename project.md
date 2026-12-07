@@ -402,7 +402,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
 - Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
-- Install `/opt/devlab/lib/check.sh`.
+- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).

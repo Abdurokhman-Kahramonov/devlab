@@ -14,13 +14,16 @@ DEVLAB_APT_OPTS=(-q -o DPkg::Lock::Timeout=300)
 # Installs from the local cache first (--no-download: no network at all); if a package is missing
 # from the cache or the cache is older than the package lists, refreshes the lists and downloads.
 devlab_apt_install() {
-  echo "Installing $* ..."
-  if DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" --no-download "$@" \
-    >/dev/null 2>&1; then
+  local out
+  if out=$(DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y "${DEVLAB_APT_OPTS[@]}" --no-download "$@" 2>&1); then
     echo "Installed from the local package cache."
     return 0
   fi
-  echo "Not everything is in the local package cache; downloading from the Ubuntu archive..."
+  # Usually a package missing from the cache; show apt's reason in case it is something else
+  # (a typo, a held package, an interrupted dpkg).
+  printf '%s\n' "$out" | tail -n 3
+  echo "Could not install from the local package cache; trying the Ubuntu archive..."
   apt-get update "${DEVLAB_APT_OPTS[@]}"
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" "$@"
 }
@@ -43,8 +46,10 @@ EOF
       echo "devlab: package cache ready ($*)"
       return 0
     fi
-    echo "devlab: pre-download failed (attempt $attempt of 3); refreshing package lists..." >&2
-    sleep $((attempt * 10))
+    echo "devlab: pre-download failed (attempt $attempt of 3)" >&2
+    [ "$attempt" -lt 3 ] || break
+    # A first-boot unattended-upgrades run may hold the archives lock for a while.
+    sleep $((attempt * 30))
     apt-get update "${DEVLAB_APT_OPTS[@]}" || true
   done
   echo "devlab: could not pre-download $* from the Ubuntu archive" >&2
