@@ -511,6 +511,12 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
 .form .card > p:last-child { margin-bottom: 0; }
 .card > h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
 .danger-zone { border-left: 4px solid var(--bad); }
+/* Autosave result: a small notice in the corner, so it is seen wherever the click was. */
+.save-status {
+  position: fixed; right: 1rem; bottom: 1rem; margin: 0; padding: 0.5rem 0.85rem;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text);
+}
+.save-status:empty { display: none; }
 .danger-zone .job-area { margin-top: 0.75rem; }
 
 @media (max-width: 900px) {

@@ -313,11 +313,44 @@
     });
   }
 
+  /**
+   * Settings save as soon as an option is clicked. Theme and light/dark show at once (the
+   * attributes on <html> drive the stylesheet) and are saved in the background; a language change
+   * reloads the page, because every text changes. Without JavaScript the Save button still works.
+   */
+  function initSettingsAutosave() {
+    var form = document.querySelector("form[data-autosave]");
+    if (!form) return;
+    var status = form.querySelector("[data-save-status]");
+    var button = form.querySelector("[data-save]");
+    if (button) button.hidden = true;
+    var pending = null;
+
+    form.addEventListener("change", function (e) {
+      var input = e.target;
+      if (input.name === "language") { form.submit(); return; }
+      if (input.name === "theme") document.documentElement.dataset.theme = input.value;
+      if (input.name === "mode") document.documentElement.dataset.mode = input.value;
+      // One request per click; a newer click wins if an older one is still on its way.
+      var body = new URLSearchParams(new FormData(form));
+      var request = fetch(form.action, { method: "POST", body: body, credentials: "same-origin" });
+      pending = request;
+      status.textContent = "";
+      request.then(function (r) {
+        if (pending !== request) return;
+        status.textContent = r.ok ? form.dataset.saved : form.dataset.failed;
+      }).catch(function () {
+        if (pending === request) status.textContent = form.dataset.failed;
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
     initTutorial();
     initDivider();
+    initSettingsAutosave();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.
     document.body.addEventListener("htmx:beforeSwap", function (e) {

@@ -231,7 +231,10 @@ class PagesTest {
           .contains("data-theme=\"forest\" data-mode=\"light\"");
       assertThat(get("/settings").body())
           .contains("value=\"forest\" checked")
-          .contains("class=\"swatch\" data-theme=\"ocean\"");
+          .contains("class=\"swatch\" data-theme=\"ocean\"")
+          // Saves on click (app.js); the Save button stays for browsers without JavaScript.
+          .contains("data-autosave")
+          .contains("data-save-status");
       // Error pages come from an exception handler, not a controller: they keep the theme too.
       assertThat(get("/labs/9.9-nope").body())
           .contains("data-theme=\"forest\" data-mode=\"light\"");

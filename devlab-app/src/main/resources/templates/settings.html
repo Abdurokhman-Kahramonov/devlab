@@ -9,7 +9,8 @@
   </div>
   <p class="note ok" th:if="${param.saved}" th:text="#{settings.saved}">Saved</p>
 
-  <form method="post" th:action="@{/settings}" class="form stack">
+  <form method="post" th:action="@{/settings}" class="form stack" data-autosave
+        th:attr="data-saved=#{settings.saved},data-failed=#{settings.saveFailed}">
     <fieldset class="card">
       <legend th:text="#{settings.profile}">VM size</legend>
       <label class="choice"><input type="radio" name="profile" value="standard" th:checked="${profile == 'standard'}"> <span th:text="#{settings.profile.standard}">Standard</span></label>
@@ -40,7 +41,8 @@
       </label>
       <p class="muted small" th:text="#{settings.mode.note}">The terminal stays dark.</p>
     </fieldset>
-    <p><button type="submit" class="primary" th:text="#{settings.save}">Save</button></p>
+    <p><button type="submit" class="primary" data-save th:text="#{settings.save}">Save</button></p>
+    <p class="muted small save-status" data-save-status role="status" aria-live="polite"></p>
   </form>
 
   <section class="card" aria-labelledby="data-h">
