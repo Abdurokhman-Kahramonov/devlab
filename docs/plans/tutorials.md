@@ -1,7 +1,8 @@
 # Plan: Learn before you practice (interactive tutorials)
 
-Status: **in progress** (started 2026-12-07). Asked for by the owner: "first tutorial and then practice
-lab … interactive and simple, everything explained in simple words". Decision D18.
+Status: **done** (2026-12-07): step 1 in #14, step 2 (labs 1.2–1.9; lint requires the file) in
+#15. Asked for by the owner: "first tutorial and then practice lab … interactive and simple,
+everything explained in simple words". Decision D18.
 
 ## Goal
 Done when: every Module 1 lab opens on a short **Learn** step that teaches, in plain words, every
@@ -43,6 +44,12 @@ required once every Module 1 lab has one.
 - app: `web/TutorialRenderer.java`, `LabController`, `lesson.html`, `app.js`, `app.css`,
   `messages*.properties`.
 - labs: `01-foundation/*/TUTORIAL.md`.
+
+## How the content was checked
+Every `run` command of every tutorial was run on a real lab VM as `learner` (a script extracts the
+blocks and reports exit codes), except `top`, which needs a screen. The two-machine steps of
+1.8/1.9 (`lab2`, the inventory service) only work once that lab has started. The examples use
+other folders, a practice user and practice services, so Run never solves the lab itself.
 
 ## Not now
 - `devlab learn <id>` in the CLI (the tutorial is interactive; the terminal version can come later).

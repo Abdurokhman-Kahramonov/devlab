@@ -61,6 +61,7 @@ public final class ContentFixture {
         """);
     f.write("labs/01-foundation/1.1-hello/lab.yaml", LAB_YAML);
     f.write("labs/01-foundation/1.1-hello/README.md", "# Say hello\n");
+    f.write("labs/01-foundation/1.1-hello/TUTORIAL.md", "## Learn\nSay hello.\n");
     f.write("labs/01-foundation/1.1-hello/setup.sh", "#!/usr/bin/env bash\necho setup\n");
     f.write("labs/01-foundation/1.1-hello/check.sh", "#!/usr/bin/env bash\necho PASS ok\n");
     f.write("labs/01-foundation/1.1-hello/hints/1.md", "Look around.\n");

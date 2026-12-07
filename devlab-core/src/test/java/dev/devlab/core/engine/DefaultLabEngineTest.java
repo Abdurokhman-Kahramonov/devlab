@@ -480,6 +480,8 @@ class DefaultLabEngineTest {
 
   @Test
   void labDetail_tutorialIsOptional_andLocalized() {
+    // Lint requires TUTORIAL.md, but the engine still copes without it (Practice only).
+    content.delete("labs/01-foundation/1.1-hello/TUTORIAL.md");
     assertThat(engine.lab(LAB, Locale.ENGLISH).tutorial()).isNull();
 
     content.write("labs/01-foundation/1.1-hello/TUTORIAL.md", "## Learn\n");

@@ -129,7 +129,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .readme :not(pre) > code { background: var(--panel); border: 1px solid var(--border); padding: 0 0.3rem; border-radius: 4px; font-size: 0.9em; }
 .run-block { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0; }
-.run-block pre { flex: 1 1 14rem; margin: 0; }
+.run-block pre { flex: 1 1 14rem; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-btn.ran { background: var(--ok); border-color: var(--ok); }
 .run-note { flex: 1 1 100%; }
 .run-note:empty { display: none; }
