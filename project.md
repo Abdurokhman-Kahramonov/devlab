@@ -517,7 +517,7 @@ cloud-init/       # rendered cloud-init files per VM
 
 ### 9.1 Screens
 Look: "Terminal first" (`docs/plans/terminal-first.md` has the spec, tokens and decisions; being
-rolled out page by page). Four colour themes (Plum, Forest, Ocean, Mono), each light and dark;
+rolled out in five steps, all done). Four colour themes (Plum, Forest, Ocean, Mono), each light and dark;
 the learner picks theme and "Light or dark" (default: same as the computer) in Settings. The
 terminal stays dark in both modes. Colours use CSS `light-dark()`, so the UI needs Chrome/Edge 123+,
 Firefox 120+ or Safari 17.5+. Fonts are Geist and Geist Mono, self-hosted in
@@ -543,7 +543,7 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
      used (`?tab=` overrides once); a lab without a tutorial shows Practice only. Learn gets a ✓ once
      its last step was reached.
    - Under ~1000px the terminal goes on top (420px) and the panel below at full width.
-4. **VMs** (`/vms`) — devlab VMs in a table with name, a translated state chip and IP; Stop all.
+4. **VMs** (`/vms`) — devlab VMs in a table with name, state (a status dot and the translated state) and IP; Stop all.
 5. **Settings** (`/settings`) — profile, language, colour theme and light/dark as selectable cards that save on click (theme and light/dark apply at once, a language change reloads the page; the Save button shows only without JavaScript), data folder path, and "delete all devlab VMs" in a separate danger card.
 
 ### 9.2 Endpoints (HTMX returns HTML fragments; JSON variants under `/api/` for the CLI)

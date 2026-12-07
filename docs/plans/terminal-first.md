@@ -1,6 +1,6 @@
 # Plan: "Terminal first" redesign
 
-Status: **in progress** (2026-12-07). The owner wrote the spec below and answered the open
+Status: **done** (2026-12-07, steps 1–5). The owner wrote the spec below and answered the open
 questions. It replaces the "calm and clean" look from `ui-refresh.md`. One PR per step; after each
 step the owner checks it in the browser before the next one starts.
 
@@ -48,9 +48,13 @@ step the owner checks it in the browser before the next one starts.
    aliases of the new ones, so every page keeps working in the new colours.
 2. App header (#20, merged).
 3. Course page (#22).
-4. Lab view (this PR).
+4. Lab view (#23).
 5. Other pages (VMs, Setup, Settings): tokens and header only; drop the leftover aliases, pill
-   chips and arrows.
+   chips and arrows (this PR). Buttons follow spec 3 everywhere (secondary by default, one
+   primary); notes and cards lose their tinted backgrounds; the VM state is a status dot with
+   text; `ThemeContrastTest` fails if an old token name comes back. Exception: a tutorial's
+   **Run** buttons stay small primaries inside their dark command block (one per command), as
+   the command is the action of that step.
 
 Each step: `./mvnw verify`, screenshots at 1440px and 900px (and phone width for 3 and 4),
 code-reviewer; security-reviewer too when JS or server code changes (steps 3 and 4).

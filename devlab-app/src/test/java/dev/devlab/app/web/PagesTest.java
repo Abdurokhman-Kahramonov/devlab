@@ -296,9 +296,19 @@ class PagesTest {
 
   @Test
   void vmsPage_listsVms() throws Exception {
-    when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
+    when(vms.list())
+        .thenReturn(
+            List.of(
+                new VmStatus("lab1", VmState.STOPPED, null),
+                new VmStatus("lab2", VmState.RUNNING, "10.0.0.2")));
 
-    assertThat(get("/vms").body()).contains("lab1").contains("vm-STOPPED").contains(">Stopped<");
+    // A status dot (hollow when stopped, ok when running) with the state as text, not a pill.
+    assertThat(get("/vms").body())
+        .contains("<span class=\"vm-state vm-STOPPED\"><span")
+        .contains("<span class=\"vm-state vm-RUNNING\"><span")
+        .contains(">Stopped</span>")
+        .contains(">Running</span>")
+        .doesNotContain("chip");
   }
 
   @Test
@@ -313,7 +323,8 @@ class PagesTest {
     assertThat(get("/setup").body())
         .contains("Your computer is ready for devlab.")
         .contains("hero-card all-done")
-        .contains("class=\"button primary large\" href=\"/?skipSetup=false\"");
+        .contains("class=\"button primary large\" href=\"/?skipSetup=false\"")
+        .doesNotContain("→"); // no arrow on the button (terminal-first step 5)
   }
 
   @Test
