@@ -25,13 +25,16 @@ on:
       - ".github/workflows/labs-e2e.yml"
       - ".github/scripts/vm-test-summary.py"
       - ".github/scripts/labs-e2e-modules.py"
+      - "devlab-core/src/test/java/dev/devlab/core/LabCycleVmTest.java"
+      - "devlab-core/src/test/java/dev/devlab/core/LabSelection.java"
 
 permissions:
   contents: read
 
 concurrency:
-  group: labs-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push replaces a PR's run; nightly and manual runs never cancel each other.
+  group: labs-e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
@@ -44,19 +47,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # a PR's changed files come from git diff against its base
+          # A PR checks out its merge commit: HEAD^1 is main, so HEAD^1..HEAD is what the PR changes.
+          fetch-depth: 2
       - name: Pick modules
         id: pick
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ONLY_MODULE: ${{ inputs.module }}
           ONLY_LAB: ${{ inputs.lab }}
         run: |
           python3 .github/scripts/labs-e2e-modules.py self-test
           if [ "$EVENT" = pull_request ]; then
-            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
+            # -z: no quoting of unusual names; --no-renames: a move lists both paths.
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
             matrix=$(python3 .github/scripts/labs-e2e-modules.py changed "$RUNNER_TEMP/changed.txt")
           elif [ -n "$ONLY_MODULE$ONLY_LAB" ]; then
             matrix=$(python3 .github/scripts/labs-e2e-modules.py only "$ONLY_MODULE" "$ONLY_LAB")
@@ -65,7 +68,7 @@ jobs:
           fi
           echo "Modules: $matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          if [ "$matrix" = '{"include": []}' ]; then any=false; else any=true; fi
+          if jq -e '.include | length > 0' <<< "$matrix" > /dev/null; then any=true; else any=false; fi
           echo "any=$any" >> "$GITHUB_OUTPUT"
 
   labs:

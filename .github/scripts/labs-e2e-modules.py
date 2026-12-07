@@ -1,7 +1,7 @@
 """Which course modules labs-e2e tests, as a JSON matrix for the job (decision D23).
 
     labs-e2e-modules.py all                     every module that has labs
-    labs-e2e-modules.py changed <files.txt>     modules touched by a PR (one path per line)
+    labs-e2e-modules.py changed <files>         modules touched by a PR (git diff -z output)
     labs-e2e-modules.py only <module> [<lab>]   a manual run: one module, or the module of one lab
     labs-e2e-modules.py self-test
 
@@ -18,7 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # Changes here can break any lab, so every module runs.
 SHARED = ("vms/", "vm-lib/", "devlab-core/src/main/", "labs/course.yaml",
           ".github/workflows/labs-e2e.yml", ".github/scripts/vm-test-summary.py",
-          ".github/scripts/labs-e2e-modules.py")
+          ".github/scripts/labs-e2e-modules.py",
+          "devlab-core/src/test/java/dev/devlab/core/LabCycleVmTest.java",
+          "devlab-core/src/test/java/dev/devlab/core/LabSelection.java")
 
 
 def course_modules(root=ROOT):
@@ -63,6 +65,26 @@ def matrix(modules, ids, root=ROOT):
     return {"include": rows}
 
 
+def only(modules, module, lab, root=ROOT):
+    """A manual run: one module, or the module of one lab. A typo fails instead of a green run."""
+    if lab:
+        if not re.fullmatch(r"\d+\.\d+-[a-z0-9-]+", lab):
+            raise ValueError(f"not a lab id: {lab!r}")
+        of_lab = lab.split(".", 1)[0]
+        if module and module != of_lab:
+            raise ValueError(f"lab {lab} is not in module {module}")
+        module = of_lab
+    if not re.fullmatch(r"\d+", module or ""):
+        raise ValueError(f"not a module number: {module!r}")
+    result = matrix(modules, [module], root)
+    if not result["include"]:
+        raise ValueError(f"module {module} is not in course.yaml or has no labs yet")
+    if lab and not os.path.isfile(
+            os.path.join(root, "labs", result["include"][0]["dir"], lab, "lab.yaml")):
+        raise ValueError(f"no lab {lab} in module {module}")
+    return result
+
+
 def self_test():
     mods = [("1", "01-foundation"), ("2", "02-vms"), ("12", "12-x")]
     assert select(mods, ["labs/02-vms/2.1-a/check.sh"]) == ["2"]
@@ -75,6 +97,20 @@ def self_test():
     assert select(mods, ["devlab-app/src/main/x.html"]) == []
     real = course_modules()
     assert real and real[0] == ("1", "01-foundation"), real
+    # Every module folder with labs must be in course.yaml as this parser reads it; otherwise it
+    # would silently drop out of every run (e.g. if course.yaml switched to quoted values).
+    folders = sorted(d for d in os.listdir(os.path.join(ROOT, "labs"))
+                     if re.match(r"\d\d-", d) and has_labs(ROOT, d))
+    assert sorted(d for _, d in real if has_labs(ROOT, d)) == folders, (real, folders)
+    assert matrix(real, ["1"])["include"] == [{"module": "1", "dir": "01-foundation"}]
+    assert only(real, "", "1.1-shell-basics")["include"][0]["module"] == "1"
+    for bad in [("02", ""), ("99", ""), ("", "9.1-x"), ("2", "1.1-shell-basics"), ("", "1.1; rm"),
+                ("", "1.99-nope")]:
+        try:
+            only(real, *bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"only{bad} should fail")
     print("self-test ok")
 
 
@@ -87,18 +123,16 @@ def main(argv):
     if mode == "all":
         ids = [m for m, _ in modules]
     elif mode == "changed":
-        with open(argv[2], encoding="utf-8") as f:
-            ids = select(modules, [line.strip() for line in f if line.strip()])
+        with open(argv[2], encoding="utf-8", errors="surrogateescape") as f:
+            ids = select(modules, [p for p in f.read().split("\0") if p])
     elif mode == "only":
-        module = argv[2] if len(argv) > 2 else ""
-        lab = argv[3] if len(argv) > 3 else ""
-        if lab:
-            if not re.fullmatch(r"\d+\.\d+-[a-z0-9-]+", lab):
-                sys.exit(f"not a lab id: {lab!r}")
-            module = lab.split(".", 1)[0]
-        if not re.fullmatch(r"\d+", module):
-            sys.exit(f"not a module number: {module!r}")
-        ids = [module]
+        try:
+            result = only(modules, argv[2] if len(argv) > 2 else "",
+                          argv[3] if len(argv) > 3 else "")
+        except ValueError as e:
+            sys.exit(str(e))
+        print(json.dumps(result))
+        return
     else:
         sys.exit(__doc__)
     print(json.dumps(matrix(modules, ids)))
