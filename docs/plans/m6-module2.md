@@ -161,8 +161,9 @@ disk has ~14 GB free.
    the QEMU (CI, Linux, macOS) and HCS (Windows) kernels; three lite VMs + shop run on a 8 GB
    Windows host. *Done when:* all four VMs launch on lite locally and in CI with the cache present;
    lint green; spike results written down (if LVM fails anywhere, stop and re-open D20).
-   *Status (2026-12-08):* done on Windows/HCS (see "Spike results (step 4)"); the QEMU/CI half
-   (four VMs in CI, LVM merge on the QEMU kernel) is **pending**, run by the coordinator in CI.
+   *Status (2026-12-08):* done. Windows/HCS: all four VMs (see "Spike results (step 4)"). QEMU:
+   the spike on `web2` in a one-off labs-e2e run (QEMU/KVM, see "(d)"). `lb`/`web1`/`db` first
+   launch in CI with the step 6+ lab PRs, whose module 2 job creates them.
 5. **Apps `apps-v0.2.0`** (senior-developer + release-engineer): go-hello `HOST`, py-hello tarball,
    `vm-lib/apps.sh` with pinned URLs + SHA-256. *Done when:* release published; `go test` and
    pytest green; the helper installs both apps on a real web1 and `/health` answers.
@@ -236,7 +237,20 @@ shows only `app` → `mount` → checksum identical (`7e3f47a4024de6d1` before a
 back to `original`. 31–34 s, mostly writing random data; passed 4 times (web1 and web2, before
 and after Reset). Lab 2.6 setup should `modprobe dm-snapshot` itself instead of relying on
 autoloading (not tested). **D20 stands, no btrfs fallback needed on HCS.** The QEMU kernel (CI,
-Linux, macOS) is **pending** (run by the coordinator in CI).
+Linux, macOS): see (d).
+
+**(d) QEMU/KVM (CI), 2026-12-08.** The same spike lab on `web2` (lite), in a one-off labs-e2e
+run from a throwaway branch (run 47913113678, GitHub `ubuntu-24.04` runner, Multipass 1.17.2,
+QEMU/KVM; the branch was deleted afterwards). Same guest kernel 6.8.0-147-generic. Start, check,
+solve, Reset, check: passed in 252 s, setup ran twice (new VM and after Reset).
+- Cache: 48 debs, 63 MB, identical after Reset; `cloud-init status: done`.
+- With outbound 80/443 rejected: nginx 6.1–6.2 s; openjdk-21 11.1–11.3 s; flask, gunicorn,
+  restic, lvm2, postgresql-client 7.7–8.1 s (all rc 0). Slower than HCS, CI runners have fewer
+  cores.
+- `dmsetup targets` before: multipath, striped, linear, error; after `modprobe dm-snapshot`:
+  snapshot, snapshot-origin, snapshot-merge added. LVM snapshot + merge restored the data
+  (checksums equal) twice, 32 s each. **D20 stands on both kernels.**
+- Inside the VM: 955 MB total; 294 MB used idle, 573–581 MB with shop (RSS ~300 MB).
 
 **(c) Memory, three lite VMs + shop.** Sampled every 15 s on the host (`Win32_OperatingSystem`,
 `Get-Process vmmem*`):
@@ -301,7 +315,7 @@ change state only if it restores it in a `trap`.
 ## Risks / open questions
 - **3 VMs on 8 GB Windows hosts** (HCS reserves memory): measured in step 4 on a 32 GB host
   (~3.6 GB for three lite VMs + shop, see the spike results); real 8 GB run in step 12; fallback D19 (b).
-- **LVM snapshot support** in the VM kernels: works on HCS (step 4 spike); QEMU/CI pending;
+- **LVM snapshot support** in the VM kernels: works on HCS and QEMU/KVM (step 4 spike);
   fallback D20 (c).
 - **IP changes after a host reboot**: 2.3 (resolved `DNS=` and dnsmasq's cached `/etc/hosts`) and
   2.11 (`ufw … from <lb ip>`) hold IPs, which are inherent to DNS servers and firewall rules. On
