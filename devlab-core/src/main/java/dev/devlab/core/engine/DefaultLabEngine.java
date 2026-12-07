@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The lab lifecycle of project.md 8.3–8.5. */
@@ -64,6 +66,13 @@ public final class DefaultLabEngine implements LabEngine {
 
   /** Report exit code when devlab could not reach a VM over SSH (ssh itself uses 255). */
   static final int SSH_FAILED = 255;
+
+  /** Multipass size notation: {@code 1G}, {@code 512M}, {@code 2GiB}, {@code 1.5G}. */
+  private static final Pattern SIZE =
+      Pattern.compile("(?i)\\s*(\\d+(?:\\.\\d+)?)\\s*([KMGT]?)(?:i?B)?\\s*");
+
+  // devlab-core has no logging library; System.Logger ends up in app.log through Spring Boot.
+  private static final System.Logger LOG = System.getLogger(DefaultLabEngine.class.getName());
 
   /** Everything the engine works with; keeps the constructor readable. */
   public record Deps(
@@ -285,6 +294,9 @@ public final class DefaultLabEngine implements LabEngine {
       } catch (SshException e) {
         // A lab can cut devlab's own SSH access (firewall, sshd, resolver: 2.3, 2.11, 2.12).
         // Report it like any failed check instead of an error page; the other VMs still count.
+        // The cause (timeout, lost connection, a host key that no longer matches) goes to the
+        // log only: it helps a lab author, and a key mismatch must stay visible somewhere.
+        LOG.log(System.Logger.Level.WARNING, "Check on VM " + ref.on() + " could not use SSH", e);
         items.add(new CheckItem(CheckStatus.FAIL, lockedOut(ref.on())));
         exit = SSH_FAILED;
       }
@@ -336,7 +348,7 @@ public final class DefaultLabEngine implements LabEngine {
   }
 
   static String lockedOut(String vm) {
-    return "devlab could not log in to "
+    return "devlab could not reach "
         + vm
         + " over SSH, so this part of the check could not run. A firewall or SSH change on "
         + vm
@@ -368,11 +380,14 @@ public final class DefaultLabEngine implements LabEngine {
       }
     }
     List<String> clean = new ArrayList<>();
+    List<String> missing =
+        needed.stream().distinct().filter(n -> d.vms().status(n).isEmpty()).toList();
     for (String name : needed) {
       Optional<VmStatus> status = d.vms().status(name);
       if (status.isEmpty()) {
-        if (needed.size() > 1) {
-          log.line("VM " + (needed.indexOf(name) + 1) + " of " + needed.size() + ": " + name);
+        if (missing.size() > 1) {
+          log.line(
+              "Creating VM " + (missing.indexOf(name) + 1) + " of " + missing.size() + ": " + name);
         }
         createVm(name, log);
         clean.add(name);
@@ -405,10 +420,21 @@ public final class DefaultLabEngine implements LabEngine {
   /** First line of Start/Reset: which VMs the lab uses and about how much memory they take. */
   private void announceVms(Lab lab, LogSink log) {
     List<String> names = lab.definition().vms();
-    String profile = d.userProfile().get();
+    // Sizes for the current Settings profile; VMs created under another profile keep their own
+    // size (D10), hence "about". Only a hint: a broken VM file must not stop Start here.
     long megabytes = 0;
-    for (String name : names) {
-      megabytes += megabytes(d.vmCatalog().spec(name, profile).resources().memory());
+    try {
+      String profile = d.userProfile().get();
+      for (String name : names) {
+        long one = megabytes(d.vmCatalog().spec(name, profile).resources().memory());
+        if (one <= 0) {
+          megabytes = 0;
+          break;
+        }
+        megabytes += one;
+      }
+    } catch (RuntimeException e) {
+      megabytes = 0;
     }
     log.line(
         "This lab uses "
@@ -420,9 +446,7 @@ public final class DefaultLabEngine implements LabEngine {
 
   /** Multipass size notation ({@code 1G}, {@code 512M}, {@code 2GiB}) in MiB; 0 if unreadable. */
   static long megabytes(String size) {
-    var m =
-        java.util.regex.Pattern.compile("(?i)\\s*(\\d+(?:\\.\\d+)?)\\s*([KMGT]?)(?:i?B)?\\s*")
-            .matcher(size == null ? "" : size);
+    Matcher m = SIZE.matcher(size == null ? "" : size);
     if (!m.matches()) {
       return 0;
     }

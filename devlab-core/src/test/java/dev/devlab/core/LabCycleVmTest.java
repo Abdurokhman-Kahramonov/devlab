@@ -60,6 +60,13 @@ class LabCycleVmTest {
     ContentDirs content = ContentDirs.locate(Path.of("")).orElseThrow();
     var repo = new dev.devlab.core.labs.LabRepository(content, new dev.devlab.core.labs.Yaml());
     List<String> ids = repo.labs().stream().map(Lab::id).toList();
+    String asked = System.getProperty("devlab.it.lab", "");
+    for (String id : asked.split(",")) {
+      if (!id.isBlank() && !ids.contains(id.strip())) {
+        // A typo would otherwise give a green run with zero tests.
+        System.err.println("devlab.it.lab: no lab with id '" + id.strip() + "'");
+      }
+    }
     return LabSelection.select(
         ids, System.getProperty("devlab.it.lab"), System.getProperty("devlab.it.module"))
         .stream();

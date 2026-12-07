@@ -353,9 +353,26 @@ class DefaultLabEngineTest {
         .singleElement()
         .satisfies(i -> {
           assertThat(i.status()).isEqualTo(CheckStatus.FAIL);
-          assertThat(i.message()).contains("could not log in to lab1").contains("Reset");
+          assertThat(i.message()).contains("could not reach lab1").contains("Reset");
         });
+    // Recorded as a failed check: the lab stays in progress.
     assertThat(progress.get(LAB).checks()).isEqualTo(1);
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.IN_PROGRESS);
+  }
+
+  @Test
+  void check_sshConnectionLostWhileTheScriptRuns_isTheSameFailItem() {
+    run(engine.start(LAB));
+    remote.dropsOnExec.add("lab1"); // the upload works, running the script loses the connection
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(remote.uploads).containsKey("lab1:/opt/devlab/run/1.1-hello/check.sh");
+    assertThat(report.passed()).isFalse();
+    assertThat(report.items())
+        .extracting(i -> i.status() + " " + i.message())
+        .containsExactly("FAIL " + DefaultLabEngine.lockedOut("lab1"));
+    assertThat(progress.get(LAB).status()).isEqualTo(LabStatus.IN_PROGRESS);
   }
 
   @Test
@@ -382,7 +399,7 @@ class DefaultLabEngineTest {
     assertThat(jobs.lines(done.id()))
         .first()
         .isEqualTo("This lab uses 1 VM: lab1 (about 1 GB of memory).");
-    assertThat(jobs.lines(done.id())).noneMatch(l -> l.startsWith("VM 1 of"));
+    assertThat(jobs.lines(done.id())).noneMatch(l -> l.startsWith("Creating VM 1 of"));
   }
 
   @Test
@@ -393,8 +410,103 @@ class DefaultLabEngineTest {
 
     List<String> lines = jobs.lines(done.id());
     assertThat(lines).first().isEqualTo("This lab uses 2 VMs: lab1, lab2 (about 2 GB of memory).");
-    assertThat(lines).contains("VM 1 of 2: lab1", "VM 2 of 2: lab2");
-    assertThat(lines.indexOf("VM 1 of 2: lab1")).isLessThan(lines.indexOf("VM 2 of 2: lab2"));
+    assertThat(lines).contains("Creating VM 1 of 2: lab1", "Creating VM 2 of 2: lab2");
+    assertThat(lines.indexOf("Creating VM 1 of 2: lab1"))
+        .isLessThan(lines.indexOf("Creating VM 2 of 2: lab2"));
+  }
+
+  @Test
+  void start_multiVm_onlyOneMissing_isNotCounted() {
+    twoVmLab();
+    run(engine.start(LAB));
+    vms.vms.remove("lab2"); // e.g. deleted on the VMs page
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(jobs.lines(done.id())).noneMatch(l -> l.startsWith("Creating VM "));
+    assertThat(vms.ops).contains("launch lab2");
+  }
+
+  @Test
+  void start_mixedVmSizes_addUp() {
+    twoVmLab();
+    content.write(
+        "vms/lab2.yaml",
+        """
+        name: lab2
+        image: "24.04"
+        size: { cpus: 1, memory: 512M, disk: 5G }
+        cloudInit: [base-cloud-init.yaml]
+        """);
+    engine = newEngine();
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(jobs.lines(done.id()))
+        .first()
+        .isEqualTo("This lab uses 2 VMs: lab1, lab2 (about 1.5 GB of memory).");
+  }
+
+  @Test
+  void start_vmSizeThatCantBeRead_leavesTheMemoryOut_andStillStarts() {
+    twoVmLab();
+    content.write(
+        "vms/lab2.yaml",
+        """
+        name: lab2
+        image: "24.04"
+        size: { cpus: 1, memory: lots, disk: 5G }
+        cloudInit: [base-cloud-init.yaml]
+        """);
+    engine = newEngine();
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(jobs.lines(done.id())).first().isEqualTo("This lab uses 2 VMs: lab1, lab2.");
+  }
+
+  @Test
+  void setupList_sameVmTwice_runsInListOrder_andCopiesFilesOncePerVm() {
+    twoVmLab();
+    content.write("labs/01-foundation/1.1-hello/break.sh", "#!/usr/bin/env bash\necho broken\n");
+    content.labYaml(
+        content
+            .read("labs/01-foundation/1.1-hello/lab.yaml")
+            .replace(
+                "  - { on: lab2, script: setup-lab2.sh, timeoutSeconds: 60 }\n",
+                "  - { on: lab2, script: setup-lab2.sh, timeoutSeconds: 60 }\n"
+                    + "  - { on: lab1, script: break.sh, timeoutSeconds: 60 }\n"));
+    engine = newEngine();
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).as(done.message()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(remote.commands.stream().filter(c -> c.contains("bash /opt")))
+        .extracting(c -> c.substring(0, c.indexOf(':')) + " " + c.substring(c.lastIndexOf('/') + 1))
+        .containsExactly("lab1 setup.sh", "lab2 setup-lab2.sh", "lab1 break.sh");
+    String appConf = "/opt/devlab/run/1.1-hello/files/app.conf";
+    assertThat(remote.uploadLog.stream().filter(u -> u.endsWith(appConf)))
+        .containsExactly("lab1:" + appConf, "lab2:" + appConf);
+  }
+
+  @Test
+  void setupList_sameScriptOnTwoVms_isUploadedToBoth() {
+    twoVmLab();
+    content.labYaml(
+        content
+            .read("labs/01-foundation/1.1-hello/lab.yaml")
+            .replace("on: lab2, script: setup-lab2.sh", "on: lab2, script: setup.sh"));
+    engine = newEngine();
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).as(done.message()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(remote.uploads)
+        .containsKeys(
+            "lab1:/opt/devlab/run/1.1-hello/setup.sh", "lab2:/opt/devlab/run/1.1-hello/setup.sh");
+    assertThat(remote.commands.stream().filter(c -> c.endsWith("/setup.sh")))
+        .extracting(c -> c.substring(0, c.indexOf(':')))
+        .containsExactly("lab1", "lab2");
   }
 
   @Test

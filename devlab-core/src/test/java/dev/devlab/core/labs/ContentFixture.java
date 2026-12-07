@@ -105,6 +105,14 @@ public final class ContentFixture {
     }
   }
 
+  public String read(String relative) {
+    try {
+      return Files.readString(root.resolve(relative), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
   public ContentFixture labYaml(String content) {
     return write("labs/01-foundation/1.1-hello/lab.yaml", content);
   }
