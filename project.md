@@ -519,6 +519,9 @@ the learner picks theme and "Light or dark" (default: same as the computer) in S
 terminal stays dark in both modes. Colours use CSS `light-dark()`, so the UI needs Chrome/Edge 123+,
 Firefox 120+ or Safari 17.5+. Fonts are Geist and Geist Mono, self-hosted in
 `static/vendor/fonts` (the CSP allows only `font-src 'self'`; devlab never calls Google Fonts).
+Every page has the same 64px header (the lab view gets its own top bar in terminal-first step 4):
+the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current page marked with
+`aria-current="page"`.
 
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
