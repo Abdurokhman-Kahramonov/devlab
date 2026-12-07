@@ -542,7 +542,9 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
      opens on Learn the first time (Practice if already started), then on the tab the learner last
      used (`?tab=` overrides once); a lab without a tutorial shows Practice only. Learn gets a ✓ once
      its last step was reached.
-   - Under ~1000px the terminal goes on top (420px) and the panel below at full width.
+   - A resize handle between terminal and panel (drag, or ←/→, Home/End when focused; Enter or
+     double-click resets) sets the panel width, 320px to 60% of the row, remembered for all labs.
+   - Under ~1000px the terminal goes on top (420px) and the panel below at full width (no handle).
 4. **VMs** (`/vms`) — devlab VMs in a table with name, state (a status dot and the translated state) and IP; Stop all.
 5. **Settings** (`/settings`) — profile, language, colour theme and light/dark as selectable cards that save on click (theme and light/dark apply at once, a language change reloads the page; the Save button shows only without JavaScript), data folder path, and "delete all devlab VMs" in a separate danger card.
 
@@ -824,4 +826,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
 | D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |
-| D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. The open tab, step and whether Learn was read to the end are remembered per lab in the browser (`localStorage`); quiz answers are not saved. | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |
+| D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. The open tab, step and whether Learn was read to the end are remembered per lab in the browser (`localStorage`), and the lesson panel width once for all labs; quiz answers are not saved. | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |

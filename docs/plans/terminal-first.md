@@ -35,7 +35,11 @@ step the owner checks it in the browser before the next one starts.
   the spec's "{vm} will start when you open the lab": opening a lab does not boot its VMs, Start
   machine does.
 - **`p` shortcut** on the course page opens the hero lab (ignored while typing in a field).
-- **The drag divider from `ui-refresh.md` step 2 is removed**; the spec's flex sizes replace it.
+- ~~The drag divider from `ui-refresh.md` step 2 is removed~~ **Changed after step 5 (owner):** a
+  resize handle sits in the 12px gap between terminal and lesson panel. Drag, or focus it and use
+  ←/→ (Shift for bigger steps), Home/End for the smallest/largest, Enter or double-click to reset. The panel stays between 320px
+  and 60% of the row; the width is remembered for all labs (localStorage). Hidden under 1000px,
+  where the lesson sits below the terminal.
 - **xterm details** (step 4): ligatures are off in the terminal (xterm measures a character by
   repeating it, and Geist Mono's ligatures made it pad dots apart); xterm.css paints its viewport
   black, so app.css sets it to `--bg-terminal`; theme colours are passed to xterm as hex. ANSI blue

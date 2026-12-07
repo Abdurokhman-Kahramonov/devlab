@@ -57,7 +57,11 @@
     </div>
   </section>
 
-  <aside class="lesson-panel" th:attr="aria-label=#{lesson.panel}">
+  <!--/* Drag (or focus and use the arrow keys) to change the lesson panel's width; app.js. */-->
+  <div class="lab-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="lesson-panel"
+       th:attr="aria-label=#{lesson.resize},title=#{lesson.resize.title}"></div>
+
+  <aside id="lesson-panel" class="lesson-panel" th:attr="aria-label=#{lesson.panel}">
     <div class="panel-head">
       <div class="segmented" role="tablist" th:if="${tutorial != null}">
         <button type="button" role="tab" class="lesson-tab" data-tab="learn" aria-controls="learn"
