@@ -149,7 +149,11 @@ class PagesTest {
         .contains("<aside class=\"lesson-panel\" aria-label=\"Lesson\">")
         .contains("aria-selected=\"true\"><span>Learn</span>")
         .doesNotContain("class=\"topbar\"")
-        .doesNotContain("role=\"separator\"")
+        // The resize handle between terminal and lesson panel (back by the owner's request).
+        .contains(
+            "<div class=\"lab-resize\" role=\"separator\" aria-orientation=\"vertical\""
+                + " tabindex=\"0\"")
+        .contains("aria-label=\"Lesson panel width\"")
         .doesNotContain("actionbar")
         .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
         .contains("<div id=\"practice\" role=\"tabpanel\" hidden=\"hidden\">")

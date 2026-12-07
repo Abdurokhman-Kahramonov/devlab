@@ -542,7 +542,9 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
      opens on Learn the first time (Practice if already started), then on the tab the learner last
      used (`?tab=` overrides once); a lab without a tutorial shows Practice only. Learn gets a ✓ once
      its last step was reached.
-   - Under ~1000px the terminal goes on top (420px) and the panel below at full width.
+   - A resize handle between terminal and panel (drag, or ←/→ when focused; double-click or Home
+     resets) sets the panel width, 320px to 60% of the row, remembered for all labs.
+   - Under ~1000px the terminal goes on top (420px) and the panel below at full width (no handle).
 4. **VMs** (`/vms`) — devlab VMs in a table with name, state (a status dot and the translated state) and IP; Stop all.
 5. **Settings** (`/settings`) — profile, language, colour theme and light/dark as selectable cards that save on click (theme and light/dark apply at once, a language change reloads the page; the Save button shows only without JavaScript), data folder path, and "delete all devlab VMs" in a separate danger card.
 

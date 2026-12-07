@@ -452,9 +452,89 @@
     });
   }
 
+  // ---------------------------------------------------------------- resize (terminal | lesson)
+  // The handle between the terminal and the lesson panel sets the panel's width. The width is
+  // remembered for all labs; the terminal refits through its ResizeObserver.
+  var PANEL_KEY = "devlab.panelWidth";
+  var PANEL_MIN = 320;
+
+  function initResize() {
+    var handle = document.querySelector(".lab-resize");
+    var main = document.querySelector(".lab-main");
+    var panel = document.querySelector(".lesson-panel");
+    if (!handle || !main || !panel) return;
+
+    // Room for the panel: at least PANEL_MIN, at most 60% of the row (the terminal keeps the rest).
+    function maxWidth() { return Math.max(PANEL_MIN, Math.round(main.clientWidth * 0.6)); }
+    function clamp(w) { return Math.min(maxWidth(), Math.max(PANEL_MIN, Math.round(w))); }
+
+    function apply(w, save) {
+      if (w == null) {
+        main.classList.remove("sized");
+        main.style.removeProperty("--panel-width");
+        if (save) { try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage off */ } }
+      } else {
+        w = clamp(w);
+        main.classList.add("sized");
+        main.style.setProperty("--panel-width", w + "px");
+        if (save) remember(PANEL_KEY, String(w));
+      }
+      handle.setAttribute("aria-valuemin", String(PANEL_MIN));
+      handle.setAttribute("aria-valuemax", String(maxWidth()));
+      handle.setAttribute("aria-valuenow", String(Math.round(panel.getBoundingClientRect().width)));
+    }
+
+    var saved = null;
+    try { saved = parseInt(localStorage.getItem(PANEL_KEY), 10); } catch (e) { /* storage off */ }
+    apply(saved > 0 ? saved : null, false);
+
+    var startX = 0, startW = 0;
+    handle.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      startX = e.clientX;
+      startW = panel.getBoundingClientRect().width;
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add("dragging");
+      document.body.classList.add("resizing");
+    });
+    handle.addEventListener("pointermove", function (e) {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      apply(startW + (startX - e.clientX), false); // dragging left widens the panel
+    });
+    function stop(e) {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      handle.releasePointerCapture(e.pointerId);
+      handle.classList.remove("dragging");
+      document.body.classList.remove("resizing");
+      apply(panel.getBoundingClientRect().width, true);
+    }
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+    handle.addEventListener("dblclick", function () { apply(null, true); });
+
+    handle.addEventListener("keydown", function (e) {
+      var w = panel.getBoundingClientRect().width;
+      var step = e.shiftKey ? 96 : 24;
+      if (e.key === "ArrowLeft") apply(w + step, true);
+      else if (e.key === "ArrowRight") apply(w - step, true);
+      else if (e.key === "Home") apply(null, true);
+      else return;
+      e.preventDefault();
+    });
+
+    // A smaller window can make the saved width too wide: clamp it again (without saving).
+    window.addEventListener("resize", function () {
+      if (main.classList.contains("sized")) {
+        apply(parseFloat(main.style.getPropertyValue("--panel-width")), false);
+      }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
+    initResize();
     initTutorial();
     initSettingsAutosave();
     initHero();
