@@ -118,6 +118,10 @@ class LabValidatorTest {
             f -> f.delete("labs/01-foundation/1.1-hello/README.md"),
             "README not found"),
         broken(
+            "missing tutorial",
+            f -> f.delete("labs/01-foundation/1.1-hello/TUTORIAL.md"),
+            "tutorial not found"),
+        broken(
             "tutorial quiz without a right answer",
             f ->
                 f.write(

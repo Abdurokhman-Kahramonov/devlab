@@ -208,13 +208,14 @@ public final class LabValidator {
       }
     }
     requireFileInside(lab.dir(), "README.md", file, "README", problems);
+    requireFileInside(lab.dir(), "TUTORIAL.md", file, "tutorial", problems);
     validateTutorials(lab.dir(), problems);
     requireFileInside(lab.dir(), "solution/solve.sh", file, "solution", problems);
     validateSolveScriptNames(lab.dir(), d, file, problems);
     validateAllScripts(lab.dir(), problems);
   }
 
-  /** {@code TUTORIAL.md} and its translations are optional, but must parse (project.md 6.7). */
+  /** {@code TUTORIAL.md} (required) and its translations must parse (project.md 6.7). */
   private static void validateTutorials(Path labDir, List<LintProblem> problems) {
     for (String name : List.of("TUTORIAL.md", "TUTORIAL.uz.md")) {
       Path tutorial = labDir.resolve(name);

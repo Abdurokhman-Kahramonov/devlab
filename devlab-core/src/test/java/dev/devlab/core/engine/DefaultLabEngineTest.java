@@ -480,6 +480,7 @@ class DefaultLabEngineTest {
 
   @Test
   void labDetail_tutorialIsOptional_andLocalized() {
+    content.delete("labs/01-foundation/1.1-hello/TUTORIAL.md");
     assertThat(engine.lab(LAB, Locale.ENGLISH).tutorial()).isNull();
 
     content.write("labs/01-foundation/1.1-hello/TUTORIAL.md", "## Learn\n");

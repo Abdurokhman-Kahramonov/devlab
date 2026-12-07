@@ -370,7 +370,8 @@ What does `pwd` show?
 > pwd = "print working directory".
 ```
 ~~~
-`devlab lint` checks the run and quiz blocks and that there is at least one step.
+`TUTORIAL.md` is required (every lab has one); `devlab lint` checks the run and quiz blocks and
+that there is at least one step.
 
 ---
 
