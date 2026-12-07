@@ -240,7 +240,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .hero-state { margin: 0 0 32px; max-width: 32em; font-size: 19px; line-height: 1.55; color: var(--text-muted); }
 .hero-state span:empty { display: none; }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin: 0; }
+.hero-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin: 0; }
 .hero-btn {
   display: inline-flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 22px;
   border-radius: var(--radius-lg); background: var(--accent); color: var(--on-accent);
