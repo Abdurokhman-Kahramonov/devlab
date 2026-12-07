@@ -1,0 +1,63 @@
+package dev.devlab.app.web;
+
+import static dev.devlab.app.web.MissingRequiresTest.lab;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.devlab.core.model.Course;
+import dev.devlab.core.model.Course.CourseModule;
+import dev.devlab.core.model.Course.LabSummary;
+import dev.devlab.core.model.LabStatus;
+import dev.devlab.core.model.LocalizedText;
+import dev.devlab.core.model.ModuleInfo;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class NextLabTest {
+
+  static Course course(LabSummary... labs) {
+    return new Course(
+        List.of(
+            new CourseModule(
+                new ModuleInfo(1, "01-foundation", LocalizedText.en("Foundation")),
+                List.of(labs))));
+  }
+
+  @Test
+  void freshCourse_startsAtTheFirstLab() {
+    var next =
+        PageController.nextLab(
+            course(lab("1.1-a", LabStatus.NOT_STARTED), lab("1.2-b", LabStatus.NOT_STARTED)));
+
+    assertThat(next).hasValueSatisfying(n -> assertThat(n.lab().id()).isEqualTo("1.1-a"));
+    assertThat(next.get().kind()).isEqualTo("start");
+  }
+
+  @Test
+  void labInProgress_winsOverAnEarlierNotStartedOne() {
+    var next =
+        PageController.nextLab(
+            course(
+                lab("1.1-a", LabStatus.NOT_STARTED),
+                lab("1.2-b", LabStatus.COMPLETED),
+                lab("1.3-c", LabStatus.IN_PROGRESS)));
+
+    assertThat(next.get().lab().id()).isEqualTo("1.3-c");
+    assertThat(next.get().kind()).isEqualTo("continue");
+  }
+
+  @Test
+  void afterSomeAreDone_pointsToTheNextNotStarted() {
+    var next =
+        PageController.nextLab(
+            course(lab("1.1-a", LabStatus.COMPLETED), lab("1.2-b", LabStatus.NOT_STARTED)));
+
+    assertThat(next.get().lab().id()).isEqualTo("1.2-b");
+    assertThat(next.get().kind()).isEqualTo("next");
+  }
+
+  @Test
+  void allDone_orEmpty_hasNoNextLab() {
+    assertThat(PageController.nextLab(course(lab("1.1-a", LabStatus.COMPLETED)))).isEmpty();
+    assertThat(PageController.nextLab(new Course(List.of()))).isEmpty();
+  }
+}

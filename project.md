@@ -514,7 +514,7 @@ cloud-init/       # rendered cloud-init files per VM
 
 ### 9.1 Screens
 1. **Setup** (`/setup`) — doctor results with ✅/❌, fix instructions, profile choice, language. Shown automatically when doctor has blocking failures.
-2. **Course map** (`/`) — modules as sections, labs as rows: status icon (not started / in progress / completed), title, difficulty, minutes. Progress bar per module.
+2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
 3. **Lesson** (`/labs/{id}`) — two panes:
    - Left: two tabs, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
      questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).

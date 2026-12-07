@@ -4,29 +4,64 @@
 <body>
 <header th:replace="~{layout :: header}"></header>
 <main class="page">
-  <h1 th:text="#{map.title}">Course</h1>
-  <section class="module" th:each="m : ${course.modules}">
+  <div class="page-head">
+    <h1 th:text="#{map.title}">Course</h1>
+    <p class="lead" th:text="#{map.subtitle}">Learn Linux and DevOps by fixing real machines.</p>
+  </div>
+
+  <section class="hero-card" th:if="${next != null}" aria-labelledby="next-h">
+    <div class="hero-text">
+      <p class="eyebrow" th:text="#{${'map.kind.' + next.kind}}">Continue where you left off</p>
+      <h2 id="next-h">
+        <span class="lab-num" th:text="${next.lab.id.substring(0, next.lab.id.indexOf('-'))}">1.2</span>
+        <span th:text="${next.lab.title.get(#locale)}">The disk is full</span>
+      </h2>
+      <p class="chips">
+        <span class="chip" th:classappend="${'d-' + next.lab.difficulty}" th:text="#{${'difficulty.' + next.lab.difficulty}}">Easy</span>
+        <span class="chip plain" th:text="#{lab.minutes(${next.lab.minutes})}">20 min</span>
+      </p>
+    </div>
+    <a class="button primary large" th:href="@{/labs/{id}(id=${next.lab.id})}"
+       th:text="${next.kind == 'continue'} ? #{map.btn.continue} : #{map.btn.start}">Continue →</a>
+  </section>
+  <section class="hero-card all-done" th:if="${next == null and !#lists.isEmpty(course.modules)}">
+    <p class="hero-text" th:text="#{map.allDone}">You finished every lab.</p>
+  </section>
+
+  <section class="module card" th:each="m : ${course.modules}" th:attr="aria-labelledby='module-' + ${m.info.id}">
     <div class="module-head">
-      <h2 th:text="${m.info.id} + '. ' + ${m.info.title.get(#locale)}">Module</h2>
-      <div class="progress" role="progressbar" th:attr="aria-valuenow=${percent[m.info.id]},aria-valuemin=0,aria-valuemax=100">
-        <div class="bar" th:style="'width:' + ${percent[m.info.id]} + '%'"></div>
+      <h2 th:id="'module-' + ${m.info.id}">
+        <span class="module-num" th:text="${m.info.id}">1</span>
+        <span th:text="${m.info.title.get(#locale)}">Module</span>
+      </h2>
+      <div class="module-progress" th:unless="${#lists.isEmpty(m.labs)}">
+        <span class="muted small" th:text="#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">0 of 9 done</span>
+        <div class="progress" role="progressbar" th:attr="aria-valuenow=${percent[m.info.id]},aria-valuemin=0,aria-valuemax=100,aria-label=#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">
+          <div class="bar" th:style="'width:' + ${percent[m.info.id]} + '%'"></div>
+        </div>
       </div>
-      <span class="muted small" th:text="#{map.progress(${percent[m.info.id]})}">0%</span>
     </div>
     <p class="muted" th:if="${#lists.isEmpty(m.labs)}" th:text="#{map.empty}">No labs yet.</p>
-    <ul class="labs">
-      <li th:each="l : ${m.labs}">
-        <a class="lab-row" th:href="@{/labs/{id}(id=${l.id})}">
-          <span class="status-icon" th:classappend="${'s-' + l.status}" th:title="#{${'status.' + l.status}}" aria-hidden="true"
-                th:text="${l.status.name() == 'COMPLETED'} ? '✓' : (${l.status.name() == 'IN_PROGRESS'} ? '◐' : '○')">○</span>
-          <span class="sr-only" th:text="#{${'status.' + l.status}}">Not started</span>
-          <span class="lab-id" th:text="${l.id.substring(0, l.id.indexOf('-'))}">1.1</span>
-          <span class="lab-title" th:text="${l.title.get(#locale)}">Title</span>
-          <span class="tag" th:classappend="${'d-' + l.difficulty}" th:text="#{${'difficulty.' + l.difficulty}}">Easy</span>
-          <span class="muted small" th:text="#{lab.minutes(${l.minutes})}">10 min</span>
+    <ol class="path" th:unless="${#lists.isEmpty(m.labs)}">
+      <li th:each="l, it : ${m.labs}" class="path-item"
+          th:classappend="${'s-' + l.status} + (${l.id == nextId} ? ' is-next' : '')">
+        <a class="path-row" th:href="@{/labs/{id}(id=${l.id})}">
+          <span class="node" aria-hidden="true" th:text="${l.status.name() == 'COMPLETED'} ? '✓' : ${it.count}">1</span>
+          <span class="path-main">
+            <span class="path-title">
+              <span class="lab-id" th:text="${l.id.substring(0, l.id.indexOf('-'))}">1.1</span>
+              <span th:text="${l.title.get(#locale)}">Title</span>
+            </span>
+            <span class="chips">
+              <span class="chip" th:classappend="${'d-' + l.difficulty}" th:text="#{${'difficulty.' + l.difficulty}}">Easy</span>
+              <span class="chip plain" th:text="#{lab.minutes(${l.minutes})}">10 min</span>
+              <span class="chip status" th:classappend="${'st-' + l.status}" th:text="#{${'status.' + l.status}}">Not started</span>
+            </span>
+          </span>
+          <span class="path-arrow" aria-hidden="true">›</span>
         </a>
       </li>
-    </ul>
+    </ol>
   </section>
 </main>
 </body>

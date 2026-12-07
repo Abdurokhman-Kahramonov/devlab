@@ -13,7 +13,7 @@
 </head>
 <body>
 <header th:fragment="header" class="topbar">
-  <a class="brand" th:href="@{/}">devlab</a>
+  <a class="brand" th:href="@{/}"><span class="brand-mark" aria-hidden="true">&gt;_</span>devlab</a>
   <nav aria-label="Main">
     <a th:href="@{/}" th:classappend="${active == 'map'} ? 'active'" th:text="#{nav.course}">Course</a>
     <a th:href="@{/vms}" th:classappend="${active == 'vms'} ? 'active'" th:text="#{nav.vms}">VMs</a>
