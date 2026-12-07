@@ -98,6 +98,13 @@ class MultipassProviderTest {
   }
 
   @Test
+  void ipv4_badName_isRejectedBeforeAnyProcess() {
+    assertThatThrownBy(() -> provider.ipv4("lab1; rm -rf /"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(runner.calls).isEmpty();
+  }
+
+  @Test
   void ipv4_missingVm_isEmpty() {
     runner.ok("list --format json", fixture("list.json"));
 

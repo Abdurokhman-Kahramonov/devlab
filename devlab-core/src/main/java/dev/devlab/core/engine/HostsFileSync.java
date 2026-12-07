@@ -41,9 +41,8 @@ public final class HostsFileSync {
       if (v.state() != VmState.RUNNING) {
         continue;
       }
-      String ip = v.ipv4() != null ? v.ipv4() : vms.ipv4(v.name()).orElse(null);
-      if (ip != null) {
-        entries.add(new VmStatus(v.name(), v.state(), ip));
+      if (v.ipv4() != null) {
+        entries.add(v);
       }
     }
     String block = block(entries);
