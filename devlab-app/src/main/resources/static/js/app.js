@@ -11,6 +11,7 @@
     if (!pill) return;
     if (busy) {
       if (!machineBefore) machineBefore = { cls: pill.className, text: pill.textContent };
+      pill.hidden = false;
       pill.className = "machine-state busy";
       pill.textContent = pill.dataset.busy;
     } else if (machineBefore && machineBefore.cls.indexOf("busy") < 0) {
