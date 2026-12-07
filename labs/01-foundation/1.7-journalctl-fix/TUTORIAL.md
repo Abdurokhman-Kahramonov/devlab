@@ -94,7 +94,7 @@ A few messages come up again and again. Learn what they mean in plain words:
 | `Permission denied` | The service's user may not read or write that file |
 | `Connection refused` | Nothing is listening at that address and port |
 | `Address already in use` | Another program already uses that port |
-| `command not found` / `status=203/EXEC` | The program in `ExecStart` doesn't exist at that path |
+| `Failed to locate executable` / `status=203/EXEC` | The program in `ExecStart` doesn't exist at that path |
 
 To check what listens on a port, `ss -ltn` lists every **l**istening **T**CP port with **n**umbers:
 
@@ -102,10 +102,14 @@ To check what listens on a port, `ss -ltn` lists every **l**istening **T**CP por
 ss -ltn
 ```
 
+Java programs (like most business apps) print long **stack traces**: dozens of lines starting with
+`at …`. Don't read them top to bottom. Look for the first `ERROR` line and for lines starting with
+`Caused by:`; the **last** `Caused by:` is usually the real reason.
+
 ```quiz
-A web app logs `Connection refused` when it talks to `localhost:6379`. What is most likely?
-- [x] Nothing is listening on port 6379
-- [ ] The app's file is missing
+A service logs `Permission denied` when it opens `/var/lib/app/data.db`. What is most likely?
+- [x] The user the service runs as may not access that file
+- [ ] The file doesn't exist
 - [ ] The disk is full
 ```
 
@@ -118,9 +122,9 @@ is started:
 systemctl cat broken --no-pager
 ```
 
-Besides `ExecStart`, look for `Environment=` lines. They hand settings to the program, like
-`Environment=PORT=8080`: an app often reads its configuration from these. A wrong or unneeded
-setting there can break an app that is otherwise fine.
+Every line of a unit file can matter: `ExecStart` (what runs), `User` (as whom), and others such as
+`Environment=` lines, which hand settings to the program (like `Environment=PORT=8080`). Compare
+what the log complains about with what the unit file says.
 
 To fix a service: edit the file (`sudo nano /etc/systemd/system/NAME.service`), then
 `sudo systemctl daemon-reload` and `sudo systemctl restart NAME`, and read the log again.

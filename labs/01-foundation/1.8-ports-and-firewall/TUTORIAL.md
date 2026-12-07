@@ -23,14 +23,18 @@ A program waiting at a door is **listening** on that port. `ss -ltn` lists the *
 ss -ltn
 ```
 
-In the `Local Address:Port` column, `0.0.0.0:22` or `*:22` means "port 22, open on every network",
-and `127.0.0.1:…` means "only reachable from this machine itself".
+In the `Local Address:Port` column, `0.0.0.0:22` means "port 22, open on every network", and
+`[::]:22` is the same for the newer IPv6 addresses. `127.0.0.1:…` means "only reachable from this
+machine itself".
+
+**TCP** is the usual way programs connect (web, SSH, databases); that's what the `t` in `-ltn` and the
+`/tcp` in firewall rules refer to.
 
 ```quiz
-A web app listens on port 8081. What does that mean?
-- [x] It waits for connections at door number 8081 of this machine
-- [ ] It sends 8081 messages per second
-- [ ] It uses 8081 MB of memory
+A web app listens on port 5000. What does that mean?
+- [x] It waits for connections at door number 5000 of this machine
+- [ ] It sends 5000 messages per second
+- [ ] It uses 5000 MB of memory
 ```
 
 ## Which program is that? `ss -p`
@@ -42,7 +46,7 @@ sudo ss -ltnp
 ```
 
 The last column says who listens, like `users:(("sshd",pid=812,fd=3))`: the program name in quotes,
-then its PID. `grep` picks the line for one port:
+then its PID. `grep` picks the line for one port, here SSH on port 22:
 
 ```run
 sudo ss -ltnp | grep ':22 '
@@ -101,11 +105,11 @@ The commands you'll use:
 
 | Command | What it does |
 |---|---|
-| `sudo ufw allow 8081/tcp` | Opens door 8081 for TCP |
+| `sudo ufw allow 443/tcp` | Opens door 443 (secure web) for TCP |
 | `sudo ufw default deny incoming` | Closes every door that has no allow rule |
-| `sudo ufw enable` | Switches the firewall on (`--force` skips the yes/no question) |
+| `sudo ufw enable` | Switches the firewall on; it asks `Proceed with operation (y\|n)?`, type `y` and Enter |
 | `sudo ufw status verbose` | Shows if it's on, the defaults, and the rules |
-| `sudo ufw delete allow 8081/tcp` | Removes a rule again |
+| `sudo ufw delete allow 443/tcp` | Removes a rule again |
 
 ```quiz
 The default is `deny incoming` and you allow `80/tcp`. Can others reach port 9000?
@@ -117,7 +121,8 @@ The default is `deny incoming` and you allow `80/tcp`. Can others reach port 900
 ## Don't lock yourself out
 
 The terminal on the right reaches this machine over **SSH, port 22**. If you switch on a firewall
-that denies everything without allowing 22, that connection is cut: you, and devlab, are locked out.
+that denies everything without allowing 22, every **new** SSH connection is blocked: devlab can't run
+Check any more, and the next time the terminal reconnects, you are locked out.
 
 So the order matters:
 
@@ -139,7 +144,7 @@ You're about to run `sudo ufw enable` on a server you reach over SSH. What must 
 
 A firewall only filters traffic that **comes from other machines**: `curl localhost` on `lab1`
 itself always gets through. To test it for real, switch to the **`lab2`** tab and try the port of
-`lab1` from there, for example `curl -m 3 http://lab1:8081/`. Allowed ports answer; blocked ones time
+`lab1` from there, for example `curl -m 3 http://lab1:PORT/`. Allowed ports answer; blocked ones time
 out.
 
 ## You're ready

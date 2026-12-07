@@ -14,7 +14,8 @@ to try each command in the terminal on the right.
 systemctl status cron --no-pager
 ```
 
-(`--no-pager` prints everything at once instead of opening a scrollable view.) The lines that matter:
+(`--no-pager` prints everything at once. Without it you may land in a scrollable view: the arrow
+keys scroll, and **`q`** gets you out.) The lines that matter:
 
 - `Loaded: … enabled`: it starts at **boot**
 - `Active: active (running)`: it runs **now**
@@ -52,7 +53,8 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-- `ExecStart`: the command to run. Use **full paths** (`/usr/bin/java`, not `java`).
+- `ExecStart`: the command to run. Use **full paths** (`/usr/bin/python3`, not `python3`).
+  `which python3` tells you where a program lives.
 - `User`: run as this user instead of `root`, which is safer.
 - `Restart=always`: start it again whenever it stops or crashes.
 - `WantedBy=multi-user.target`: "start me when the machine boots normally". `enable` needs this line.
@@ -61,7 +63,7 @@ WantedBy=multi-user.target
 Which line makes systemd start a program again after it crashes?
 - [x] `Restart=always`
 - [ ] `WantedBy=multi-user.target`
-- [ ] `User=shop`
+- [ ] `User=web`
 ```
 
 ## Write a practice service
@@ -158,10 +160,11 @@ sudo rm /etc/systemd/system/practice.service
 sudo systemctl daemon-reload
 ```
 
-To test a web app, `curl` fetches a page from the command line, for example
-`curl localhost:8080/some/page`. Java apps can take 10–30 seconds to start, so be patient.
-
 ## You're ready
+
+To test a web app, `curl localhost:PORT/path` fetches a page from the command line. Some apps
+(Java ones especially) need 10–30 seconds to start, so be patient before you decide it's broken.
+
 
 | Command | What it does |
 |---|---|

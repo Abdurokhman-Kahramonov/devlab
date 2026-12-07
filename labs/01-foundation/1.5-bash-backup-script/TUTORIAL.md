@@ -118,7 +118,8 @@ A command finished with exit code 0. What does that mean?
 spaces inside the brackets: they are required.
 
 - `[ -d PATH ]`: true if PATH is a **d**irectory
-- `[ "$#" -ne 2 ]`: true if the number of arguments is **n**ot **e**qual to 2 (`-eq` is equal)
+- `[ "$#" -ne 3 ]`: true if the number of arguments is **n**ot **e**qual to 3 (`-eq` is equal,
+  `-lt` less than, `-gt` greater than)
 - `!` turns a test around: `[ ! -d PATH ]` is true if PATH is **not** a directory
 
 Try it on one line:
@@ -132,10 +133,10 @@ if [ ! -d /nope ]; then echo "/nope is not a folder"; fi
 ```
 
 ```quiz
-Which test is true when there are not exactly two arguments?
-- [x] `[ "$#" -ne 2 ]`
-- [ ] `[ "$#" -eq 2 ]`
-- [ ] `[ -d 2 ]`
+Which test is true when there are not exactly three arguments?
+- [x] `[ "$#" -ne 3 ]`
+- [ ] `[ "$#" -eq 3 ]`
+- [ ] `[ -d 3 ]`
 ```
 
 ## Errors go to stderr
@@ -164,10 +165,45 @@ echo "Something went wrong" >&2
 ```
 
 ```quiz
-Where should a script print "Usage: backup.sh SOURCE DEST"?
+Where should a script print "Usage: resize.sh IMAGE WIDTH"?
 - [x] To stderr, with `>&2`
 - [ ] To stdout, like the result
 - [ ] Into a file in /tmp
+```
+
+## Variables: remember a value
+
+A **variable** keeps a value under a name, so you can use it several times. Set it with
+`name=value`: **no spaces** around the `=`. Use it with `$name`, inside double quotes:
+
+```run
+greeting="Hello there"
+```
+
+```run
+echo "$greeting, and again: $greeting"
+```
+
+You can store a command's output too, with `$( … )`. This is important when the value changes over
+time: the time is read **once**, so every use of `$now` is exactly the same:
+
+```run
+now="$(date +%H:%M:%S)"
+```
+
+```run
+echo "Started at $now"; sleep 2; echo "Still says $now"
+```
+
+If you called `date` twice instead, the two times could differ by a second, and a file name built
+the first time would not match the one printed the second time.
+
+```quiz
+Which line correctly stores the text `blue` in the variable `color`?
+- [x] `color=blue`
+- [ ] `color = blue`
+- [ ] `$color=blue`
+> With spaces, bash thinks `color` is a command. The `$` is only for reading the value.
 ```
 
 ## Dates and archives
@@ -227,12 +263,13 @@ stays one argument instead of two.
 | `#!/usr/bin/env bash` + `set -euo pipefail` | First lines of a careful script |
 | `chmod +x FILE` | Makes a script runnable |
 | `$1`, `$2`, `$#` | Arguments, and how many there are |
-| `if [ "$#" -ne 2 ]; then …; fi` | Do something when the count is wrong |
-| `[ ! -d "$1" ]` | True if `$1` is not a directory |
+| `if [ TEST ]; then …; fi` | Do something when a test is true |
+| `[ "$#" -ne N ]`, `[ ! -d PATH ]` | Wrong number of arguments; PATH is not a directory |
+| `name="$(command)"`, then `"$name"` | Remember a value once, use it several times |
 | `echo "message" >&2` | Prints an error message to stderr |
 | `exit 1` | Ends the script with an exit code |
-| `mkdir -p "$2"` | Makes a folder if it doesn't exist |
-| `date +%Y%m%d-%H%M%S` | A timestamp like `20261207-142501` |
+| `mkdir -p FOLDER` | Makes a folder if it doesn't exist |
+| `date +FORMAT` | The time in your format (`%Y %m %d %H %M %S`) |
 | `tar -czf ARCHIVE -C FOLDER .` | Packs FOLDER's contents into ARCHIVE |
 
 Write the script in `nano`, and test it with wrong arguments too, checking `echo $?` each time.

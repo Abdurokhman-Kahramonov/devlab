@@ -15,7 +15,7 @@ group is just a named list of users: give the group access, and every member get
 id
 ```
 
-You see your user name (`uid`), your main group (`gid`), and all your groups. Ask about anyone by
+You see your user (`uid`, a number and a name), your main group (`gid`), and all your groups. Ask about anyone by
 adding their name:
 
 ```run
@@ -34,7 +34,7 @@ The last part lists the members. Members of `sudo` may run commands as the admin
 Why put users into a group?
 - [x] To give several people the same access in one go
 - [ ] To make their passwords stronger
-- [ ] Because every user needs exactly one group with their name
+- [ ] To make the users' files smaller
 ```
 
 ## Creating groups and users
@@ -57,6 +57,8 @@ sudo groupadd musicians
 ```run
 sudo useradd -m -s /bin/bash -G musicians dave
 ```
+
+If you see `already exists`, you ran this before: that's fine, it's there.
 
 ```run
 id dave
@@ -114,7 +116,7 @@ sudo mkdir -p /srv/band
 sudo chown root:musicians /srv/band
 ```
 
-`chmod` (**ch**ange **mod**e) sets the permissions. The quick way uses numbers: add up `r` = 4,
+`chmod` (**ch**ange **mod**e) sets the permissions (the **mode** is the set of permission bits). The quick way uses numbers: add up `r` = 4,
 `w` = 2, `x` = 1 for each of owner, group and everyone else:
 
 - `7` = 4 + 2 + 1 = `rwx` (everything)
@@ -190,7 +192,7 @@ What does the setgid bit do on a folder?
 | `sudo usermod -aG GROUP USER` | Adds an existing user to a group |
 | `ls -ld FOLDER` | Shows a folder's permissions, owner and group |
 | `sudo chown OWNER:GROUP PATH` | Changes owner and group |
-| `sudo chmod 2770 PATH` | setgid + owner and group everything, others nothing |
+| `sudo chmod 2775 PATH` | setgid + owner and group everything, others look only |
 | `sudo -u USER COMMAND` | Runs a command as another user, handy for testing |
 
 `dave`, `musicians` and `/srv/band` were just for practice; you can leave them. Press **Go to

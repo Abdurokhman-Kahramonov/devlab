@@ -54,28 +54,35 @@ How do you get out of `top`?
 
 ## Your own practice process
 
-Let's start a harmless process to play with. `sleep 600` waits 10 minutes and does nothing else.
+Let's start a harmless process to play with. `sleep 777` waits 777 seconds and does nothing else.
 The `&` at the end runs it **in the background**, so you get your prompt back at once:
 
 ```run
-sleep 600 &
+sleep 777 &
 ```
 
-The shell prints its PID. You can also find a PID by program name with `pgrep`. `-x` means the
-name must match **exactly**:
+The shell answers with something like `[1] 4321`: `[1]` is the shell's own job number, and `4321`
+is the **PID**.
+
+You can also look a PID up. `pgrep NAME` finds processes by program name; `-x` means the name must
+match **exactly** (so `sleep` doesn't also match `sleepy`). Other programs may run `sleep` too, so
+here we search the **f**ull command line with `-f` instead, which only matches ours:
 
 ```run
-pgrep -x sleep
+pgrep -f "sleep 777"
 ```
 
-`pgrep -a` shows the full command line too, which helps when several are running:
+`-a` adds the full command line to each PID, handy when several match:
 
 ```run
 pgrep -a sleep
 ```
 
+You may see more than one `sleep` here: programs on this machine use it too. That's why checking the
+command line (or the user, in the `ps` list) before you stop something matters.
+
 ```quiz
-What does the `&` at the end of `sleep 600 &` do?
+What does the `&` at the end of `sleep 777 &` do?
 - [x] Runs the command in the background and gives you the prompt back
 - [ ] Runs it as root
 - [ ] Runs it twice
@@ -88,21 +95,23 @@ the default one means "please finish". Here we take the PID from `pgrep` with `$
 a command's output in place:
 
 ```run
-kill $(pgrep -x sleep)
+kill $(pgrep -f "sleep 777")
 ```
 
 ```run
-pgrep -x sleep
+pgrep -f "sleep 777"
 ```
 
-Nothing printed: the process is gone. Two more things to know:
+Nothing printed: the process is gone. (The shell may also say `[1]+ Terminated`: that's it
+reporting that its background job ended.) Two more things to know:
 
 - A process owned by **another user** (for example `root`) can only be stopped with `sudo kill PID`.
+  Without `sudo` you get `Operation not permitted`.
 - If a process ignores the polite request, `kill -9 PID` stops it by force. Use that only as a last
   resort: the program gets no chance to clean up.
 
 When you need to **write down** a PID, do it **before** you kill the process. Afterwards it's gone,
-and so is its PID.
+and so is its PID. You already know how to write text into a file from lab 1.1: `echo 4321 > FILE`.
 
 ```quiz
 A process belongs to `root`. How do you stop it?
@@ -118,7 +127,7 @@ file. Let's make one: this `sleep` keeps `/etc/hostname` open as its input (`<` 
 command):
 
 ```run
-sleep 600 < /etc/hostname &
+sleep 888 < /etc/hostname &
 ```
 
 `lsof FILE` (**l**i**s**t **o**pen **f**iles) shows every process that has that file open, with its
@@ -140,7 +149,7 @@ sudo fuser /etc/hostname
 Clean up the practice process:
 
 ```run
-kill $(pgrep -x sleep)
+kill $(pgrep -f "sleep 888")
 ```
 
 ```quiz
@@ -156,8 +165,8 @@ Which command shows the process that has `/var/log/app.log` open?
 |---|---|
 | `top` (then `q`) | Live list of processes, busiest first |
 | `ps aux --sort=-%cpu \| head -n 5` | The 5 busiest processes, as text |
-| `pgrep -x NAME` | The PID of the process with exactly that name |
-| `echo 1234 > FILE` | Writes a number into a file |
+| `pgrep -x NAME`, `pgrep -f TEXT` | PIDs by exact name, or by text in the command line |
+| `echo 4321 > FILE` | Writes a number into a file |
 | `kill PID` / `sudo kill PID` | Asks a process to stop (another user's: with sudo) |
 | `sudo lsof FILE`, `sudo lsof -t FILE` | Who has FILE open (`-t`: PIDs only) |
 | `sudo fuser FILE` | The same, another way |

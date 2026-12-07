@@ -36,8 +36,8 @@ What does `df -h /` tell you?
 `df` says **that** a disk is full. `du` (**d**isk **u**sage) says **what** fills it.
 
 `du -sh FOLDER` prints one number: the total size of the folder (`-s` = **s**ummary, `-h` =
-human-friendly). Some folders belong to `root`, so put `sudo` in front: it runs the command as the
-administrator.
+human-friendly). Some folders belong to `root`, the **administrator user** (not to be confused with
+the root folder `/`). To look inside them, put `sudo` in front: it runs the command as `root`.
 
 ```run
 sudo du -sh /var/log
@@ -81,11 +81,12 @@ echo ~/*
 echo ~/.*
 ```
 
-So when you hunt for space, look at hidden folders too: `ls -la FOLDER` lists everything with sizes,
-and `du -sh FOLDER/* FOLDER/.*` measures both kinds.
+So when you hunt for space, don't forget hidden folders. `ls -la FOLDER` **shows** them (a folder
+is always listed as about `4.0K` there, whatever is inside it). To **measure** them, use `du` on the
+hidden names too.
 
 ```quiz
-`sudo du -sh /data/*` shows nothing big, but the disk is still full. What might you have missed?
+`sudo du -sh /srv/*` shows nothing big, but the disk is still full. What might you have missed?
 - [x] Hidden folders, whose names start with a dot
 - [ ] Nothing: `*` always matches every name
 - [ ] Files bigger than 1 GB, which `du` can't measure
@@ -103,7 +104,7 @@ sudo du -ah /var/log | sort -h | tail -n 5
 ```
 
 `find` can do it too, with a size filter. `-exec ls -lh {} \;` runs `ls -lh` on each file it finds,
-so you see the sizes:
+so you see the sizes: `{}` stands for "the file found", and `\;` marks the end of that command.
 
 ```run
 sudo find /usr -type f -size +20M -exec ls -lh {} \;
@@ -160,7 +161,7 @@ You deleted the wrong file with `rm`. What can you do?
 | `sudo du -sh FOLDER/*` | Size of each item in FOLDER (hidden ones skipped!) |
 | `ls -la FOLDER` | Everything in FOLDER, hidden items included |
 | `du -ah X \| sort -h \| tail -n 10` | The 10 biggest files and folders under X |
-| `find X -type f -size +50M` | Files bigger than 50 MB |
+| `find X -type f -size +100M` | Files bigger than 100 MB |
 | `sudo rm FILE` | Deletes a root-owned file, forever |
 
 The plan for the task: `df` to see the problem, `du` and `find` to zoom in, think, then `rm`, then
