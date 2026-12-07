@@ -155,7 +155,7 @@ devlab/
 │           └── static/
 │               ├── css/app.css
 │               ├── js/app.js   # terminal wiring, small helpers
-│               └── vendor/     # htmx.min.js, xterm.js, xterm.css, addon-fit.js (pinned versions)
+│               └── vendor/     # htmx.min.js, xterm.js, xterm.css, addon-fit.js, fonts/ (Geist); pinned, see VERSIONS.md
 │
 ├── devlab-cli/                 # picocli thin client
 │   └── src/main/java/dev/devlab/cli/
@@ -513,6 +513,10 @@ cloud-init/       # rendered cloud-init files per VM
 ## 9. Web app (devlab-app)
 
 ### 9.1 Screens
+Look: "Terminal first", dark plum only (`docs/plans/terminal-first.md` has the spec, tokens and
+decisions; being rolled out page by page). Fonts are Geist and Geist Mono, self-hosted in
+`static/vendor/fonts` (the CSP allows only `font-src 'self'`; devlab never calls Google Fonts).
+
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
 3. **Lesson** (`/labs/{id}`) — two panes with a divider the learner can drag (the split is
@@ -758,7 +762,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Errors:** every failure shown to the learner says what happened and what to do next. No stack traces in the UI (log them to `~/.devlab/logs/`).
 - **Timeouts:** every external call (multipass, SSH, scripts) has a timeout.
 - **Cross-platform:** use `Path`, never string-concatenated paths. Test path handling on Windows. No shelling out to host bash/PowerShell except to run the `multipass` binary.
-- **Accessibility:** buttons have text labels, terminal has a visible focus state, colors pass contrast in light and dark mode.
+- **Accessibility:** buttons have text labels, terminal has a visible focus state, colors pass 4.5:1 contrast for text on every background (the UI is dark only).
 - **Performance:** course map renders < 200 ms; check results return within the lab's timeout; UI never blocks on a VM operation (always a job).
 - **Dependencies:** keep the list short. Every new dependency needs a one-line reason in the PR description. Vendored JS files are pinned and listed with versions in `static/vendor/VERSIONS.md`.
 

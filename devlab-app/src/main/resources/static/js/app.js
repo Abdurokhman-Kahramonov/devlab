@@ -84,7 +84,7 @@
     currentVm = vm;
     el.textContent = "";
     term = new window.Terminal({ cursorBlink: true, fontSize: 14, convertEol: false,
-      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: { background: "#0d1117" } });
+      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: { background: "#1a101c", foreground: "#e9dde4", cursor: "#e9dde4" } });
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);
