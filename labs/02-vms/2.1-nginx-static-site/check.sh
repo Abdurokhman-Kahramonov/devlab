@@ -30,15 +30,20 @@ check "the stock \"Welcome to nginx\" page is gone" '
     done
   done'
 # A file the check drops into /var/www/acme comes back over HTTP only if nginx really serves that
-# folder, whatever the config looks like. The trap removes it again, so Check can run any time.
+# folder, whatever the config looks like; a link or a bind mount of ~/site-src there doesn't count.
+# The trap removes the file again, so Check can run any time.
 check "nginx serves the site from /var/www/acme (not from your home folder)" '
-  test -d /var/www/acme && test ! -L /var/www/acme || exit 1
+  test -d /var/www/acme && test ! -L /var/www/acme && ! mountpoint -q /var/www/acme || exit 1
   name=devlab-probe-$RANDOM$RANDOM.txt
   trap "rm -f /var/www/acme/$name" EXIT
   echo "$name" > "/var/www/acme/$name" && chmod 644 "/var/www/acme/$name" || exit 1
   test "$(curl -fs -m 5 "http://localhost/$name")" = "$name"'
 check "nothing in /var/www/acme can be changed by every user (no world-writable files)" \
   'test -d /var/www/acme && test -z "$(find /var/www/acme ! -type l -perm -o+w -print -quit)"'
-check "the site also works on web1's own address (http://$WEB1_IP/), not only on localhost" \
-  'test -n "$WEB1_IP" && cmp -s <(curl -fs -m 5 "http://$WEB1_IP/") "$SRC/index.html"'
+if [ -n "$WEB1_IP" ]; then
+  check "the site also works on web1's own address (http://$WEB1_IP/), not only on localhost" \
+    'cmp -s <(curl -fs -m 5 "http://$WEB1_IP/") "$SRC/index.html"'
+else
+  check "the site also works on web1's own address (devlab could not find web1's address)" 'false'
+fi
 finish

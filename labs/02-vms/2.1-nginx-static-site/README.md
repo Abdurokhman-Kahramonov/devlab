@@ -23,9 +23,9 @@ pages.
   from `~/site-src`.
 - `http://localhost/missing` answers with status 404 and exactly the content of `404.html`.
 - The "Welcome to nginx" page is gone, whatever name or address is asked for.
-- nginx serves the site from the folder `/var/www/acme` (a real folder, not a link to your home
-  folder). To test this, the check puts a small file there for a moment, fetches it over HTTP, and
-  deletes it again.
+- nginx serves the site from the folder `/var/www/acme`: a real folder of its own, not a link and
+  not another folder mounted there. To test this, the check puts a small file there for a moment,
+  fetches it over HTTP, and deletes it again.
 - Nothing in `/var/www/acme` is world-writable.
 - The site also works on web1's own network address (shown by `hostname -I`), not only on
   `localhost`.

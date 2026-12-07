@@ -167,6 +167,20 @@ other. Pipe it into `grep` to see which headers are set:
 sudo nginx -T 2>/dev/null | grep proxy_set_header
 ```
 
+One rule catches many people: `proxy_set_header` lines can sit in `http { … }`, `server { … }` or
+`location { … }`, but a level that has **any** of its own **replaces** all the ones from outside.
+With `include proxy_params;` in `server` and one `proxy_set_header` line in `location /`, requests
+to `/` get only that one line. Keep all of them at one level. And `nginx -T` shows the files, not
+what is running: after a change, test and reload.
+
+```quiz
+`server` has `include proxy_params;`, and `location /` has `proxy_set_header X-Real-IP $remote_addr;`. Which headers does a request to `/` get from these lines?
+- [x] Only `X-Real-IP`
+- [ ] All four from `proxy_params`, plus `X-Real-IP`
+- [ ] None
+> A level with its own proxy_set_header lines doesn't inherit any from the levels around it.
+```
+
 ```quiz
 Behind nginx, an app logs every visitor as `127.0.0.1`. What fixes that?
 - [x] nginx sends the visitor's address in a header like `X-Real-IP`, and the app reads it

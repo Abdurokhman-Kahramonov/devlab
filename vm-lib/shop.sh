@@ -47,7 +47,7 @@ devlab_port_8080_is_service() {
 devlab_wait_shop() {
   local secs=${1:-120}
   for _ in $(seq "$secs"); do
-    if curl -fs localhost:8080/actuator/health >/dev/null; then
+    if curl -fs -m 5 localhost:8080/actuator/health >/dev/null; then
       return 0
     fi
     sleep 1
