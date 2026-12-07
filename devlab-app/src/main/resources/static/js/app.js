@@ -3,8 +3,27 @@
   "use strict";
 
   // ---------------------------------------------------------------- jobs
+  var machineBefore = null;
+
+  /** Shows "Working..." on the state pill while a job runs; afterwards the page-load state again. */
+  function setMachineBusy(busy) {
+    var pill = document.querySelector(".machine-state");
+    if (!pill) return;
+    if (busy) {
+      if (!machineBefore) machineBefore = { cls: pill.className, text: pill.textContent };
+      pill.className = "machine-state busy";
+      pill.textContent = pill.dataset.busy;
+    } else if (machineBefore && machineBefore.cls.indexOf("busy") < 0) {
+      pill.className = machineBefore.cls;
+      pill.textContent = machineBefore.text;
+    } else {
+      pill.hidden = true; // loaded mid-job: the real state is only known after a reload
+    }
+  }
+
   function setJobButtons(disabled) {
     document.querySelectorAll(".job-btn").forEach(function (b) { b.disabled = disabled; });
+    setMachineBusy(disabled);
   }
 
   function attachLogPanel(panel) {
@@ -174,7 +193,7 @@
         if (n === current) d.setAttribute("aria-current", "step"); else d.removeAttribute("aria-current");
       });
       // Reaching the last step counts as "read": the Learn tab gets its check mark.
-      if (last) { remember(key + "learned", "1"); learnTab.classList.add("done"); }
+      if (last && !learn.hidden) { remember(key + "learned", "1"); learnTab.classList.add("done"); }
       remember(key + "step", String(current));
       if (scroll) pane.scrollTop = 0;
     }
@@ -189,9 +208,11 @@
       d.addEventListener("click", function () { showStep(parseInt(d.dataset.goto, 10), true); });
     });
     // A small heading on every quiz (the renderer only knows the question itself).
-    learn.querySelectorAll(".quiz").forEach(function (q) {
+    learn.querySelectorAll(".quiz").forEach(function (q, n) {
       var label = document.createElement("p");
       label.className = "quiz-label";
+      label.id = "quiz-label-" + n;
+      q.setAttribute("aria-labelledby", label.id);
       label.textContent = learn.dataset.quizLabel;
       q.insertBefore(label, q.firstChild);
     });
@@ -250,6 +271,7 @@
     var pct = 45;
 
     function set(value, save) {
+      if (!isFinite(value)) return;
       pct = Math.max(25, Math.min(70, value));
       lesson.style.setProperty("--left", pct + "%");
       divider.setAttribute("aria-valuenow", String(Math.round(pct)));
@@ -260,6 +282,7 @@
     divider.setAttribute("aria-valuemax", "70");
     set(parseFloat(recall("devlab:split")) || 45, false);
     divider.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
       divider.setPointerCapture(e.pointerId);
       lesson.classList.add("resizing");
     });
@@ -268,13 +291,16 @@
       var box = lesson.getBoundingClientRect();
       set((e.clientX - box.left) * 100 / box.width, false);
     });
-    divider.addEventListener("pointerup", function () {
+    // Fires after pointerup and also when capture is lost (alt-tab, touch cancel): always clean up.
+    divider.addEventListener("lostpointercapture", function () {
       lesson.classList.remove("resizing");
       set(pct, true);
     });
     divider.addEventListener("keydown", function (e) {
       if (e.key === "ArrowLeft") { set(pct - 2, true); e.preventDefault(); }
       if (e.key === "ArrowRight") { set(pct + 2, true); e.preventDefault(); }
+      if (e.key === "Home") { set(25, true); e.preventDefault(); }
+      if (e.key === "End") { set(70, true); e.preventDefault(); }
     });
   }
 

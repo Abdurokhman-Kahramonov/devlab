@@ -101,7 +101,7 @@ button, .button {
   transition: background 0.15s, border-color 0.15s, filter 0.15s;
 }
 /* Plain buttons get a hover background; tabs and coloured buttons keep theirs and only brighten. */
-button:not(.primary):not(.tab):not(.lesson-tab):hover:not(:disabled), .button:not(.primary):hover { background: var(--panel); }
+button:not(.primary):not(.tab):not(.lesson-tab):not(.step-dot):hover:not(:disabled), .button:not(.primary):hover { background: var(--panel); }
 button.primary, .button.primary { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); }
 button.primary:hover:not(:disabled), .button.primary:hover { filter: brightness(1.1); }
 button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
@@ -198,8 +198,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .pane { min-height: 0; overflow: auto; }
 .pane.left { padding: 1.1rem 1.75rem 0; background: var(--surface); }
 .pane.right { display: flex; flex-direction: column; background: var(--term-bg); }
-.divider { cursor: col-resize; background: var(--border); border-left: 1px solid var(--border-strong); touch-action: none; }
+.divider { position: relative; cursor: col-resize; background: var(--panel); border-left: 1px solid var(--border-strong); touch-action: none; }
+/* A grip in the middle, so the divider reads as something to drag. */
+.divider::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 2.5rem; transform: translate(-50%, -50%);
+  border-radius: 999px; background: var(--muted);
+}
 .divider:hover, .divider:focus-visible, .lesson.resizing .divider { background: var(--accent-bg); }
+.divider:hover::after, .divider:focus-visible::after, .lesson.resizing .divider::after { background: var(--accent-fg); }
 
 .lesson-head { margin-bottom: 1rem; }
 .back-link { display: inline-block; color: var(--muted); text-decoration: none; font-size: 0.9rem; margin-bottom: 0.35rem; }
@@ -208,7 +214,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .chip.sc-IN_PROGRESS { color: var(--warn); background: var(--warn-soft); }
 .chip.sc-COMPLETED { color: var(--ok); background: var(--ok-soft); }
 .tip { margin: 0.75rem 0 0; font-size: 0.9rem; color: var(--muted); }
-.tip::before { content: "\2139\FE0E"; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; margin-right: 0.4rem;
+.tip::before { content: "\2139\FE0E"; content: "\2139\FE0E" / ""; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; margin-right: 0.4rem;
   border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 700; }
 
 /* Reading text: a bit larger, with comfortable line length. */
@@ -243,16 +249,19 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .lesson-tab.active .step-badge { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); }
 .lesson-tab.done .step-badge { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); font-size: 0; }
 .lesson-tab.done .step-badge::after { content: "\2713"; font-size: 0.8rem; }
+.lesson-tab:not(.done) .done-note { display: none; }
 .stepper-line { flex: 0 1 2.5rem; height: 2px; background: var(--border-strong); }
 
-.step-head { display: flex; justify-content: space-between; gap: 1rem; }
-.step-dots { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0 0.5rem; }
+.step-head { display: flex; justify-content: space-between; gap: 1rem; max-width: var(--read-width); }
+.step-dots { display: flex; flex-wrap: wrap; gap: 0 0.35rem; margin: 0.15rem 0 0.25rem; }
+/* The visible bar is the content box; the padding makes it easier to click. */
 .step-dot {
-  width: 1.6rem; height: 0.4rem; padding: 0; border: 0; border-radius: 999px; background: var(--border-strong);
+  width: 1.6rem; height: 1.2rem; padding: 0.4rem 0; border: 0; border-radius: 999px;
+  background: var(--muted); background-clip: content-box;
 }
-.step-dot.done { background: var(--accent-bg); opacity: 0.55; }
-.step-dot.current { background: var(--accent-bg); }
-.step-dot:hover:not(.current) { opacity: 1; background: var(--accent); }
+.step-dot.done { background-color: var(--accent); }
+.step-dot.current { width: 2.4rem; background-color: var(--accent-bg); }
+.step-dot:hover:not(.current) { background-color: var(--accent); }
 .tutorial-step h2 { margin-top: 0.75rem; font-size: 1.4rem; }
 .tutorial-intro { padding-bottom: 0.25rem; border-bottom: 1px dashed var(--border); }
 .step-nav {
@@ -273,7 +282,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .run-block code::before { content: "$ "; color: #7ee787; user-select: none; }
 .run-btn { flex: none; }
-.run-btn::before { content: "\25B6\FE0E  "; font-size: 0.7em; }
+.run-btn::before { content: "\25B6\FE0E  "; content: "\25B6\FE0E  " / ""; font-size: 0.7em; }
 .run-btn.ran { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
 .run-note { flex: 1 1 100%; color: #9da7b3; }
 .run-note:empty { display: none; }

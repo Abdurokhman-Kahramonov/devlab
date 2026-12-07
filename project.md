@@ -525,9 +525,10 @@ cloud-init/       # rendered cloud-init files per VM
      Learn shows step dots to jump between steps and gets a ✓ once its last step was reached.
    - Right: terminal with one tab per VM in `lab.vms`; before Start, a card says the lab machine is
      off and to press Start.
-   - Bottom bar: the machine state (Running / Stopped / Working…), **Start**, **Check**, **Reset**
-     (the one that matters now is the primary button), a line of help, plus `links` buttons when
-     running. Hints are revealed one by one on the Practice tab.
+   - Bottom bar: the machine state (Running / Stopped, as of page load; Working… while a job runs),
+     **Start**, **Check**, **Reset** (the one that matters now is the primary button) and a line of
+     help. `links` buttons sit in the terminal tab strip when their VM runs. Hints are revealed one
+     by one on the Practice tab.
    - Start/Reset show a live log panel (SSE) until done.
 4. **VMs** (`/vms`) — devlab VMs, state, IP, memory; Stop / Stop all.
 5. **Settings** (`/settings`) — profile, language, data folder path, "delete all devlab VMs".

@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.MessageSource;
@@ -85,17 +84,16 @@ public class LabController {
   }
 
   /** The recommended labs the learner hasn't completed yet; done ones aren't worth a note. */
-  static List<String> missingRequires(List<String> requires, Course course) {
-    if (requires.isEmpty()) {
-      return requires;
-    }
-    Set<String> done =
+  static List<Course.LabSummary> missingRequires(List<String> requires, Course course) {
+    Map<String, Course.LabSummary> byId =
         course.modules().stream()
             .flatMap(m -> m.labs().stream())
-            .filter(l -> l.status() == LabStatus.COMPLETED)
-            .map(Course.LabSummary::id)
-            .collect(Collectors.toSet());
-    return requires.stream().filter(r -> !done.contains(r)).toList();
+            .collect(Collectors.toMap(Course.LabSummary::id, l -> l, (x, y) -> x));
+    // Unknown ids can't happen in linted content; they are skipped rather than shown as links.
+    return requires.stream()
+        .map(byId::get)
+        .filter(l -> l != null && l.status() != LabStatus.COMPLETED)
+        .toList();
   }
 
   @PostMapping("/labs/{id}/start")
