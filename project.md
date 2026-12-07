@@ -547,7 +547,8 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/` | Course map |
-| GET | `/labs/{id}` | Lesson page |
+| GET | `/course/hero-machine?lab={id}` | Course hero's machine sentence (fragment, loaded by HTMX) |
+| GET | `/labs/{id}` | Lesson page; `?tab=learn` or `?tab=practice` opens that tab |
 | POST | `/labs/{id}/start` | Start job → returns log panel fragment |
 | POST | `/labs/{id}/reset` | Reset job → log panel fragment |
 | POST | `/labs/{id}/check` | Run check → results fragment |

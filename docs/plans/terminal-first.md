@@ -31,6 +31,9 @@ step the owner checks it in the browser before the next one starts.
   `--ok` dot (`LabStatus.COMPLETED`).
 - **Start is renamed "Start machine"** ("Start machines" for two VMs). It creates or boots the
   lab's VMs and, the first time, runs the lab setup; it does not start a timer.
+- **Hero text when the VM is off:** "{vm} isn't running; you start it from the lab." instead of
+  the spec's "{vm} will start when you open the lab": opening a lab does not boot its VMs, Start
+  machine does.
 - **`p` shortcut** on the course page opens the hero lab (ignored while typing in a field).
 - **The drag divider from `ui-refresh.md` step 2 is removed**; the spec's flex sizes replace it.
 - **Colours not in the spec:** `--warn` and `--bad` are still needed (Setup checks, failed

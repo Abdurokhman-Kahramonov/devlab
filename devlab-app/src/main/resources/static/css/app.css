@@ -229,7 +229,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .hero-card.all-done { border-left-color: var(--ok); }
 .hero-text { margin: 0; }
-.lab-num, .lab-id { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-right: 0.3rem; }
+.lab-num { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-right: 0.3rem; }
 
 /* --- course page (spec 4): one column, the hero, then each track's labs --- */
 .course { max-width: 760px; margin: 0 auto; padding: 88px 32px 96px; }

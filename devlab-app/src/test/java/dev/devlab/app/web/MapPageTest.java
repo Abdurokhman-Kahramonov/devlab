@@ -108,7 +108,7 @@ class MapPageTest {
         .contains("<h1 id=\"hero-h\">1.2-b</h1>")
         .contains("Lab 1.2 in Module 1.")
         .contains(">Continue the lesson</span>")
-        .contains("aria-keyshortcuts=\"p\"")
+        .contains("aria-keyshortcuts=\"p\" href=\"/labs/1.2-b?tab=learn\"")
         .contains("href=\"/labs/1.2-b?tab=learn\">Review lesson</a>")
         .contains("hx-get=\"/course/hero-machine?lab=1.2-b\"")
         .contains("data-steps=\"3\"")
@@ -166,6 +166,7 @@ class MapPageTest {
         .thenReturn(detail("1.1-a", List.of("lab1", "lab2"), 0));
 
     assertThat(get("/?skipSetup=true"))
+        .contains("aria-keyshortcuts=\"p\" href=\"/labs/1.1-a\"")
         .contains(">Open lab1 and lab2 and practice</span>")
         .contains("data-steps=\"0\"")
         .doesNotContain("Review lesson");
@@ -192,5 +193,9 @@ class MapPageTest {
     when(engine.vms()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
     assertThat(get("/course/hero-machine?lab=1.1-a"))
         .contains("lab1 isn&#39;t running; you start it from the lab.");
+
+    // No Multipass: no sentence, and no error for the page to log.
+    when(engine.vms()).thenThrow(new dev.devlab.core.vm.VmException("multipass not found"));
+    assertThat(get("/course/hero-machine?lab=1.1-a").strip()).isEmpty();
   }
 }

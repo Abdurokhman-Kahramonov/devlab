@@ -268,6 +268,8 @@
     // ?tab=learn (the course page's "Review lesson") wins over the saved tab, and is saved.
     var asked = new URLSearchParams(location.search).get("tab");
     var savedTab = asked === "learn" || asked === "practice" ? asked : recall(key + "tab");
+    // Used once: Start and Reset reload the page, which must keep the tab the learner is on now.
+    if (asked) history.replaceState(null, "", location.pathname + location.hash);
     var activeTab = document.querySelector(".lesson-tab.active").dataset.tab;
     showTab(savedTab === "learn" || savedTab === "practice" ? savedTab : activeTab, true);
     showStep(parseInt(recall(key + "step"), 10) || 0, false);
@@ -370,15 +372,17 @@
     var lesson = hero.querySelector("[data-hero-lesson]");
     var button = hero.querySelector("[data-hero-btn]");
     var link = hero.querySelector("[data-hero-link]");
-    var step = parseInt(recall(key + "step"), 10);
-    if (recall(key + "learned") === "1" || recall(key + "tab") === "practice") {
-      lesson.textContent = hero.dataset.learned;
+    var total = parseInt(hero.dataset.steps, 10);
+    var step = Math.min(parseInt(recall(key + "step"), 10), total - 1); // the tutorial may have shrunk
+    var learned = recall(key + "learned") === "1";
+    if (learned || recall(key + "tab") === "practice") {
+      // On Practice last time: go back there. Only say "read" when the last step was reached.
+      lesson.textContent = learned ? hero.dataset.learned : "";
       button.textContent = hero.dataset.btnPractice;
       link.href = link.pathname + "?tab=practice";
     } else if (step > 0) {
       lesson.textContent = hero.dataset.onStep.replace("{n}", String(step + 1));
       button.textContent = hero.dataset.btnLesson;
-      link.href = link.pathname + "?tab=learn";
     }
   }
 
@@ -388,7 +392,8 @@
     if (!link) return;
     document.addEventListener("keydown", function (e) {
       if (e.key !== "p" && e.key !== "P") return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.repeat) return;
+      if (e.isComposing || e.keyCode === 229) return; // an input method is composing
       var t = e.target;
       if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
       e.preventDefault();

@@ -61,6 +61,25 @@ class NextLabTest {
   }
 
   @Test
+  void equalOrUnknownStartTimes_courseOrderWins() {
+    var same = java.time.Instant.parse("2026-12-01T10:00:00Z");
+    var tie =
+        PageController.nextLab(
+            course(
+                lab("1.1-a", LabStatus.IN_PROGRESS, same),
+                lab("1.2-b", LabStatus.IN_PROGRESS, same),
+                lab("1.3-c", LabStatus.IN_PROGRESS, null)));
+    var unknown =
+        PageController.nextLab(
+            course(
+                lab("1.1-a", LabStatus.IN_PROGRESS, null),
+                lab("1.2-b", LabStatus.IN_PROGRESS, null)));
+
+    assertThat(tie.get().lab().id()).isEqualTo("1.1-a");
+    assertThat(unknown.get().lab().id()).isEqualTo("1.1-a");
+  }
+
+  @Test
   void afterSomeAreDone_pointsToTheNextNotStarted() {
     var next =
         PageController.nextLab(

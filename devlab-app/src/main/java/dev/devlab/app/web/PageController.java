@@ -10,12 +10,12 @@ import dev.devlab.core.model.LabStatus;
 import dev.devlab.core.model.LocalizedText;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
-import java.util.Comparator;
+import dev.devlab.core.vm.VmException;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -42,7 +42,7 @@ public class PageController {
    * The course page's hero: the lab to do now, its module, its VMs and how many lesson steps it has
    * (0 without a tutorial). The browser adds where the learner is in the lesson.
    */
-  public record Hero(LabSummary lab, Kind kind, LocalizedText module, List<String> vms, int steps) {
+  public record Hero(LabSummary lab, LocalizedText module, List<String> vms, int steps) {
 
     /** The lab number, e.g. "1.2" of "1.2-disk-full". */
     public String number() {
@@ -68,19 +68,15 @@ public class PageController {
       return "redirect:/setup";
     }
     Course course = engine.course();
-    Map<Integer, Integer> percent = new LinkedHashMap<>();
     Map<Integer, Long> done = new LinkedHashMap<>();
     for (CourseModule m : course.modules()) {
-      long d = m.labs().stream().filter(l -> l.status() == LabStatus.COMPLETED).count();
-      done.put(m.info().id(), d);
-      percent.put(m.info().id(), m.labs().isEmpty() ? 0 : (int) (100 * d / m.labs().size()));
+      done.put(
+          m.info().id(), m.labs().stream().filter(l -> l.status() == LabStatus.COMPLETED).count());
     }
     NextLab next = nextLab(course).orElse(null);
     model.addAttribute("course", course);
-    model.addAttribute("percent", percent);
     model.addAttribute("done", done);
     boolean anyLabs = course.modules().stream().anyMatch(m -> !m.labs().isEmpty());
-    model.addAttribute("next", next);
     model.addAttribute("hero", next == null ? null : hero(course, next, locale));
     model.addAttribute("allDone", next == null && anyLabs);
     model.addAttribute("active", "map");
@@ -89,17 +85,22 @@ public class PageController {
 
   /**
    * The hero's machine sentence ("lab1 is up and waiting."), loaded by the course page after it
-   * renders so the page never waits for Multipass. When Multipass fails the request fails and the
-   * page keeps its sentence without this part.
+   * renders so the page never waits for Multipass. When Multipass can't answer, the sentence simply
+   * goes without this part (an empty fragment, not an error logged on every course-page load).
    */
   @GetMapping("/course/hero-machine")
   public String heroMachine(@RequestParam String lab, Locale locale, Model model) {
     List<String> names = engine.lab(lab, locale).lab().definition().vms();
-    List<String> running =
-        engine.vms().stream()
-            .filter(v -> v.state() == VmState.RUNNING)
-            .map(VmStatus::name)
-            .toList();
+    List<String> running;
+    try {
+      running =
+          engine.vms().stream()
+              .filter(v -> v.state() == VmState.RUNNING)
+              .map(VmStatus::name)
+              .toList();
+    } catch (VmException e) {
+      return "fragments/hero-machine :: none";
+    }
     model.addAttribute("machineNames", names);
     model.addAttribute("machinesUp", !names.isEmpty() && running.containsAll(names));
     return "fragments/hero-machine :: machine";
@@ -114,7 +115,11 @@ public class PageController {
             .orElse(null);
     LabDetail detail = engine.lab(next.lab().id(), locale);
     int steps = detail.tutorial() == null ? 0 : Tutorial.parse(detail.tutorial()).steps().size();
-    return new Hero(next.lab(), next.kind(), module, detail.lab().definition().vms(), steps);
+    return new Hero(next.lab(), module, detail.lab().definition().vms(), steps);
+  }
+
+  private static boolean later(Instant a, Instant b) {
+    return a != null && (b == null || a.isAfter(b));
   }
 
   /** The lab number, e.g. "1.2" of "1.2-disk-full". */
@@ -130,20 +135,17 @@ public class PageController {
    */
   static Optional<NextLab> nextLab(Course course) {
     var labs = course.modules().stream().flatMap(m -> m.labs().stream()).toList();
-    Optional<LabSummary> inProgress =
-        labs.stream()
-            .filter(l -> l.status() == LabStatus.IN_PROGRESS)
-            .max(
-                Comparator.comparing(
-                    LabSummary::startedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
-            // max keeps the last of equal elements; prefer course order when times are equal.
-            .flatMap(latest ->
-                labs.stream()
-                    .filter(l -> l.status() == LabStatus.IN_PROGRESS)
-                    .filter(l -> Objects.equals(l.startedAt(), latest.startedAt()))
-                    .findFirst());
-    if (inProgress.isPresent()) {
-      return Optional.of(new NextLab(inProgress.get(), Kind.CONTINUE));
+    // Only a strictly later start replaces the pick, so on equal (or unknown) times the
+    // first in course order stays.
+    LabSummary latest = null;
+    for (LabSummary l : labs) {
+      if (l.status() == LabStatus.IN_PROGRESS
+          && (latest == null || later(l.startedAt(), latest.startedAt()))) {
+        latest = l;
+      }
+    }
+    if (latest != null) {
+      return Optional.of(new NextLab(latest, Kind.CONTINUE));
     }
     boolean anyDone = labs.stream().anyMatch(l -> l.status() == LabStatus.COMPLETED);
     return labs.stream()

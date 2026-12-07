@@ -75,7 +75,7 @@ class PagesTest {
     assertThat(body)
         .contains("<section class=\"hero\"")
         .contains(
-            "class=\"hero-btn\" data-hero-link aria-keyshortcuts=\"p\" href=\"/labs/1.1-demo\"")
+            "class=\"hero-btn\" data-hero-link aria-keyshortcuts=\"p\" href=\"/labs/1.1-demo?tab=learn\"")
         .contains("0 of 1 done")
         .contains("href=\"/labs/1.1-demo\" aria-current=\"step\"");
   }
