@@ -18,7 +18,7 @@
       <span th:unless="${#lists.isEmpty(hero.vms)}" hx-trigger="load" hx-swap="outerHTML"
             th:attr="hx-get=@{/course/hero-machine(lab=${hero.lab.id})}"></span>
     </p>
-    <p class="hero-actions">
+    <p class="hero-links">
       <a class="hero-btn" data-hero-link aria-keyshortcuts="p" th:href="@{/labs/{id}(id=${hero.lab.id})}"><span data-hero-btn
          th:text="${hero.steps == 0} ? #{map.hero.btn.practice(${vmNames})} : (${hero.lab.status.name() == 'NOT_STARTED'} ? #{map.hero.btn.read} : #{map.hero.btn.lesson})">Continue the lesson</span>
         <kbd aria-hidden="true">P</kbd></a>
