@@ -87,7 +87,11 @@ class PagesTest {
         .doesNotContain("brand-mark");
     assertThat(get("/vms").body())
         .contains("href=\"/vms\" aria-current=\"page\"")
-        .doesNotContain("href=\"/\" aria-current");
+        .doesNotContain("href=\"/\" aria-current")
+        .doesNotContain("aria-current=\"\"");
+    // Error pages have the header and mark nothing.
+    var missing = get("/labs/9.9-nope");
+    assertThat(missing.body()).contains("class=\"topbar\"").doesNotContain("aria-current");
     // A lab is not the course page; step 4 gives the lab view its own top bar.
     assertThat(get("/labs/1.1-demo").body()).doesNotContain("aria-current=\"page\"");
   }

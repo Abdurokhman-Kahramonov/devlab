@@ -15,7 +15,7 @@
 <header th:fragment="header" class="topbar">
   <a class="brand" th:href="@{/}">devlab</a>
   <nav aria-label="Main">
-    <!-- aria-current marks the page you are on; it also drives the "active" look in app.css. -->
+    <!--/* aria-current marks the page you are on; it also drives the "active" look in app.css. */-->
     <a th:href="@{/}" th:aria-current="${active == 'map'} ? 'page'" th:text="#{nav.course}">Course</a>
     <a th:href="@{/vms}" th:aria-current="${active == 'vms'} ? 'page'" th:text="#{nav.vms}">VMs</a>
     <a th:href="@{/setup}" th:aria-current="${active == 'setup'} ? 'page'" th:text="#{nav.setup}">Setup</a>

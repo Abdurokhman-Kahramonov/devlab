@@ -169,7 +169,8 @@ code, pre { font-family: var(--font-mono); }
 .topbar nav a:hover { color: var(--text); }
 .topbar nav a[aria-current="page"] { color: var(--text); font-weight: 500; }
 @media (max-width: 600px) {
-  .topbar { padding: 0 16px; }
+  /* Some height of its own for when the nav wraps under the wordmark (focus rings stay visible). */
+  .topbar { padding: 8px 16px; }
   .topbar nav a { padding: 0 10px; }
 }
 
