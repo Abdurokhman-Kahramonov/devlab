@@ -73,10 +73,11 @@ class PagesTest {
     String body = get("/?skipSetup=true").body();
 
     assertThat(body)
-        .contains("<section class=\"hero-card\"")
-        .contains("class=\"button primary large\" href=\"/labs/1.1-demo\"")
+        .contains("<section class=\"hero\"")
+        .contains(
+            "class=\"hero-btn\" data-hero-link aria-keyshortcuts=\"p\" href=\"/labs/1.1-demo\"")
         .contains("0 of 1 done")
-        .contains("is-next");
+        .contains("href=\"/labs/1.1-demo\" aria-current=\"step\"");
   }
 
   @Test

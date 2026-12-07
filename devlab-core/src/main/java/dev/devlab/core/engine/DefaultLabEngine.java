@@ -101,13 +101,15 @@ public final class DefaultLabEngine implements LabEngine {
               .filter(l -> l.definition().module() == m.id())
               .map(l -> {
                 LabDefinition def = l.definition();
+                var progress = d.progress().get(def.id());
                 return new LabSummary(
                     def.id(),
                     def.title(),
                     def.difficulty(),
                     def.minutes(),
                     def.requires(),
-                    d.progress().get(def.id()).status());
+                    progress.status(),
+                    progress.startedAt());
               })
               .toList();
       modules.add(new CourseModule(m, labs));
