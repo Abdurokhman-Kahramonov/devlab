@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,10 +35,18 @@ public class LabController {
 
   private final LabEngine engine;
   private final MarkdownRenderer markdown;
+  private final TutorialRenderer tutorials;
+  private final MessageSource messages;
 
-  public LabController(LabEngine engine, MarkdownRenderer markdown) {
+  public LabController(
+      LabEngine engine,
+      MarkdownRenderer markdown,
+      TutorialRenderer tutorials,
+      MessageSource messages) {
     this.engine = engine;
     this.markdown = markdown;
+    this.tutorials = tutorials;
+    this.messages = messages;
   }
 
   @GetMapping("/labs/{id}")
@@ -51,12 +60,28 @@ public class LabController {
     model.addAttribute(
         "missingRequires", missingRequires(detail.lab().definition().requires(), engine.course()));
     model.addAttribute("readmeHtml", markdown.toHtml(detail.readme()));
+    TutorialRenderer.TutorialView tutorial =
+        detail.tutorial() == null
+            ? null
+            : tutorials.render(
+                detail.tutorial(),
+                new TutorialRenderer.Labels(messages.getMessage("tutorial.run", null, locale)));
+    model.addAttribute("tutorial", tutorial);
+    model.addAttribute("openTab", openTab(tutorial != null, detail.progress().status()));
     model.addAttribute("vms", vms);
     model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
     model.addAttribute("links", links);
     model.addAttribute("job", engine.jobs().running().orElse(null));
     model.addAttribute("active", "map");
     return "lesson";
+  }
+
+  /**
+   * A new lab opens on Learn, so the learner reads before the task; once started, on Practice. The
+   * browser remembers the learner's own choice per lab and overrides this.
+   */
+  static String openTab(boolean hasTutorial, LabStatus status) {
+    return hasTutorial && status == LabStatus.NOT_STARTED ? "learn" : "practice";
   }
 
   /** The recommended labs the learner hasn't completed yet; done ones aren't worth a note. */

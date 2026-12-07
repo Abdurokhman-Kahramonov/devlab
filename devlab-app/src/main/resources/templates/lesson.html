@@ -4,28 +4,59 @@
 <body class="lesson-page">
 <header th:replace="~{layout :: header}"></header>
 <main class="lesson" th:attr="data-lab-id=${lab.id}">
-  <section class="pane left" aria-label="Task">
+  <section class="pane left" aria-label="Lesson">
     <p class="muted small">
       <span th:text="#{${'difficulty.' + lab.difficulty}}">Easy</span> ·
       <span th:text="#{lab.minutes(${lab.minutes})}">10 min</span> ·
       <span th:text="#{${'status.' + detail.progress.status}}">Not started</span>
     </p>
     <p class="note" th:unless="${#lists.isEmpty(missingRequires)}" th:text="#{lab.requires(${#strings.listJoin(missingRequires, ', ')})}">Recommended first</p>
-    <article class="readme" th:utext="${readmeHtml}">README</article>
 
-    <section th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
-      <h2 id="hints-h" th:text="#{lab.hints}">Hints</h2>
-      <div id="hints">
-        <button type="button" class="secondary"
-                th:attr="hx-get=@{/labs/{id}/hints/1(id=${lab.id})}" hx-target="this" hx-swap="outerHTML"
-                th:text="#{lab.hint(1)}">Show hint 1</button>
+    <div class="lesson-tabs" role="tablist" th:if="${tutorial != null}">
+      <button type="button" role="tab" class="lesson-tab" data-tab="learn" aria-controls="learn"
+              th:classappend="${openTab == 'learn'} ? 'active'" th:text="#{tutorial.learnTab}">1 · Learn</button>
+      <button type="button" role="tab" class="lesson-tab" data-tab="practice" aria-controls="practice"
+              th:classappend="${openTab == 'practice'} ? 'active'" th:text="#{tutorial.practiceTab}">2 · Practice</button>
+    </div>
+
+    <section id="learn" class="learn" role="tabpanel" th:if="${tutorial != null}" th:hidden="${openTab != 'learn'}"
+             th:attr="data-start-first=#{tutorial.startFirst},data-ran=#{tutorial.ran},data-right=#{tutorial.right},data-wrong=#{tutorial.wrong}">
+      <div class="step-head">
+        <span class="step-count muted small" aria-live="polite"
+              th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}" th:attr="data-step-label=${it.index}"
+              th:text="#{tutorial.step(${it.count}, ${it.size})}">Step 1 of 5</span>
+        <span class="muted small" th:text="#{tutorial.read(${tutorial.minutes})}">About 5 min of reading</span>
       </div>
+      <div class="step-progress" aria-hidden="true"><span></span></div>
+      <article class="readme tutorial-step" th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}"
+               th:attr="data-step=${it.index}">
+        <h2 th:utext="${s.titleHtml}">Step title</h2>
+        <div th:utext="${s.html}">Step text</div>
+      </article>
+      <nav class="step-nav">
+        <button type="button" class="secondary" data-step-back th:text="#{tutorial.back}">Back</button>
+        <button type="button" class="primary" data-step-next th:text="#{tutorial.next}">Next</button>
+        <button type="button" class="primary" data-to-practice hidden th:text="#{tutorial.toPractice}">Go to practice</button>
+      </nav>
     </section>
 
-    <section aria-labelledby="results-h">
-      <h2 id="results-h" th:text="#{lab.results}">Check results</h2>
-      <div id="check-results" aria-live="polite"></div>
-    </section>
+    <div id="practice" role="tabpanel" th:hidden="${openTab != 'practice'}">
+      <article class="readme" th:utext="${readmeHtml}">README</article>
+
+      <section th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
+        <h2 id="hints-h" th:text="#{lab.hints}">Hints</h2>
+        <div id="hints">
+          <button type="button" class="secondary"
+                  th:attr="hx-get=@{/labs/{id}/hints/1(id=${lab.id})}" hx-target="this" hx-swap="outerHTML"
+                  th:text="#{lab.hint(1)}">Show hint 1</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="results-h">
+        <h2 id="results-h" th:text="#{lab.results}">Check results</h2>
+        <div id="check-results" aria-live="polite"></div>
+      </section>
+    </div>
   </section>
 
   <section class="pane right" aria-label="Terminal">

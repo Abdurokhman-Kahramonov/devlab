@@ -7,6 +7,9 @@ spring:
     basename: messages
     encoding: UTF-8
     fallback-to-system-locale: false
+    # Every message goes through MessageFormat, so '' is one apostrophe even without arguments
+    # (Uzbek: O''rtacha).
+    always-use-message-format: true
   mvc:
     async:
       # SSE job logs can run for a long time (VM creation); JobController sets its own timeout.

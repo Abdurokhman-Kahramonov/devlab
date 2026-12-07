@@ -45,8 +45,17 @@
   var fit = null;
   var socket = null;
   var currentVm = null;
+  var encoder = new TextEncoder();
 
   function terminalEl() { return document.getElementById("terminal"); }
+
+  /** Types a command into the open terminal and presses Enter; false when no terminal is open. */
+  function typeIntoTerminal(command) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(encoder.encode(command + "\r"));
+    if (term) term.focus();
+    return true;
+  }
 
   function connect(vm) {
     var el = terminalEl();
@@ -65,7 +74,6 @@
       "&cols=" + term.cols + "&rows=" + term.rows;
     socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    var encoder = new TextEncoder();
     socket.onopen = function () { setEnded(false); term.focus(); };
     socket.onmessage = function (e) {
       term.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
@@ -116,9 +124,101 @@
     });
   }
 
+  // ---------------------------------------------------------------- tutorial (Learn / Practice)
+  // Tab and step are remembered per lab in localStorage, so a reload (after Start) keeps the place.
+  function remember(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* storage off: just don't remember */ }
+  }
+
+  function recall(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function initTutorial() {
+    var learn = document.getElementById("learn");
+    var lesson = document.querySelector(".lesson[data-lab-id]");
+    if (!learn || !lesson) return;
+    var key = "devlab:" + lesson.dataset.labId + ":";
+    var tabs = document.querySelectorAll(".lesson-tab");
+    var steps = learn.querySelectorAll(".tutorial-step");
+    var labels = learn.querySelectorAll("[data-step-label]");
+    var back = learn.querySelector("[data-step-back]");
+    var next = learn.querySelector("[data-step-next]");
+    var toPractice = learn.querySelector("[data-to-practice]");
+    var bar = learn.querySelector(".step-progress span");
+    var pane = document.querySelector(".pane.left");
+    var current = 0;
+
+    function showTab(name, save) {
+      tabs.forEach(function (t) {
+        var on = t.dataset.tab === name;
+        t.classList.toggle("active", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        document.getElementById(t.dataset.tab).hidden = !on;
+      });
+      if (save) remember(key + "tab", name);
+    }
+
+    function showStep(i, scroll) {
+      current = Math.max(0, Math.min(steps.length - 1, i));
+      steps.forEach(function (s, n) { s.hidden = n !== current; });
+      labels.forEach(function (l, n) { l.hidden = n !== current; });
+      var last = current === steps.length - 1;
+      back.disabled = current === 0;
+      next.hidden = last;
+      toPractice.hidden = !last;
+      bar.style.width = ((current + 1) * 100 / steps.length) + "%";
+      remember(key + "step", String(current));
+      if (scroll) pane.scrollTop = 0;
+    }
+
+    tabs.forEach(function (t) {
+      t.addEventListener("click", function () { showTab(t.dataset.tab, true); });
+    });
+    back.addEventListener("click", function () { showStep(current - 1, true); });
+    next.addEventListener("click", function () { showStep(current + 1, true); });
+    toPractice.addEventListener("click", function () { showTab("practice", true); pane.scrollTop = 0; });
+
+    learn.addEventListener("click", function (e) {
+      var run = e.target.closest(".run-btn");
+      if (run) {
+        var note = run.parentElement.querySelector(".run-note");
+        var sent = typeIntoTerminal(run.dataset.run);
+        note.textContent = sent ? learn.dataset.ran : learn.dataset.startFirst;
+        run.classList.toggle("ran", sent);
+        return;
+      }
+      var option = e.target.closest(".quiz-option");
+      if (option) answer(option);
+    });
+
+    function answer(option) {
+      var quiz = option.closest(".quiz");
+      if (quiz.classList.contains("solved")) return;
+      var feedback = quiz.querySelector(".quiz-feedback");
+      if (option.dataset.correct === "true") {
+        option.classList.add("right");
+        quiz.classList.add("solved");
+        feedback.textContent = learn.dataset.right;
+        var why = quiz.querySelector(".quiz-why");
+        if (why) why.hidden = false;
+      } else {
+        option.classList.add("wrong");
+        option.disabled = true;
+        feedback.textContent = learn.dataset.wrong;
+      }
+    }
+
+    var savedTab = recall(key + "tab");
+    if (savedTab === "learn" || savedTab === "practice") showTab(savedTab, false);
+    else showTab(document.querySelector(".lesson-tab.active").dataset.tab, false);
+    showStep(parseInt(recall(key + "step"), 10) || 0, false);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
+    initTutorial();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.
     document.body.addEventListener("htmx:beforeSwap", function (e) {

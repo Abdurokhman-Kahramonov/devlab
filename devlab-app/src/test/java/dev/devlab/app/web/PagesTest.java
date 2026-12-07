@@ -96,6 +96,22 @@ class PagesTest {
   }
 
   @Test
+  void lesson_newLabOpensOnLearn_withRunButtonsAndQuizzes() throws Exception {
+    String body = get("/labs/1.1-demo").body();
+
+    assertThat(body)
+        .contains("1 · Learn")
+        .contains("2 · Practice")
+        .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
+        .contains("<div id=\"practice\" role=\"tabpanel\" hidden=\"hidden\">")
+        .contains("Step 1 of 2")
+        .contains("<p>Welcome to the demo.</p>")
+        .contains("data-run=\"echo hello\">Run it</button>")
+        .contains("data-correct=\"true\">hello</button>")
+        .contains("data-start-first=\"Click Start at the bottom first");
+  }
+
+  @Test
   void lesson_showsLinks_onlyWhenTheirVmRuns() throws Exception {
     assertThat(get("/labs/1.1-demo").body()).doesNotContain("Open site");
 
@@ -139,7 +155,11 @@ class PagesTest {
       assertThat(post("/settings?profile=lite&language=uz").status()).isEqualTo(302);
 
       assertThat(get("/?skipSetup=true").body()).contains("Kurs").contains("Namuna mashq");
-      assertThat(get("/labs/1.1-demo").body()).contains("Namuna vazifa");
+      // Messages without arguments too: '' in the .properties file must show as one apostrophe.
+      assertThat(get("/labs/1.1-demo").body())
+          .contains("Namuna vazifa")
+          .contains("1 · O&#39;rganish")
+          .doesNotContain("&#39;&#39;");
       // No hints/1.uz.md: the English hint is shown.
       assertThat(get("/labs/1.1-demo/hints/1").body()).contains("First hint");
     } finally {

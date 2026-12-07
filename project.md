@@ -344,7 +344,32 @@ finish
 Never shown in the UI.
 
 ### 6.6 Languages
-UI and labs support English (`en`) and Uzbek (`uz`). README files: `README.md` (en, required), `README.uz.md` (optional). UI falls back to English when a translation is missing. UI strings live in Spring `messages.properties` / `messages_uz.properties`.
+UI and labs support English (`en`) and Uzbek (`uz`). README files: `README.md` (en, required), `README.uz.md` (optional); the same for `TUTORIAL.md` / `TUTORIAL.uz.md`. UI falls back to English when a translation is missing. UI strings live in Spring `messages.properties` / `messages_uz.properties`.
+
+### 6.7 Tutorial (`TUTORIAL.md`, decision D18)
+The lesson opens on **Learn** (this file), then **Practice** (`README.md`). Written in simple words
+for someone who has never seen the topic; it teaches every command the task needs without giving
+the answer away. Plain Markdown plus:
+- Each `## ` heading starts a **step** (one card on screen); text before the first one is the intro.
+- A ` ```run ` block holds one command; the UI shows a **Run** button that types it into the lab
+  terminal and presses Enter.
+- A ` ```quiz ` block: question line(s), then 2–5 options `- [x]` (right, exactly one) / `- [ ]`,
+  then an optional `> why` line shown after the right answer.
+
+~~~markdown
+## Where am I?
+`pwd` prints the folder you are in.
+```run
+pwd
+```
+```quiz
+What does `pwd` show?
+- [x] The folder you are in
+- [ ] Your password
+> pwd = "print working directory".
+```
+~~~
+`devlab lint` checks the run and quiz blocks and that there is at least one step.
 
 ---
 
@@ -487,7 +512,9 @@ cloud-init/       # rendered cloud-init files per VM
 1. **Setup** (`/setup`) — doctor results with ✅/❌, fix instructions, profile choice, language. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — modules as sections, labs as rows: status icon (not started / in progress / completed), title, difficulty, minutes. Progress bar per module.
 3. **Lesson** (`/labs/{id}`) — two panes:
-   - Left: rendered README, hints (revealed one by one), check results list.
+   - Left: two tabs, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
+     questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).
+     A lab not started yet opens on Learn; a lab without a tutorial shows Practice only.
    - Right: terminal with one tab per VM in `lab.vms`.
    - Bottom bar: **Start**, **Check**, **Hint**, **Reset**, plus `links` buttons when running.
    - Start/Reset show a live log panel (SSE) until done.
@@ -771,3 +798,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
 | D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |
+| D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. Quiz and step state live in the browser (`localStorage`). | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |
