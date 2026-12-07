@@ -296,9 +296,19 @@ class PagesTest {
 
   @Test
   void vmsPage_listsVms() throws Exception {
-    when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
+    when(vms.list())
+        .thenReturn(
+            List.of(
+                new VmStatus("lab1", VmState.STOPPED, null),
+                new VmStatus("lab2", VmState.RUNNING, "10.0.0.2")));
 
-    assertThat(get("/vms").body()).contains("lab1").contains("vm-STOPPED").contains(">Stopped<");
+    // A status dot (hollow when stopped, ok when running) with the state as text, not a pill.
+    assertThat(get("/vms").body())
+        .contains("<span class=\"vm-state\"><span")
+        .contains("<span class=\"vm-state dot-ok\"><span")
+        .contains(">Stopped</span>")
+        .contains(">Running</span>")
+        .doesNotContain("chip");
   }
 
   @Test

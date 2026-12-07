@@ -73,6 +73,36 @@ class ThemeContrastTest {
   }
 
   @Test
+  void stylesheet_usesOnlyTheThemeTokens_notTheOldNames() throws IOException {
+    String css;
+    try (InputStream in = ThemeContrastTest.class.getResourceAsStream("/static/css/app.css")) {
+      css = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    }
+    // The step 1 aliases are gone (terminal-first step 5); a leftover would silently resolve to
+    // nothing and lose its colour.
+    for (String old :
+        List.of(
+            "bg",
+            "fg",
+            "muted",
+            "panel",
+            "accent-bg",
+            "accent-fg",
+            "accent-soft",
+            "ok-soft",
+            "warn-soft",
+            "bad-soft",
+            "ok-fg",
+            "term-bg",
+            "radius",
+            "shadow",
+            "read-width",
+            "border-strong")) {
+      assertThat(css).as("var(--%s)", old).doesNotContain("var(--" + old + ")");
+    }
+  }
+
+  @Test
   void everyTheme_definesTheSameTokens() {
     var expected = THEMES.get("plum").get("dark").keySet();
     assertThat(expected).contains("bg-page", "text", "accent", "on-accent", "bg-terminal");
@@ -103,14 +133,6 @@ class ThemeContrastTest {
           check(failures, name + " " + mode, t, "on-accent", "accent");
           check(failures, name + " " + mode, t, "on-accent", "text");
           check(failures, name + " " + mode, t, "on-accent", "ok");
-          // Chips and notes: a status colour on its own solid soft tint (app.css --*-soft:
-          // 14% of the colour mixed onto --surface).
-          for (String fg : List.of("accent", "ok", "warn", "bad")) {
-            double ratio = contrast(t.get(fg), mix(t.get(fg), t.get("surface"), 0.14));
-            if (ratio < 4.5) {
-              failures.add("%s %s: %s on its soft tint is %.2f:1".formatted(name, mode, fg, ratio));
-            }
-          }
         }));
     // The terminal area is dark in both modes, so its text uses the dark values; xterm uses
     // ok, accent, warn and bad as its green, magenta, yellow and red.
@@ -129,17 +151,6 @@ class ThemeContrastTest {
     if (ratio < 4.5) {
       failures.add("%s: %s on %s is %.2f:1".formatted(where, fg, bg, ratio));
     }
-  }
-
-  /** CSS color-mix(in srgb, a share, b): per-channel interpolation of the sRGB values. */
-  static String mix(String a, String b, double share) {
-    StringBuilder out = new StringBuilder("#");
-    for (int i = 0; i < 3; i++) {
-      int ca = Integer.parseInt(a.substring(1 + 2 * i, 3 + 2 * i), 16);
-      int cb = Integer.parseInt(b.substring(1 + 2 * i, 3 + 2 * i), 16);
-      out.append("%02x".formatted(Math.round(ca * share + cb * (1 - share))));
-    }
-    return out.toString();
   }
 
   static double contrast(String a, String b) {
