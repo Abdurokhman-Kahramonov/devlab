@@ -1,6 +1,6 @@
 #cloud-config
 # Shared by every devlab VM (project.md 7.3). CloudInitRenderer adds devlab's SSH public key
-# (to root and every user below), the hostname, and /opt/devlab/lib/check.sh from vm-lib/.
+# (to root and every user below), the hostname, and the vm-lib/ helpers in /opt/devlab/lib/.
 
 users:
   - default

@@ -1,0 +1,7 @@
+#cloud-config
+# Module 2 database VM (db): pre-download PostgreSQL into apt's cache, without installing it, so it
+# is part of the `clean` snapshot (decision D21).
+runcmd:
+  - - bash
+    - -c
+    - source /opt/devlab/lib/apt.sh && devlab_apt_cache postgresql

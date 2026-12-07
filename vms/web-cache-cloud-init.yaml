@@ -1,0 +1,12 @@
+#cloud-config
+# Module 2 web VMs (web1, web2): pre-download the packages their labs install into apt's cache,
+# without installing them, so they are part of the `clean` snapshot (decision D21). Merged after
+# base-cloud-init.yaml; runcmd runs after the base packages, and Start waits for it to finish.
+# gunicorn: the command (it pulls in python3-gunicorn). postgresql-client: psql for 2.7.
+runcmd:
+  - - bash
+    - -c
+    - >-
+      source /opt/devlab/lib/apt.sh &&
+      devlab_apt_cache nginx openjdk-21-jre-headless python3-flask gunicorn restic lvm2
+      postgresql-client

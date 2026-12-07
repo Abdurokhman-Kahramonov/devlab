@@ -1,0 +1,7 @@
+#cloud-config
+# Module 2 load balancer / DNS VM (lb): pre-download the packages its labs install into apt's
+# cache, without installing them, so they are part of the `clean` snapshot (decision D21).
+runcmd:
+  - - bash
+    - -c
+    - source /opt/devlab/lib/apt.sh && devlab_apt_cache nginx dnsmasq
