@@ -71,6 +71,8 @@ class MapPageTest {
         .contains("Continue where you left off")
         .contains("<span>Continue</span>")
         .contains("href=\"/labs/1.2-b\" aria-current=\"step\"")
+        .doesNotContain("href=\"/labs/1.1-a\" aria-current")
+        .doesNotContain("href=\"/labs/1.3-c\" aria-current")
         .contains("1 of 3 done")
         .contains("aria-labelledby=\"module-1\"")
         .contains("aria-valuetext=\"1 of 3 done\"")
