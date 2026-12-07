@@ -86,7 +86,7 @@ class MapPageTest {
     assertThat(body)
         .contains("hero-card all-done")
         .contains("You finished every lab")
-        .doesNotContain("aria-current");
+        .doesNotContain("aria-current=\"step\"");
   }
 
   @Test

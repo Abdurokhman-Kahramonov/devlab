@@ -71,7 +71,7 @@ public class LabController {
     model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
     model.addAttribute("links", links);
     model.addAttribute("job", engine.jobs().running().orElse(null));
-    model.addAttribute("active", "map");
+    model.addAttribute("active", "lab");
     return "lesson";
   }
 

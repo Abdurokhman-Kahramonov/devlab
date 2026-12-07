@@ -155,19 +155,23 @@ code, pre { font-family: var(--font-mono); }
 .small { font-size: 0.85rem; }
 
 /* --- top bar --- */
+/* Spec 4 "Header": 64px, no border, same background as the page, wordmark left, nav right. */
 .topbar {
-  display: flex; align-items: center; gap: 2rem;
-  padding: 0.55rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem;
+  min-height: 64px; padding: 0 32px; background: var(--bg-page);
 }
-.brand { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 1.05rem; text-decoration: none; color: var(--fg); }
-.brand-mark {
-  display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: var(--radius-sm);
-  background: var(--accent-bg); color: var(--accent-fg); font: 600 0.75rem var(--font-mono);
+.brand { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); text-decoration: none; }
+.topbar nav { display: flex; flex-wrap: wrap; }
+.topbar nav a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
+  border-radius: var(--radius-md); font-size: 15px; color: var(--text-muted); text-decoration: none;
 }
-.topbar nav { display: flex; gap: 0.25rem; }
-.topbar nav a { text-decoration: none; color: var(--muted); padding: 0.3rem 0.8rem; border-radius: 999px; font-weight: 500; }
-.topbar nav a:hover { color: var(--fg); background: var(--panel); }
-.topbar nav a.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.topbar nav a:hover { color: var(--text); }
+.topbar nav a[aria-current="page"] { color: var(--text); font-weight: 500; }
+@media (max-width: 600px) {
+  .topbar { padding: 0 16px; }
+  .topbar nav a { padding: 0 10px; }
+}
 
 .page { max-width: 52rem; margin: 2.25rem auto 4rem; padding: 0 1.25rem; }
 .page-head h1 { margin: 0 0 0.35rem; }
