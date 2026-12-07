@@ -1,0 +1,26 @@
+id: 2.1-nginx-static-site
+module: 2
+order: 1
+title:
+  en: Publish a static site with nginx
+  uz: nginx bilan statik saytni joylashtiring
+difficulty: easy
+minutes: 25
+requires: [1.8-ports-and-firewall]
+profile: lite
+vms: [web1]
+setup:
+  on: web1
+  script: setup.sh
+  timeoutSeconds: 300
+check:
+  on: web1
+  script: check.sh
+  timeoutSeconds: 90
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the site
+    vm: web1
+    port: 80
+    path: /
+tags: [nginx, web-server, static-site, permissions]

@@ -1,0 +1,13 @@
+[Unit]
+Description=devlab shop
+After=network.target
+
+[Service]
+User=shop
+Environment=LOG_FORMAT=plain
+ExecStart=/usr/bin/java -jar /opt/shop/shop.jar
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

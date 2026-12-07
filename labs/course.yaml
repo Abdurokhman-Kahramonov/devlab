@@ -4,3 +4,6 @@ modules:
   - id: 1
     dir: 01-foundation
     title: { en: "Foundation", uz: "Poydevor" }
+  - id: 2
+    dir: 02-vms
+    title: { en: "Rented VMs", uz: "VM ijarasi" }

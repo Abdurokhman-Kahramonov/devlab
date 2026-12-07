@@ -1,0 +1,26 @@
+id: 2.2-reverse-proxy-shop
+module: 2
+order: 2
+title:
+  en: nginx as a reverse proxy for the shop
+  uz: Do'kon uchun nginx reverse proxy
+difficulty: medium
+minutes: 30
+requires: [2.1-nginx-static-site, 1.6-systemd-service]
+profile: lite
+vms: [web1]
+setup:
+  on: web1
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: web1
+  script: check.sh
+  timeoutSeconds: 360
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop (through nginx)
+    vm: web1
+    port: 80
+    path: /api/products
+tags: [nginx, reverse-proxy, systemd, drop-in]
