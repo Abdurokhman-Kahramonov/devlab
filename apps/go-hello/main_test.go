@@ -37,13 +37,19 @@ func TestUnknownPathIs404(t *testing.T) {
 	}
 }
 
-func TestPortFromEnv(t *testing.T) {
-	t.Setenv("PORT", "9090")
-	if got := addr(); got != ":9090" {
-		t.Fatalf("addr() = %q", got)
+func TestAddrFromEnv(t *testing.T) {
+	cases := []struct{ host, port, want string }{
+		{"", "9090", ":9090"},
+		{"", "", ":8080"},
+		{"127.0.0.1", "9001", "127.0.0.1:9001"},
+		{"127.0.0.1", "", "127.0.0.1:8080"},
+		{"::1", "9001", "[::1]:9001"},
 	}
-	t.Setenv("PORT", "")
-	if got := addr(); got != ":8080" {
-		t.Fatalf("addr() = %q", got)
+	for _, c := range cases {
+		t.Setenv("HOST", c.host)
+		t.Setenv("PORT", c.port)
+		if got := addr(); got != c.want {
+			t.Errorf("HOST=%q PORT=%q: addr() = %q, want %q", c.host, c.port, got, c.want)
+		}
 	}
 }

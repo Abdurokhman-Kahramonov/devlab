@@ -1,5 +1,6 @@
 // go-hello: the smallest web app devlab learners deploy (project.md 11).
-// GET / answers with the hostname, GET /health with {"status":"UP"}. The port comes from PORT.
+// GET / answers with the hostname, GET /health with {"status":"UP"}. It listens on HOST:PORT
+// (PORT defaults to 8080, an empty HOST means every interface).
 package main
 
 import (
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,12 +29,14 @@ func newMux(hostname string) *http.ServeMux {
 	return mux
 }
 
+// addr is HOST:PORT. HOST is optional: empty means every interface; HOST=127.0.0.1 keeps the app
+// reachable only through a reverse proxy on the same VM (lab 2.4, decision D22).
 func addr() string {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-	return ":" + port
+	return net.JoinHostPort(os.Getenv("HOST"), port)
 }
 
 func main() {

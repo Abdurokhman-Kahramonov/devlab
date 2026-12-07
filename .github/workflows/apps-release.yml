@@ -1,7 +1,8 @@
 name: apps-release
 
 # Publishes the demo app artifacts that lab VMs download at setup time (decision D4):
-# shop.jar and go-hello binaries, with SHA256SUMS. Tag format: apps-v<semver>, e.g. apps-v0.1.0.
+# shop.jar, go-hello binaries and the py-hello source tarball (D22), with SHA256SUMS.
+# Tag format: apps-v<semver>, e.g. apps-v0.2.0.
 on:
   push:
     tags: ["apps-v*"]
@@ -36,10 +37,17 @@ jobs:
         run: |
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../dist/go-hello-linux-amd64 .
           GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../../dist/go-hello-linux-arm64 .
+      - name: Package py-hello (source only; VMs run it with Ubuntu's Flask + gunicorn, D22)
+        # Fixed owner, mode and mtime so the tarball's checksum depends only on the source.
+        run: |
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
+            --mode='u=rwX,go=rX' -czf dist/py-hello.tar.gz -C apps/py-hello app.py requirements.txt
+          tar -tzvf dist/py-hello.tar.gz
       - name: Checksums
         run: |
           cp apps/shop/target/shop.jar dist/
-          cd dist && sha256sum shop.jar go-hello-linux-amd64 go-hello-linux-arm64 > SHA256SUMS && cat SHA256SUMS
+          cd dist && sha256sum shop.jar go-hello-linux-amd64 go-hello-linux-arm64 py-hello.tar.gz \
+            > SHA256SUMS && cat SHA256SUMS
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

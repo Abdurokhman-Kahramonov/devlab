@@ -656,8 +656,8 @@ A small Spring Boot app that learners deploy across the modules.
 - Release artifacts: `shop.jar` on GitHub Releases, `ghcr.io/<owner>/devlab-shop:<version>` multi-arch image (amd64 + arm64). Labs download pre-built artifacts unless the lab is about building.
 
 Small apps:
-- `go-hello`: net/http, `/` and `/health`, port from env. Pre-built binaries for amd64/arm64 on releases.
-- `py-hello`: Flask, `/` and `/health`, served with gunicorn.
+- `go-hello`: net/http, `/` and `/health`, listens on `HOST:PORT` from env (`PORT` defaults to 8080, empty `HOST` = every interface). Pre-built binaries for amd64/arm64 on releases.
+- `py-hello`: Flask, `/` and `/health`, served with gunicorn. Released as `py-hello.tar.gz` (`app.py` + `requirements.txt`); VMs run it with Ubuntu's `python3-flask` + `gunicorn`, no PyPI (D22).
 - `django-blog`: minimal Django project with one model, for the Docker module.
 
 ---
