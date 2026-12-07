@@ -16,8 +16,10 @@
       state.className = "machine-state busy";
       text.textContent = state.dataset.busy;
     } else if (machineBefore && machineBefore.cls.indexOf("busy") < 0) {
-      state.className = machineBefore.cls;
-      text.textContent = machineBefore.text;
+      var selected = document.querySelector(".vm-tab.active");
+      if (selected) { state.className = "machine-state"; showVmState(selected); }
+      else { state.className = machineBefore.cls; text.textContent = machineBefore.text; }
+      machineBefore = null;
     } else {
       state.hidden = true; // loaded mid-job: the real state is only known after a reload
     }
@@ -66,6 +68,7 @@
   var fit = null;
   var socket = null;
   var currentVm = null;
+  var generation = 0; // bumped by every connect/disconnect; a pending open checks it
   var encoder = new TextEncoder();
 
   function terminalEl() { return document.getElementById("terminal"); }
@@ -93,12 +96,12 @@
     var fg = token("--terminal-text", "#e9dde4");
     var red = token("--bad", "#ff9e7a"), green = token("--ok", "#8fe3b0");
     var yellow = token("--warn", "#f2cc7a"), magenta = token("--accent", "#ff8fb1");
-    var faint = token("--text-faint", "#8c7690");
+    var faint = token("--text-faint", "#8c7690"), muted = token("--text-muted", "#c2aebb");
     return {
       background: token("--bg-terminal", "#1a101c"), foreground: fg, cursor: fg, cursorAccent: token("--bg-terminal", "#1a101c"),
       selectionBackground: token("--border", "#4a3550"),
       black: faint, red: red, green: green, yellow: yellow, blue: "#9cb8ff", magenta: magenta, cyan: "#8fdde3", white: fg,
-      brightBlack: faint, brightRed: red, brightGreen: green, brightYellow: yellow, brightBlue: "#b8ccff",
+      brightBlack: muted, brightRed: red, brightGreen: green, brightYellow: yellow, brightBlue: "#b8ccff",
       brightMagenta: magenta, brightCyan: "#aee8ec", brightWhite: "#ffffff"
     };
   }
@@ -123,10 +126,14 @@
     if (!el || !window.Terminal) return;
     disconnect();
     currentVm = vm;
-    monoFontReady().then(function () { if (currentVm === vm) open(el, vm); });
+    var mine = generation;
+    monoFontReady().then(function () { if (mine === generation) open(el, vm); });
   }
 
   function open(el, vm) {
+    disconnect();
+    var hint = document.querySelector(".terminal-hint");
+    if (hint) hint.hidden = true;
     el.textContent = "";
     term = new window.Terminal({ cursorBlink: true, fontSize: 15, lineHeight: 1.65, convertEol: false,
       fontFamily: '"Geist Mono", Menlo, Consolas, monospace', theme: terminalTheme(el.parentElement) });
@@ -155,6 +162,7 @@
   }
 
   function disconnect() {
+    generation++;
     if (socket) { socket.onclose = null; socket.close(); socket = null; }
     if (term) { term.dispose(); term = null; fit = null; }
   }
@@ -165,20 +173,30 @@
   }
 
   /** Two-VM labs: the switch in the top bar picks the terminal, and the status shows that VM. */
+  function showVmState(tab) {
+    var state = document.querySelector(".machine-state");
+    if (!state || state.classList.contains("busy")) return;
+    var up = tab.dataset.running === "true";
+    state.className = "machine-state " + (up ? "up" : "down");
+    state.querySelector(".machine-text").textContent =
+      tab.dataset.vm + " " + (up ? (tab.dataset.ip || "") : state.dataset.stopped);
+  }
+
   function selectVm(tab) {
+    // The VM already on screen: keep its shell (a running top, say) instead of reconnecting.
+    if (tab.classList.contains("active") && socket && currentVm === tab.dataset.vm) return;
     document.querySelectorAll(".vm-tab").forEach(function (t) {
       t.classList.toggle("active", t === tab);
-      t.setAttribute("aria-selected", t === tab ? "true" : "false");
+      t.setAttribute("aria-pressed", t === tab ? "true" : "false");
     });
-    var state = document.querySelector(".machine-state");
-    if (state && !state.classList.contains("busy")) {
-      var up = tab.dataset.running === "true";
-      state.className = "machine-state " + (up ? "up" : "down");
-      state.querySelector(".machine-text").textContent =
-        tab.dataset.vm + " " + (up ? (tab.dataset.ip || "") : state.dataset.stopped);
-    }
-    if (tab.dataset.running === "true") connect(tab.dataset.vm);
-    else { disconnect(); currentVm = null; }
+    showVmState(tab);
+    if (tab.dataset.running === "true") { connect(tab.dataset.vm); return; }
+    disconnect();
+    currentVm = null;
+    terminalEl().textContent = "";
+    setEnded(false);
+    var hint = document.querySelector(".terminal-hint");
+    if (hint) hint.hidden = false;
   }
 
   function initTerminal() {
@@ -189,7 +207,7 @@
     tabs.forEach(function (t) { t.addEventListener("click", function () { selectVm(t); }); });
     // One VM: the status was written by the server; the terminal opens when it runs.
     if (!tabs.length) {
-      if (state.classList.contains("up")) connect(state.dataset.vm);
+      if (state.dataset.running === "true") connect(state.dataset.vm);
     } else {
       var active = document.querySelector(".vm-tab.active") || tabs[0];
       if (active.dataset.running === "true") connect(active.dataset.vm);
@@ -234,6 +252,14 @@
     var pane = document.querySelector(".panel-body");
     var current = 0;
 
+    // Back to the top of the lesson. Under ~1000px the panel doesn't scroll, the page does.
+    function toTop() {
+      if (pane.scrollHeight > pane.clientHeight) { pane.scrollTop = 0; return; }
+      var panel = pane.closest(".lesson-panel");
+      var rect = panel.getBoundingClientRect();
+      if (rect.top < 0) panel.scrollIntoView({ block: "start" });
+    }
+
     function showTab(name, save) {
       tabs.forEach(function (t) {
         var on = t.dataset.tab === name;
@@ -257,7 +283,7 @@
       // Reaching the last step counts as "read": the Learn tab gets its check mark.
       if (last && !learn.hidden) { remember(key + "learned", "1"); learnTab.classList.add("done"); }
       remember(key + "step", String(current));
-      if (scroll) pane.scrollTop = 0;
+      if (scroll) toTop();
     }
 
     tabs.forEach(function (t) {
@@ -265,7 +291,7 @@
     });
     back.addEventListener("click", function () { showStep(current - 1, true); });
     next.addEventListener("click", function () { showStep(current + 1, true); });
-    toPractice.addEventListener("click", function () { showTab("practice", true); pane.scrollTop = 0; });
+    toPractice.addEventListener("click", function () { showTab("practice", true); toTop(); });
     // A small heading on every quiz (the renderer only knows the question itself).
     learn.querySelectorAll(".quiz").forEach(function (q, n) {
       var label = document.createElement("p");

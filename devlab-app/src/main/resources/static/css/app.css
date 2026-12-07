@@ -306,7 +306,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .crumbs .lab-num { margin-right: 4px; font-family: var(--font-mono); font-weight: 400; }
 
 .lab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.lab-actions > button { min-height: 40px; padding: 0 16px; border-radius: var(--radius-md); }
+.lab-actions > button { min-height: 44px; padding: 0 16px; border-radius: var(--radius-md); }
 .lab-actions > button.primary { font-weight: 600; }
 .machine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-right: 8px; }
 .machine-state { display: inline-flex; align-items: center; gap: 8px; font: 13px var(--font-mono); color: var(--text-muted); }
@@ -324,7 +324,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   background: transparent; color: var(--text-muted); font-size: 15px; font-weight: 400;
 }
 .segmented button:hover:not(.active) { color: var(--text); background: transparent; }
-.segmented button.active { background: var(--border); color: var(--text); font-weight: 500; }
+.segmented button.active, .segmented button[aria-pressed="true"] { background: var(--border); color: var(--text); font-weight: 500; }
 .vm-switch button { min-height: 30px; padding: 0 10px; font: 13px var(--font-mono); }
 .lesson-tab.done::after { content: " \2713"; content: " \2713" / ""; color: var(--ok); }
 .lesson-tab:not(.done) .done-note { display: none; }
@@ -332,21 +332,24 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Single line on purpose: a wrapping flex row would grow to the height of the whole lesson. */
 .lab-main { flex: 1 1 auto; min-height: 0; display: flex; }
 .terminal-area { flex: 999 1 560px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-terminal); }
-.terminal { flex: 1 1 auto; min-height: 0; padding: 28px 32px; }
+/* Margin, not padding: xterm's fit addon measures this element and would count padding as room. */
+.terminal { flex: 1 1 auto; min-height: 0; margin: 28px 32px; }
+.terminal:empty { display: none; }
 /* Geist Mono has ligatures ("..." and the like); xterm measures each character by repeating it,
    so ligatures would make it pad dots and percent signs apart. A terminal shows the raw text. */
 .terminal { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 /* xterm.css paints the viewport black; the theme colour belongs there. */
 .terminal .xterm .xterm-viewport { background-color: var(--bg-terminal); }
 .terminal-hint {
-  height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 8px;
-  max-width: 30rem; color: var(--text-muted); font: 15px/1.65 var(--font-mono);
+  flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  max-width: 30rem; margin: 28px 32px; color: var(--text-muted); font: 15px/1.65 var(--font-mono);
 }
 .terminal-hint p { margin: 0; }
 .terminal-hint-title { color: var(--terminal-text); }
 .terminal-hint-title::before { content: "$ "; content: "$ " / ""; color: var(--ok); }
 .terminal-status { display: flex; align-items: center; gap: 16px; padding: 8px 32px 16px; color: var(--terminal-text); font-size: 14px; }
-.job-area { padding: 16px 32px 0; }
+/* The page colour was resolved for the page's scheme; take the dark one like the rest of the area. */
+.job-area { padding: 16px 32px 0; color: var(--text); }
 .job-area:empty { display: none; }
 
 .lesson-panel {
@@ -444,14 +447,14 @@ button.light:hover:not(:disabled) { filter: brightness(1.1); background: var(--t
 @media (max-width: 1000px) {
   .lab-view { height: auto; min-height: 100vh; }
   .lab-main { flex-direction: column; }
-  .terminal-area { flex: none; height: 420px; }
+  .terminal-area { flex: none; min-height: 420px; height: 60vh; }
   .lesson-panel { flex: none; margin: 12px; overflow: visible; }
   .panel-body { overflow: visible; }
 }
 @media (max-width: 600px) {
   .lab-bar { padding: 8px 16px; }
   .lab-actions { flex: 1 1 100%; }
-  .terminal { padding: 16px; }
+  .terminal, .terminal-hint { margin: 16px; }
   .lesson-panel { margin: 8px; }
 }
 

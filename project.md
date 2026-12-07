@@ -358,6 +358,9 @@ the answer away. Plain Markdown plus:
   terminal and presses Enter.
 - A ` ```quiz ` block: question line(s), then 2–5 options `- [x]` (right, exactly one) / `- [ ]`,
   then an optional `> why` line shown after the right answer.
+- A table with exactly two columns ("Command | What it does") is shown as a command list: the
+  header row is dropped, so the first column should be the thing and the second its meaning.
+  Wider tables stay tables.
 
 ~~~markdown
 ## Where am I?

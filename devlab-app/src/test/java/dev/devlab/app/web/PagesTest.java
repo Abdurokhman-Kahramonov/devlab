@@ -137,8 +137,9 @@ class PagesTest {
         .contains("class=\"lab-num\">1.1</span>")
         .contains("Demo lab")
         .contains("data-quiz-label=\"Quick check\"")
+        .contains("<div class=\"terminal-hint\">")
         .contains("Your lab machine is off")
-        .contains("class=\"machine-state down\" data-vm=\"lab1\"")
+        .contains("class=\"machine-state down\" data-vm=\"lab1\" data-running=\"false\"")
         .contains("<span class=\"machine-text\">lab1 stopped</span>")
         .contains(">Start machine</button>")
         .contains("Press Start machine at the top")
@@ -198,7 +199,18 @@ class PagesTest {
         .contains("class=\"machine-state up\"")
         .contains("<span class=\"machine-text\">lab1 10.1.2.3</span>")
         .contains("class=\"text-link machine-link\" href=\"http://10.1.2.3:8080/health\"")
-        .doesNotContain("Your lab machine is off");
+        .contains("data-running=\"true\"")
+        // The off hint stays in the page (two-VM labs show it again for a stopped VM), hidden.
+        .contains("<div class=\"terminal-hint\" hidden=\"hidden\">");
+  }
+
+  @Test
+  void lesson_runningVmWithoutAnAddressYet_showsJustItsName() throws Exception {
+    when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.RUNNING, null)));
+
+    assertThat(get("/labs/1.1-demo").body())
+        .contains("<span class=\"machine-text\">lab1 </span>")
+        .doesNotContain("lab1 null");
   }
 
   @Test

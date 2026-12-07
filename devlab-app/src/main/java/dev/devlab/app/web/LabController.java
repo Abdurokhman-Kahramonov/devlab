@@ -85,8 +85,6 @@ public class LabController {
     model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
     model.addAttribute("links", links);
     model.addAttribute("job", engine.jobs().running().orElse(null));
-    // Matches no nav item on purpose: a lab is not the course page, so nothing is aria-current.
-    model.addAttribute("active", "lab");
     return "lesson";
   }
 

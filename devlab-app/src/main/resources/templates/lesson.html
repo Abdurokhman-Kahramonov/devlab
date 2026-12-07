@@ -18,15 +18,15 @@
   <div class="lab-actions">
     <div class="machine">
       <!--/* Two VMs: pick which one the terminal (and the address shown) is for. */-->
-      <div class="segmented vm-switch" role="tablist" th:if="${#lists.size(vms) > 1}" th:attr="aria-label=#{lab.machine}">
-        <button type="button" role="tab" class="vm-tab" th:each="vm, it : ${vms}"
-                th:classappend="${it.first} ? 'active'" th:attr="aria-selected=${it.first},data-vm=${vm.name},data-running=${vm.running},data-ip=${vm.ip}"
+      <div class="segmented vm-switch" role="group" th:if="${#lists.size(vms) > 1}" th:attr="aria-label=#{lab.machine}">
+        <button type="button" class="vm-tab" th:each="vm, it : ${vms}"
+                th:classappend="${it.first} ? 'active'" th:attr="aria-pressed=${it.first},data-vm=${vm.name},data-running=${vm.running},data-ip=${vm.ip}"
                 th:text="${vm.name}">lab1</button>
       </div>
       <span class="machine-state" th:unless="${#lists.isEmpty(vms)}" th:with="first=${vms[0]}"
             th:classappend="${job != null} ? 'busy' : (${first.running} ? 'up' : 'down')"
-            th:attr="data-vm=${first.name},data-busy=#{lab.state.busy},data-stopped=#{lab.state.down}"><span class="status-dot" aria-hidden="true"></span>
-        <span class="machine-text" th:text="${job != null} ? #{lab.state.busy} : (${first.running} ? ${first.name} + ' ' + ${first.ip} : ${first.name} + ' ' + #{lab.state.down})">lab1 stopped</span></span>
+            th:attr="data-vm=${first.name},data-running=${first.running},data-busy=#{lab.state.busy},data-stopped=#{lab.state.down}"><span class="status-dot" aria-hidden="true"></span>
+        <span class="machine-text" th:text="${job != null} ? #{lab.state.busy} : (${first.running} ? ${first.name} + ' ' + (${first.ip} ?: '') : ${first.name} + ' ' + #{lab.state.down})">lab1 stopped</span></span>
       <a th:each="l : ${links}" class="text-link machine-link" th:href="${l.url}" target="_blank" rel="noopener noreferrer" th:text="${l.label}">Open site</a>
     </div>
     <button type="button" class="secondary job-btn" th:attr="hx-post=@{/labs/{id}/reset(id=${lab.id})}" hx-target="#job-area"
@@ -45,12 +45,12 @@
     <div id="job-area" class="job-area">
       <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
     </div>
-    <div id="terminal" class="terminal" tabindex="-1">
-      <div class="terminal-hint" th:unless="${anyRunning}">
-        <p class="terminal-hint-title" th:text="#{lab.terminal.offTitle}">Your lab machine is off</p>
-        <p th:text="#{lab.terminal.notRunning}">Press Start machine to start it.</p>
-      </div>
+    <!--/* Shown while the selected VM is off; app.js hides it when a terminal opens. */-->
+    <div class="terminal-hint" th:hidden="${#lists.isEmpty(vms) or vms[0].running}">
+      <p class="terminal-hint-title" th:text="#{lab.terminal.offTitle}">Your lab machine is off</p>
+      <p th:text="#{lab.terminal.notRunning}">Press Start machine to start it.</p>
     </div>
+    <div id="terminal" class="terminal" tabindex="-1"></div>
     <div class="terminal-status" hidden>
       <span th:text="#{lab.terminal.ended}">Session ended.</span>
       <button type="button" class="secondary" data-reconnect th:text="#{lab.terminal.reconnect}">Reconnect</button>
