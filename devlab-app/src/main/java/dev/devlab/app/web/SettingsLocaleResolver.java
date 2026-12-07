@@ -24,6 +24,6 @@ public class SettingsLocaleResolver implements LocaleResolver {
   @Override
   public void setLocale(HttpServletRequest request, HttpServletResponse response, Locale locale) {
     Settings s = settings.get();
-    settings.save(new Settings(s.profile(), locale == null ? "en" : locale.getLanguage()));
+    settings.save(s.withLanguage(locale == null ? "en" : locale.getLanguage()));
   }
 }

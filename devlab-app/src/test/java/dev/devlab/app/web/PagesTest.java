@@ -11,8 +11,11 @@ import dev.devlab.app.security.SessionToken;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
 import dev.devlab.core.vm.VmProvider;
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -133,12 +136,26 @@ class PagesTest {
   @Test
   void scriptsAndStyles_haveContentHashedUrls_thatLoadWithoutLogin() throws Exception {
     String body = get("/labs/1.1-demo").body();
-    java.util.regex.Matcher js =
-        java.util.regex.Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
+    Matcher js = Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
 
     assertThat(js.find()).as("hashed app.js in %s", body).isTrue();
     assertThat(body).containsPattern("href=\"/css/app-[0-9a-f]{32}\\.css\"");
     assertThat(RawHttp.send(port, "GET", js.group(1)).status()).isEqualTo(200);
+  }
+
+  @Test
+  void fonts_areSelfHosted_andLoadWithoutLogin() throws Exception {
+    String body = get("/labs/1.1-demo").body();
+    Matcher css = Pattern.compile("href=\"(/css/app-[0-9a-f]{32}\\.css)\"").matcher(body);
+    assertThat(css.find()).isTrue();
+    String stylesheet = RawHttp.send(port, "GET", css.group(1)).body();
+    Matcher font =
+        Pattern.compile("url\\(\"([^\"]*Geist-Regular[^\"]*\\.woff2)\"\\)").matcher(stylesheet);
+
+    assertThat(font.find()).as("Geist @font-face in the stylesheet").isTrue();
+    assertThat(stylesheet).doesNotContain("fonts.googleapis.com");
+    String fontPath = URI.create(css.group(1)).resolve(font.group(1)).getPath();
+    assertThat(RawHttp.send(port, "GET", fontPath).status()).isEqualTo(200);
   }
 
   @Test
@@ -201,6 +218,34 @@ class PagesTest {
       assertThat(get("/labs/1.1-demo/hints/1").body()).contains("First hint");
     } finally {
       post("/settings?profile=standard&language=en");
+    }
+  }
+
+  @Test
+  void theme_isSaved_andAppliedToEveryPage() throws Exception {
+    try {
+      assertThat(post("/settings?profile=standard&language=en&theme=forest&mode=light").status())
+          .isEqualTo(302);
+
+      assertThat(get("/?skipSetup=true").body())
+          .contains("data-theme=\"forest\" data-mode=\"light\"");
+      assertThat(get("/settings").body())
+          .contains("value=\"forest\" checked")
+          .contains("class=\"swatch\" data-theme=\"ocean\"")
+          // Saves on click (app.js); the Save button stays for browsers without JavaScript.
+          .contains("data-autosave")
+          .contains("data-save-status");
+      // Error pages come from an exception handler, not a controller: they keep the theme too.
+      assertThat(get("/labs/9.9-nope").body())
+          .contains("data-theme=\"forest\" data-mode=\"light\"");
+      // A save without theme and mode (e.g. an older form) keeps them.
+      post("/settings?profile=standard&language=en");
+      assertThat(get("/vms").body()).contains("data-theme=\"forest\" data-mode=\"light\"");
+      // Unknown values fall back to the defaults.
+      post("/settings?profile=standard&language=en&theme=neon&mode=dim");
+      assertThat(get("/vms").body()).contains("data-theme=\"plum\" data-mode=\"auto\"");
+    } finally {
+      post("/settings?profile=standard&language=en&theme=plum&mode=auto");
     }
   }
 

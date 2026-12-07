@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}" th:data-theme="${ui?.theme}" th:data-mode="${ui?.mode}">
 <head th:replace="~{layout :: head(${lab.title.get(#locale)})}"></head>
 <body class="lesson-page">
 <header th:replace="~{layout :: header}"></header>

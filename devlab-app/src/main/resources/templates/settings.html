@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}" th:data-theme="${ui?.theme}" th:data-mode="${ui?.mode}">
 <head th:replace="~{layout :: head(#{settings.title})}"></head>
 <body>
 <header th:replace="~{layout :: header}"></header>
@@ -9,7 +9,8 @@
   </div>
   <p class="note ok" th:if="${param.saved}" th:text="#{settings.saved}">Saved</p>
 
-  <form method="post" th:action="@{/settings}" class="form stack">
+  <form method="post" th:action="@{/settings}" class="form stack" data-autosave
+        th:attr="data-saved=#{settings.saved},data-failed=#{settings.saveFailed}">
     <fieldset class="card">
       <legend th:text="#{settings.profile}">VM size</legend>
       <label class="choice"><input type="radio" name="profile" value="standard" th:checked="${profile == 'standard'}"> <span th:text="#{settings.profile.standard}">Standard</span></label>
@@ -18,10 +19,31 @@
     </fieldset>
     <fieldset class="card">
       <legend th:text="#{settings.language}">Language</legend>
+      <p class="muted small" th:text="#{settings.language.note}">The page reloads in the language you pick.</p>
       <label class="choice"><input type="radio" name="language" value="en" th:checked="${language == 'en'}"> <span>English</span></label>
       <label class="choice"><input type="radio" name="language" value="uz" th:checked="${language == 'uz'}"> <span>O'zbekcha</span></label>
     </fieldset>
-    <p><button type="submit" class="primary" th:text="#{settings.save}">Save</button></p>
+    <fieldset class="card">
+      <legend th:text="#{settings.theme}">Colour theme</legend>
+      <div class="choice-grid">
+        <label class="choice" th:each="t : ${themes}">
+          <input type="radio" name="theme" th:value="${t}" th:checked="${theme == t}">
+          <!-- data-theme on the swatch applies that theme's tokens to it alone: a live preview. -->
+          <span class="swatch" th:data-theme="${t}" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span th:text="#{${'settings.theme.' + t}}">Plum</span>
+        </label>
+      </div>
+    </fieldset>
+    <fieldset class="card">
+      <legend th:text="#{settings.mode}">Light or dark</legend>
+      <label class="choice" th:each="m : ${modes}">
+        <input type="radio" name="mode" th:value="${m}" th:checked="${mode == m}">
+        <span th:text="#{${'settings.mode.' + m}}">Same as my computer</span>
+      </label>
+      <p class="muted small" th:text="#{settings.mode.note}">The terminal stays dark.</p>
+    </fieldset>
+    <p><button type="submit" class="primary" data-save th:text="#{settings.save}">Save</button></p>
+    <p class="small save-status" data-save-status role="status" aria-live="polite"></p>
   </form>
 
   <section class="card" aria-labelledby="data-h">

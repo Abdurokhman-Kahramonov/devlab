@@ -69,6 +69,14 @@
 
   function terminalEl() { return document.getElementById("terminal"); }
 
+  /** Terminal colours come from the colour theme (plain hex tokens in app.css; always dark). */
+  function terminalTheme() {
+    var css = getComputedStyle(document.documentElement);
+    var bg = css.getPropertyValue("--bg-terminal").trim() || "#1a101c";
+    var fg = css.getPropertyValue("--terminal-text").trim() || "#e9dde4";
+    return { background: bg, foreground: fg, cursor: fg };
+  }
+
   /** Types a command into the open terminal and presses Enter; false when no terminal is open. */
   function typeIntoTerminal(command) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -84,7 +92,7 @@
     currentVm = vm;
     el.textContent = "";
     term = new window.Terminal({ cursorBlink: true, fontSize: 14, convertEol: false,
-      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: { background: "#0d1117" } });
+      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: terminalTheme() });
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -305,11 +313,57 @@
     });
   }
 
+  /**
+   * Settings save as soon as an option is clicked. Theme and light/dark show at once (the
+   * attributes on <html> drive the stylesheet) and are saved in the background; a language change
+   * reloads the page, because every text changes. Without JavaScript the Save button still works.
+   */
+  function initSettingsAutosave() {
+    var form = document.querySelector("form[data-autosave]");
+    var status = form && form.querySelector("[data-save-status]");
+    if (!form || !status) return;
+    var button = form.querySelector("[data-save]");
+    if (button) button.parentElement.hidden = true;
+    // Saves go one at a time and each reads the form when it is sent, so the last one always
+    // carries the choices on screen (two parallel requests could reach the server in any order).
+    var queue = Promise.resolve();
+    var waiting = 0;
+
+    function send() {
+      // The POST answers with a redirect to GET /settings?saved (200); every rejection (token,
+      // Origin, bad value, disk error) is a 4xx/5xx, so r.ok means it was saved.
+      return fetch(form.action, {
+        method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin"
+      }).then(function (r) { return r.ok; }, function () { return false; })
+        .then(function (ok) {
+          waiting--;
+          if (waiting > 0) return; // a newer save is queued; it reports instead
+          status.textContent = ok ? form.dataset.saved : form.dataset.failed;
+          status.classList.toggle("failed", !ok);
+        });
+    }
+
+    form.addEventListener("change", function (e) {
+      var input = e.target;
+      if (input.name === "theme") document.documentElement.dataset.theme = input.value;
+      if (input.name === "mode") document.documentElement.dataset.mode = input.value;
+      status.textContent = "";
+      if (input.name === "language") {
+        // After any save still on its way, so that one cannot overwrite the new language.
+        queue = queue.then(function () { form.submit(); });
+        return;
+      }
+      waiting++;
+      queue = queue.then(send);
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
     initTutorial();
     initDivider();
+    initSettingsAutosave();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.
     document.body.addEventListener("htmx:beforeSwap", function (e) {

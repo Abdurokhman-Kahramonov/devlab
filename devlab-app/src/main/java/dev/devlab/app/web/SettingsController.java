@@ -27,6 +27,10 @@ public class SettingsController {
   public String page(Model model) {
     model.addAttribute("profile", settings.profile());
     model.addAttribute("language", settings.get().language());
+    model.addAttribute("theme", settings.get().theme());
+    model.addAttribute("mode", settings.get().mode());
+    model.addAttribute("themes", Settings.THEMES);
+    model.addAttribute("modes", Settings.MODES);
     model.addAttribute("dataDir", home.root().toString());
     model.addAttribute("job", engine.jobs().running().orElse(null));
     model.addAttribute("active", "settings");
@@ -34,8 +38,19 @@ public class SettingsController {
   }
 
   @PostMapping("/settings")
-  public String save(@RequestParam String profile, @RequestParam String language) {
-    settings.save(new Settings(profile, language));
+  public String save(
+      @RequestParam String profile,
+      @RequestParam String language,
+      @RequestParam(required = false) String theme,
+      @RequestParam(required = false) String mode) {
+    // A request without theme or mode keeps the saved ones; unknown values become the defaults.
+    Settings current = settings.get();
+    settings.save(
+        new Settings(
+            profile,
+            language,
+            theme != null ? theme : current.theme(),
+            mode != null ? mode : current.mode()));
     return "redirect:/settings?saved";
   }
 

@@ -1,7 +1,7 @@
 # Plan: UI refresh (more appealing, easier to read and follow)
 
-Status: **done** (2026-12-07); the owner chose the "calm and clean" style. Asked for by the
-owner: "make the UI better, like more appealing and easy to read/follow".
+Status: **done** (2026-12-07; the owner chose the "calm and clean" style), then **replaced** by
+`terminal-first.md` (the owner's "Terminal first" spec). Asked for by the owner: "make the UI better, like more appealing and easy to read/follow".
 
 ## Goal
 Done when:
