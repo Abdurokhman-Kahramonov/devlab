@@ -66,6 +66,17 @@ class PagesTest {
   }
 
   @Test
+  void courseMap_pointsToTheNextLab_andCountsDoneLabs() throws Exception {
+    String body = get("/?skipSetup=true").body();
+
+    assertThat(body)
+        .contains("<section class=\"hero-card\"")
+        .contains("class=\"button primary large\" href=\"/labs/1.1-demo\"")
+        .contains("0 of 1 done")
+        .contains("is-next");
+  }
+
+  @Test
   void courseMap_redirectsToSetup_whenMultipassIsMissing() throws Exception {
     TestVms.missing(vms);
     doctor.refresh();
