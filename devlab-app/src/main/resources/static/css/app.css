@@ -394,7 +394,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); }
-.table-card { padding: 0; overflow: hidden; }
+.table-card { padding: 0; overflow-x: auto; }
 .table-card th { background: var(--panel); color: var(--muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .table-card th, .table-card td { padding: 0.7rem 1.1rem; }
 .table-card tr:last-child td { border-bottom: 0; }
@@ -410,10 +410,11 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
 }
 .choice + .choice { margin-top: 0.5rem; }
 .choice:hover { border-color: var(--border-strong); }
+.choice:has(:focus-visible) { border-color: var(--accent-bg); }
 .choice:has(input:checked) { border-color: var(--accent-bg); background: var(--accent-soft); }
 .choice input { margin: 0.25rem 0 0; accent-color: var(--accent-bg); }
 .form .card > p:last-child { margin-bottom: 0; }
-.card h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+.card > h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
 .danger-zone { border-left: 4px solid var(--bad); }
 .danger-zone .job-area { margin-top: 0.75rem; }
 
