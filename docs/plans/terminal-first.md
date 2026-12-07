@@ -37,9 +37,9 @@ step the owner checks it in the browser before the next one starts.
   Check results). Picked to fit the palette and pass 4.5:1 on every background.
 
 ## Steps (PRs)
-1. Tokens and fonts, plus colour themes and light/dark (this PR). Until steps 2-5 rewrite each page, the old token names stay as
+1. Tokens and fonts, plus colour themes and light/dark (#19, merged). Until steps 2-5 rewrite each page, the old token names stay as
    aliases of the new ones, so every page keeps working in the new colours.
-2. App header.
+2. App header (this PR).
 3. Course page.
 4. Lab view.
 5. Other pages (VMs, Setup, Settings): tokens and header only; drop the leftover aliases, pill
