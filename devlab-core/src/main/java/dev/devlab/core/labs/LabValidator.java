@@ -215,7 +215,10 @@ public final class LabValidator {
     validateAllScripts(lab.dir(), problems);
   }
 
-  /** {@code TUTORIAL.md} (required) and its translations must parse (project.md 6.7). */
+  /**
+   * Parses {@code TUTORIAL.md} and its translation if present (project.md 6.7); presence is checked
+   * in validateLab.
+   */
   private static void validateTutorials(Path labDir, List<LintProblem> problems) {
     for (String name : List.of("TUTORIAL.md", "TUTORIAL.uz.md")) {
       Path tutorial = labDir.resolve(name);

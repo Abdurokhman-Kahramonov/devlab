@@ -1,7 +1,8 @@
 # Plan: Learn before you practice (interactive tutorials)
 
 Status: **done** (2026-12-07): step 1 in #14, step 2 (labs 1.2–1.9; lint requires the file) in
-the next PR. Asked for by the owner: "first tutorial and then practice lab … interactive and simple, everything explained in simple words". Decision D18.
+#15. Asked for by the owner: "first tutorial and then practice lab … interactive and simple,
+everything explained in simple words". Decision D18.
 
 ## Goal
 Done when: every Module 1 lab opens on a short **Learn** step that teaches, in plain words, every

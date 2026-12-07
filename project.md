@@ -168,6 +168,8 @@ devlab/
 │   │       ├── lab.yaml
 │   │       ├── README.md       # task, English
 │   │       ├── README.uz.md    # task, Uzbek (optional per lab)
+│   │       ├── TUTORIAL.md     # Learn step, English (required; 6.7)
+│   │       ├── TUTORIAL.uz.md  # Learn step, Uzbek (optional)
 │   │       ├── setup.sh        # runs inside VM
 │   │       ├── check.sh        # runs inside VM
 │   │       ├── hints/1.md, hints/2.md
@@ -517,7 +519,7 @@ cloud-init/       # rendered cloud-init files per VM
    - Left: two tabs, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
      questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).
      A lab opens on Learn the first time (Practice if already started), then on the tab the learner
-     last used; a lab without a tutorial shows Practice only.
+     last used; a lab without a tutorial (content that hasn't passed lint) shows Practice only.
    - Right: terminal with one tab per VM in `lab.vms`.
    - Bottom bar: **Start**, **Check**, **Hint**, **Reset**, plus `links` buttons when running.
    - Start/Reset show a live log panel (SSE) until done.

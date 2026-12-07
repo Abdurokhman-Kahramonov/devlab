@@ -137,8 +137,8 @@ A real recording usually works like this:
 | `cat /etc/hosts`, `getent hosts NAME` | Which address a name has |
 | `ping -c 3 NAME` | Is it reachable? |
 | `sudo tcpdump -i any -nn port PORT` | Watch packets of one port live (Ctrl+C stops) |
-| `sudo tcpdump -i any -w /tmp/FILE port PORT` | Record them into a file |
-| `tcpdump -r /tmp/FILE -A` | Read a recording, contents as text |
+| `sudo tcpdump -i any -w /tmp/FILE.pcap port PORT` | Record them into a file |
+| `tcpdump -r /tmp/FILE.pcap -A` | Read a recording, contents as text |
 | `curl http://NAME:PORT/path` | Fetch a page from another machine |
 
 Press **Go to practice**.
