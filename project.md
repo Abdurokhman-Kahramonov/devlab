@@ -411,7 +411,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | Module | VMs | Size | Extra cloud-init |
 |---|---|---|---|
 | 1 | `lab1`, `lab2` | `standard` (follows Settings) | — |
-| 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache.yaml`, `lb-cache.yaml`, `db-cache.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
+| 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache-cloud-init.yaml`, `lb-cache-cloud-init.yaml`, `db-cache-cloud-init.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the

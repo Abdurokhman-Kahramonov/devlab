@@ -56,10 +56,10 @@ Setup per VM uses the D14 list form. Examples:
 ### VMs and host resources (D19)
 | VM | Used by | Size | Per-VM cloud-init (D21) |
 |---|---|---|---|
-| `web1` | 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.9, 2.10, 2.11, 2.12 | `standard` (follows Settings: 2 GB, or 1 GB on lite) | `web-cache.yaml` |
-| `web2` | 2.10, 2.11 | `standard` | `web-cache.yaml` |
-| `lb` | 2.3, 2.10, 2.11, 2.12 | `standard` | `lb-cache.yaml` |
-| `db` | 2.7, 2.8, 2.12 | `standard` | `db-cache.yaml` |
+| `web1` | 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.9, 2.10, 2.11, 2.12 | `standard` (follows Settings: 2 GB, or 1 GB on lite) | `web-cache-cloud-init.yaml` |
+| `web2` | 2.10, 2.11 | `standard` | `web-cache-cloud-init.yaml` |
+| `lb` | 2.3, 2.10, 2.11, 2.12 | `standard` | `lb-cache-cloud-init.yaml` |
+| `db` | 2.7, 2.8, 2.12 | `standard` | `db-cache-cloud-init.yaml` |
 
 At most **three** VMs run at once (design rule 5: Start already stops VMs the lab doesn't use).
 
@@ -130,7 +130,7 @@ disk has ~14 GB free.
 - create: `labs/02-vms/2.1-nginx-static-site/` … `2.12-site-down-3am/` — 12 labs (`lab.yaml`,
   `README.md`, `TUTORIAL.md`, `hints/1–3.md`, setup/check scripts, `solution/`, optional `files/`)
 - create: `vms/lb.yaml`, `vms/web1.yaml`, `vms/web2.yaml`, `vms/db.yaml` — VM definitions (D19)
-- create: `vms/web-cache.yaml`, `vms/lb-cache.yaml`, `vms/db-cache.yaml` — package pre-download (D21)
+- create: `vms/web-cache-cloud-init.yaml`, `vms/lb-cache-cloud-init.yaml`, `vms/db-cache-cloud-init.yaml` — package pre-download (D21)
 - create: `vm-lib/apt.sh`, `vm-lib/apps.sh`, `vm-lib/postgres.sh` — setup/check helpers
 - change: `vm-lib/shop.sh` — Java through `devlab_apt_install`
 - change: `labs/course.yaml` — module 2
@@ -155,15 +155,18 @@ disk has ~14 GB free.
    skips cleanly while it has no labs; a PR touching only `labs/02-vms/**` starts only the
    Module 2 job.
 4. **VMs + apt cache + spike** (lab-author): four VM files, three cache files, `vm-lib/apt.sh`,
-   `shop.sh` change, `course.yaml` module 2. Spike recorded in this plan: cache survives in `clean`
-   and `--no-download` installs work offline; `dm-snapshot` + LVM merge on a loop device work on
+   `shop.sh` change. (`course.yaml` module 2 moved to step 6, so the course page never shows an
+   empty module and labs-e2e gets no Module 2 job before there are labs.) Spike recorded in this
+   plan: cache survives in `clean` and `--no-download` installs work offline; `dm-snapshot` + LVM merge on a loop device work on
    the QEMU (CI, Linux, macOS) and HCS (Windows) kernels; three lite VMs + shop run on a 8 GB
    Windows host. *Done when:* all four VMs launch on lite locally and in CI with the cache present;
    lint green; spike results written down (if LVM fails anywhere, stop and re-open D20).
+   *Status (2026-12-08):* done on Windows/HCS (see "Spike results (step 4)"); the QEMU/CI half
+   (four VMs in CI, LVM merge on the QEMU kernel) is **pending**, run by the coordinator in CI.
 5. **Apps `apps-v0.2.0`** (senior-developer + release-engineer): go-hello `HOST`, py-hello tarball,
    `vm-lib/apps.sh` with pinned URLs + SHA-256. *Done when:* release published; `go test` and
    pytest green; the helper installs both apps on a real web1 and `/health` answers.
-6. **Labs 2.1, 2.2** (web1, nginx, shop).
+6. **Labs 2.1, 2.2** (web1, nginx, shop) + `course.yaml` module 2 (moved here from step 4).
 7. **Labs 2.3, 2.4** (dnsmasq on lb + web1; go/py services).
 8. **Labs 2.5, 2.6** (restic, LVM snapshot).
 9. **Labs 2.7, 2.8** + `vm-lib/postgres.sh` (PostgreSQL).
@@ -177,6 +180,77 @@ disk has ~14 GB free.
     2.10 on Windows (HCS) and macOS arm64, 2.1 on Ubuntu; security review of the release; tag
     `v0.2.0`. *Done when:* `release.yml` published installers + `SHA256SUMS`, smoke tests green,
     nightly labs-e2e green for both modules.
+
+## Spike results (step 4)
+
+Run 2026-12-08 on the main Windows dev machine (Windows 11 Pro, 32 GB RAM, 12 logical CPUs),
+Multipass 1.17.0+win, HCS driver. VMs were created only through devlab: a temporary lab
+`labs/02-vms/2.0-spike` (setup scripts that print `SPIKE …` lines, removed again before the
+commit) run by the real-VM test with the lite profile:
+`./mvnw -B -o -Pvm-tests -pl devlab-core -am test -Dtest=LabCycleVmTest -Ddevlab.it.lab=2.0-spike`.
+Run 1 used `lb`, `web1`, `db` (all three cache files, three VMs at once): full cycle green in
+483 s, including creating the three VMs. Run 2 used `web2`: green in 253 s. So **all four VMs
+launch on lite** with `cloud-init status: done`. Both runs did start → check → solve → check →
+**Reset → setup again**, so every probe ran twice: once on new VMs and once after `clean`
+was restored. The spike VMs were deleted afterwards (`multipass delete --purge` of those four names).
+The cache files were first called `web-cache.yaml` etc.; `devlab lint` reads every `vms/*.yaml`
+without `cloud-init` in its name as a VM definition, so they are now `*-cache-cloud-init.yaml`
+(same content as in the spike; §7.4 updated).
+
+Guest: Ubuntu 24.04.5 LTS, kernel **6.8.0-147-generic** (the generic kernel, also under HCS); a
+lite VM sees `total=896` MB in `free -m` (282 MB used, 614 MB available after boot).
+
+**(a) apt cache in `clean`, installs without the archive: works.**
+- Cache after cloud-init (`/var/cache/apt/archives`): `lb` 14 debs / 3.0 MB, `db` 21 debs /
+  44 MB, `web1`/`web2` 48 debs / 63 MB (much less than the ~300 MB guessed in D21). Same counts
+  after Reset, so the cache is part of `clean`. Versions are from `noble-updates`, e.g. nginx
+  1.24.0-2ubuntu7.21, openjdk-21-jre-headless 21.0.13.1, postgresql-16 16.16, restic 0.16.4,
+  gunicorn 20.1.0 (`gunicorn` is the command package, it depends on `python3-gunicorn`),
+  dnsmasq 2.91. `lvm2` (2.03.16-3ubuntu3.2) is already installed in the cloud image, so
+  `--download-only` skips it (it stays in the list as documentation; installing it is a no-op).
+- Nothing cleans the cache: no `docker-clean` in the image; `APT::Periodic::AutocleanInterval "0"`.
+  `vm-lib/apt.sh` writes `90devlab-keep-debs` (`APT::Keep-Downloaded-Packages` and
+  `Binary::apt::…` = true, because the `apt` command deletes downloaded debs by default); the nginx
+  deb was still in the cache after a learner-style `apt install -y dnsmasq`.
+- With outbound TCP 80/443 rejected (`iptables -I OUTPUT … --dports 80,443 -j REJECT`, same for
+  ip6tables, and the archive checked unreachable), times per call, both runs:
+  `devlab_apt_install nginx` rc 0, 3.7 s (lb, web1, web2); `postgresql` rc 0, 10.8–11.0 s, cluster
+  16/main online; `--no-install-recommends openjdk-21-jre-headless` rc 0, 5.7–6.1 s;
+  `python3-flask gunicorn restic lvm2 postgresql-client` rc 0, 5.0–5.3 s; learner-style
+  `apt install -y dnsmasq` rc 0, 2.3–2.5 s. A package **not** in the cache (`sl`) fails cleanly
+  offline (rc 100 after 16–20 s) and installs through the fallback once the network is back
+  (rc 0, ~4 s). `devlab_install_shop` (Java from the cache, jar from GitHub) took ~8 s.
+- Note for 2.3: `apt install dnsmasq` succeeds (`ii`) but `dnsmasq.service` is `failed`,
+  because systemd-resolved already holds port 53. The lab expects this ("without fighting
+  systemd-resolved"); the README/TUTORIAL should say that this failure is what happens first.
+- Note for every lab: `unattended-upgrades` and the daily list update stay on
+  (`Update-Package-Lists "1"`). In a VM that runs for days the lists can move past the cached
+  versions; then `devlab_apt_install` falls back to downloading (tested above).
+
+**(b) LVM snapshot + merge on a loop device: works on HCS.** `dm-snapshot` is not loaded at boot
+(`dmsetup targets`: multipath, striped, linear, error); `modprobe dm-snapshot` loads it (adds
+snapshot, snapshot-origin, snapshot-merge). Then a 400 MB loop file → `pvcreate`/`vgcreate` →
+200 MB LV, ext4, 50 MB random data + a text file → `lvcreate -s -n before-upgrade -L 100M` → data
+changed and deleted → `umount` → `lvconvert --merge` (finished at once, origin not open) → `lvs`
+shows only `app` → `mount` → checksum identical (`7e3f47a4024de6d1` before and after), text file
+back to `original`. 31–34 s, mostly writing random data; passed 4 times (web1 and web2, before
+and after Reset). Lab 2.6 setup should `modprobe dm-snapshot` itself instead of relying on
+autoloading (not tested). **D20 stands, no btrfs fallback needed on HCS.** The QEMU kernel (CI,
+Linux, macOS) is **pending** (run by the coordinator in CI).
+
+**(c) Memory, three lite VMs + shop.** Sampled every 15 s on the host (`Win32_OperatingSystem`,
+`Get-Process vmmem*`):
+- HCS reserves each VM's memory up front: one `vmmem` process per VM with **1026 MB private
+  memory per lite VM** (the user's 2 GB `standard` VM showed 2052 MB). With `lb`, `web1`, `db`
+  running: **3078 MB private**; the working set rose to 3064–3068 MB once shop ran.
+- Host free memory: ~13.05 GB with no VM running, ~9.45 GB with the three VMs + shop, so
+  **about 3.6 GB** for three lite VMs, including Multipass overhead.
+- Inside `web1` with shop (`java -jar`, RSS ~300 MB): `used=572–582`, `avail=313–324` MB of 896.
+  `lb` with nginx + dnsmasq: 320 MB used; `db` with PostgreSQL: 334–361 MB used. No OOM, no swap.
+- This host has 32 GB, so the "8 GB Windows host" case was **not run on real 8 GB hardware**.
+  From these numbers, an 8 GB host keeps ~4.4 GB for Windows, the browser and devlab with a 3-VM
+  lab, a little less than the ~5 GB estimated above. **D19 (a) stays.** A 2.10 run by hand on an
+  8 GB Windows machine is part of step 12.
 
 ## Tests
 **Engine (fakes, step 2)**
@@ -225,8 +299,10 @@ across VMs are fixed lab constants (2.7 password), not an engine-provided seed; 
 change state only if it restores it in a `trap`.
 
 ## Risks / open questions
-- **3 VMs on 8 GB Windows hosts** (HCS reserves memory): tested by hand in step 4; fallback D19 (b).
-- **LVM snapshot support** in the VM kernels (HCS image especially): spike in step 4; fallback D20 (c).
+- **3 VMs on 8 GB Windows hosts** (HCS reserves memory): measured in step 4 on a 32 GB host
+  (~3.6 GB for three lite VMs + shop, see the spike results); real 8 GB run in step 12; fallback D19 (b).
+- **LVM snapshot support** in the VM kernels: works on HCS (step 4 spike); QEMU/CI pending;
+  fallback D20 (c).
 - **IP changes after a host reboot**: 2.3 (resolved `DNS=` and dnsmasq's cached `/etc/hosts`) and
   2.11 (`ufw … from <lb ip>`) hold IPs, which are inherent to DNS servers and firewall rules. On
   resume the hosts block is re-synced but those configs may be stale. READMEs say: after a

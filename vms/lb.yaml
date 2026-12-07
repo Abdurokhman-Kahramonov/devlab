@@ -1,0 +1,4 @@
+name: lb
+image: "24.04"
+size: standard
+cloudInit: [base-cloud-init.yaml, lb-cache-cloud-init.yaml]

@@ -1,0 +1,4 @@
+name: web1
+image: "24.04"
+size: standard
+cloudInit: [base-cloud-init.yaml, web-cache-cloud-init.yaml]

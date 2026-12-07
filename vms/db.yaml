@@ -1,0 +1,4 @@
+name: db
+image: "24.04"
+size: standard
+cloudInit: [base-cloud-init.yaml, db-cache-cloud-init.yaml]
