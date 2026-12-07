@@ -1,124 +1,121 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}" th:data-theme="${ui?.theme}" th:data-mode="${ui?.mode}">
 <head th:replace="~{layout :: head(${lab.title.get(#locale)})}"></head>
-<body class="lesson-page">
-<header th:replace="~{layout :: header}"></header>
-<main class="lesson" th:attr="data-lab-id=${lab.id}">
-  <section class="pane left" id="lesson-pane" aria-label="Lesson">
-    <div class="lesson-head">
-      <a class="back-link" th:href="@{/}"><span aria-hidden="true">←</span> <span th:text="#{lesson.back}">Course</span></a>
-      <h1>
-        <span class="lab-num" th:text="${lab.id.substring(0, lab.id.indexOf('-'))}">1.2</span>
-        <span th:text="${lab.title.get(#locale)}">The disk is full</span>
-      </h1>
-      <p class="chips">
-        <span class="chip" th:classappend="${'d-' + lab.difficulty}" th:text="#{${'difficulty.' + lab.difficulty}}">Easy</span>
-        <span class="chip plain" th:text="#{lab.minutes(${lab.minutes})}">10 min</span>
-        <span class="chip plain" th:classappend="${'sc-' + detail.progress.status}" th:text="#{${'status.' + detail.progress.status}}">Not started</span>
-      </p>
-      <p class="tip" th:unless="${#lists.isEmpty(missingRequires)}">
-        <span th:text="#{lab.requires}">Recommended first:</span>
-        <th:block th:each="r, it : ${missingRequires}"><a th:href="@{/labs/{id}(id=${r.id})}"
-           th:text="${r.id.substring(0, r.id.indexOf('-'))} + ' ' + ${r.title.get(#locale)}">1.1 Find your way around the shell</a><span th:unless="${it.last}">, </span></th:block>
-      </p>
-    </div>
+<body class="lab-view">
+<!--/* Spec 5: one top bar (breadcrumb, machine status, actions) instead of header and action bar. */-->
+<header class="lab-bar">
+  <nav class="crumbs" th:attr="aria-label=#{lesson.breadcrumb}">
+    <a class="crumb-home" th:href="@{/}">devlab</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <th:block th:if="${module != null}">
+      <a class="crumb" th:href="@{/} + '#module-' + ${module.id}" th:text="${module.title.get(#locale)}">Foundation</a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+    </th:block>
+    <h1><span class="lab-num" th:text="${lab.id.substring(0, lab.id.indexOf('-'))}">1.2</span>
+      <span th:text="${lab.title.get(#locale)}">The disk is full</span></h1>
+  </nav>
 
-    <div class="lesson-tabs" role="tablist" th:if="${tutorial != null}">
-      <button type="button" role="tab" class="lesson-tab" data-tab="learn" aria-controls="learn"
-              th:classappend="${openTab == 'learn'} ? 'active'"><span class="step-badge" aria-hidden="true">1</span>
-        <span th:text="#{tutorial.learnTab}">Learn</span><span class="sr-only done-note" th:text="#{tutorial.learned}">(read)</span></button>
-      <span class="stepper-line" aria-hidden="true"></span>
-      <button type="button" role="tab" class="lesson-tab" data-tab="practice" aria-controls="practice"
-              th:classappend="${openTab == 'practice'} ? 'active'"><span class="step-badge" aria-hidden="true">2</span>
-        <span th:text="#{tutorial.practiceTab}">Practice</span></button>
-    </div>
-
-    <section id="learn" class="learn" role="tabpanel" th:if="${tutorial != null}" th:hidden="${openTab != 'learn'}"
-             th:attr="data-start-first=#{tutorial.startFirst},data-reconnect=#{tutorial.reconnect},data-ran=#{tutorial.ran},data-right=#{tutorial.right},data-wrong=#{tutorial.wrong},data-quiz-label=#{tutorial.quizLabel}">
-      <div class="step-head">
-        <span class="step-count muted small" aria-live="polite"
-              th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}" th:attr="data-step-label=${it.index}"
-              th:text="#{tutorial.step(${it.count}, ${it.size})}">Step 1 of 5</span>
-        <span class="muted small" th:text="#{tutorial.read(${tutorial.minutes})}">About 5 min of reading</span>
+  <div class="lab-actions">
+    <div class="machine">
+      <!--/* Two VMs: pick which one the terminal (and the address shown) is for. */-->
+      <div class="segmented vm-switch" role="group" th:if="${#lists.size(vms) > 1}" th:attr="aria-label=#{lab.machine}">
+        <button type="button" class="vm-tab" th:each="vm, it : ${vms}"
+                th:classappend="${it.first} ? 'active'" th:attr="aria-pressed=${it.first},data-vm=${vm.name},data-running=${vm.running},data-ip=${vm.ip}"
+                th:text="${vm.name}">lab1</button>
       </div>
-      <div class="step-dots">
-        <button type="button" class="step-dot" th:each="s, it : ${tutorial.steps}"
-                th:attr="data-goto=${it.index},aria-label=#{tutorial.goTo(${it.count})}"></button>
-      </div>
-      <article class="readme tutorial-step" th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}"
-               th:attr="data-step=${it.index}">
-        <div class="tutorial-intro" th:if="${it.first and !#strings.isEmpty(tutorial.introHtml)}" th:utext="${tutorial.introHtml}">Intro</div>
-        <h2 th:utext="${s.titleHtml}">Step title</h2>
-        <div th:utext="${s.html}">Step text</div>
-      </article>
-      <nav class="step-nav">
-        <button type="button" class="secondary" data-step-back th:text="#{tutorial.back}">Back</button>
-        <button type="button" class="primary" data-step-next th:text="#{tutorial.next}">Next</button>
-        <button type="button" class="primary" data-to-practice hidden th:text="#{tutorial.toPractice}">Go to practice</button>
-      </nav>
-    </section>
-
-    <div id="practice" role="tabpanel" th:hidden="${openTab != 'practice'}">
-      <article class="readme" th:utext="${readmeHtml}">README</article>
-
-      <section class="practice-box" th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
-        <h2 id="hints-h" th:text="#{lab.hints}">Hints</h2>
-        <div id="hints">
-          <button type="button" class="secondary"
-                  th:attr="hx-get=@{/labs/{id}/hints/1(id=${lab.id})}" hx-target="this" hx-swap="outerHTML"
-                  th:text="#{lab.hint(1)}">Show hint 1</button>
-        </div>
-      </section>
-
-      <section class="practice-box" aria-labelledby="results-h">
-        <h2 id="results-h" th:text="#{lab.results}">Check results</h2>
-        <div id="check-results" aria-live="polite"><p class="muted small" th:text="#{lab.resultsEmpty}">Press Check when you think you're done.</p></div>
-      </section>
+      <span class="machine-state" th:unless="${#lists.isEmpty(vms)}" th:with="first=${vms[0]}"
+            th:classappend="${job != null} ? 'busy' : (${first.running} ? 'up' : 'down')"
+            th:attr="data-vm=${first.name},data-running=${first.running},data-busy=#{lab.state.busy},data-stopped=#{lab.state.down}"><span class="status-dot" aria-hidden="true"></span>
+        <span class="machine-text" th:text="${job != null} ? #{lab.state.busy} : (${first.running} ? ${first.name} + ' ' + (${first.ip} ?: '') : ${first.name} + ' ' + #{lab.state.down})">lab1 stopped</span></span>
+      <a th:each="l : ${links}" class="text-link machine-link" th:href="${l.url}" target="_blank" rel="noopener noreferrer" th:text="${l.label}">Open site</a>
     </div>
-  </section>
-
-  <div class="divider" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="lesson-pane"
-       th:attr="aria-label=#{lesson.resize}"></div>
-
-  <section class="pane right" aria-label="Terminal">
-    <div class="terminal-tabs" role="tablist">
-      <button type="button" role="tab" th:each="vm, it : ${vms}" class="tab"
-              th:classappend="${it.first} ? 'active'" th:attr="data-vm=${vm.name},data-running=${vm.running}"
-              th:text="${vm.name}">lab1</button>
-      <span class="spacer"></span>
-      <a th:each="l : ${links}" class="button secondary small" th:href="${l.url}" target="_blank" rel="noopener noreferrer" th:text="${l.label}">Open site</a>
-    </div>
-    <div id="terminal" class="terminal" tabindex="-1">
-      <div class="terminal-hint" th:unless="${anyRunning}">
-        <span class="terminal-hint-mark" aria-hidden="true">&gt;_</span>
-        <p class="terminal-hint-title" th:text="#{lab.terminal.offTitle}">Your lab machine is off</p>
-        <p th:text="#{lab.terminal.notRunning}">Press Start below.</p>
-      </div>
-    </div>
-    <div class="terminal-status" hidden>
-      <span th:text="#{lab.terminal.ended}">Session ended.</span>
-      <button type="button" class="secondary small" data-reconnect th:text="#{lab.terminal.reconnect}">Reconnect</button>
-    </div>
-  </section>
-
-  <footer class="actionbar">
-    <span class="machine-state" th:attr="data-busy=#{lab.state.busy}"
-          th:classappend="${job != null} ? 'busy' : (${anyRunning} ? 'up' : 'down')"
-          th:text="${job != null} ? #{lab.state.busy} : (${anyRunning} ? #{lab.state.up} : #{lab.state.down})">Stopped</span>
-    <button type="button" class="job-btn" th:classappend="${anyRunning} ? 'secondary' : 'primary'"
-            th:attr="hx-post=@{/labs/{id}/start(id=${lab.id})}" hx-target="#job-area"
-            th:text="#{lab.start}" th:disabled="${job != null}">Start</button>
-    <button type="button" class="job-btn" th:classappend="${anyRunning} ? 'primary'" data-check
-            th:attr="hx-post=@{/labs/{id}/check(id=${lab.id})}" hx-target="#check-results"
-            hx-indicator="#checking" th:text="#{lab.check}" th:disabled="${job != null}">Check</button>
-    <span id="checking" class="htmx-indicator muted" th:text="#{lab.checking}">Checking...</span>
     <button type="button" class="secondary job-btn" th:attr="hx-post=@{/labs/{id}/reset(id=${lab.id})}" hx-target="#job-area"
             th:text="#{lab.reset}" th:disabled="${job != null}">Reset</button>
-    <span class="action-help muted small" th:text="${anyRunning} ? #{lab.help.up} : #{lab.help.down}">Press Start.</span>
+    <button type="button" class="secondary job-btn" data-check
+            th:attr="hx-post=@{/labs/{id}/check(id=${lab.id})}" hx-target="#check-results"
+            hx-indicator="#checking" th:text="#{lab.check}" th:disabled="${job != null}">Check</button>
+    <span id="checking" class="htmx-indicator muted small" th:text="#{lab.checking}">Checking...</span>
+    <button type="button" class="primary job-btn" th:attr="hx-post=@{/labs/{id}/start(id=${lab.id})}" hx-target="#job-area"
+            th:text="${#lists.size(vms) > 1} ? #{lab.start.many} : #{lab.start}" th:disabled="${job != null}">Start machine</button>
+  </div>
+</header>
+
+<main class="lab-main lesson" th:attr="data-lab-id=${lab.id}">
+  <section class="terminal-area" th:attr="aria-label=#{lab.terminal}">
     <div id="job-area" class="job-area">
       <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
     </div>
-  </footer>
+    <!--/* Shown while the selected VM is off; app.js hides it when a terminal opens. */-->
+    <div class="terminal-hint" th:hidden="${#lists.isEmpty(vms) or vms[0].running}">
+      <p class="terminal-hint-title" th:text="#{lab.terminal.offTitle}">Your lab machine is off</p>
+      <p th:text="#{lab.terminal.notRunning}">Press Start machine to start it.</p>
+    </div>
+    <div id="terminal" class="terminal" tabindex="-1"></div>
+    <div class="terminal-status" hidden>
+      <span th:text="#{lab.terminal.ended}">Session ended.</span>
+      <button type="button" class="secondary" data-reconnect th:text="#{lab.terminal.reconnect}">Reconnect</button>
+    </div>
+  </section>
+
+  <aside class="lesson-panel" th:attr="aria-label=#{lesson.panel}">
+    <div class="panel-head">
+      <div class="segmented" role="tablist" th:if="${tutorial != null}">
+        <button type="button" role="tab" class="lesson-tab" data-tab="learn" aria-controls="learn"
+                th:classappend="${openTab == 'learn'} ? 'active'" th:attr="aria-selected=${openTab == 'learn'}"><span
+                th:text="#{tutorial.learnTab}">Learn</span><span class="sr-only done-note" th:text="#{tutorial.learned}">(read)</span></button>
+        <button type="button" role="tab" class="lesson-tab" data-tab="practice" aria-controls="practice"
+                th:classappend="${openTab == 'practice'} ? 'active'" th:attr="aria-selected=${openTab == 'practice'}"><span
+                th:text="#{tutorial.practiceTab}">Practice</span></button>
+      </div>
+      <span class="panel-title" th:if="${tutorial == null}" th:text="#{lab.task}">Task</span>
+      <th:block th:if="${tutorial != null}">
+        <span class="step-count" aria-live="polite" th:each="s, it : ${tutorial.steps}"
+              th:hidden="${!it.first or openTab != 'learn'}" th:attr="data-step-label=${it.index}"
+              th:text="#{tutorial.step(${it.count}, ${it.size})}">Step 1 of 5</span>
+      </th:block>
+    </div>
+
+    <div class="panel-body" id="lesson-pane">
+      <section id="learn" class="learn" role="tabpanel" th:if="${tutorial != null}" th:hidden="${openTab != 'learn'}"
+               th:attr="data-start-first=#{tutorial.startFirst},data-reconnect=#{tutorial.reconnect},data-ran=#{tutorial.ran},data-right=#{tutorial.right},data-wrong=#{tutorial.wrong},data-quiz-label=#{tutorial.quizLabel}">
+        <article class="readme tutorial-step" th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}"
+                 th:attr="data-step=${it.index}">
+          <div class="tutorial-intro" th:if="${it.first and !#strings.isEmpty(tutorial.introHtml)}" th:utext="${tutorial.introHtml}">Intro</div>
+          <h2 th:utext="${s.titleHtml}">Step title</h2>
+          <div th:utext="${s.html}">Step text</div>
+        </article>
+      </section>
+
+      <div id="practice" role="tabpanel" th:hidden="${openTab != 'practice'}">
+        <p class="tip" th:unless="${#lists.isEmpty(missingRequires)}">
+          <span th:text="#{lab.requires}">Recommended first:</span>
+          <th:block th:each="r, it : ${missingRequires}"><a th:href="@{/labs/{id}(id=${r.id})}"
+             th:text="${r.id.substring(0, r.id.indexOf('-'))} + ' ' + ${r.title.get(#locale)}">1.1 Find your way around the shell</a><span th:unless="${it.last}">, </span></th:block>
+        </p>
+        <article class="readme" th:utext="${readmeHtml}">README</article>
+
+        <section class="practice-box" th:if="${detail.hintCount > 0}" aria-labelledby="hints-h">
+          <h2 id="hints-h" th:text="#{lab.hints}">Hints</h2>
+          <div id="hints">
+            <button type="button" class="secondary"
+                    th:attr="hx-get=@{/labs/{id}/hints/1(id=${lab.id})}" hx-target="this" hx-swap="outerHTML"
+                    th:text="#{lab.hint(1)}">Show hint 1</button>
+          </div>
+        </section>
+
+        <section class="practice-box" aria-labelledby="results-h">
+          <h2 id="results-h" th:text="#{lab.results}">Check results</h2>
+          <div id="check-results" aria-live="polite"><p class="muted small" th:text="#{lab.resultsEmpty}">Press Check when you think you're done.</p></div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="panel-foot" th:if="${tutorial != null}" th:hidden="${openTab != 'learn'}" th:attr="aria-label=#{lesson.steps}">
+      <button type="button" class="secondary" data-step-back th:text="#{tutorial.back}">Back</button>
+      <button type="button" class="light" data-step-next th:text="#{tutorial.next}">Next</button>
+      <button type="button" class="light" data-to-practice hidden th:text="#{tutorial.toPractice}">Go to practice</button>
+    </nav>
+  </aside>
 </main>
 </body>
 </html>

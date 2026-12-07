@@ -358,6 +358,9 @@ the answer away. Plain Markdown plus:
   terminal and presses Enter.
 - A ` ```quiz ` block: question line(s), then 2–5 options `- [x]` (right, exactly one) / `- [ ]`,
   then an optional `> why` line shown after the right answer.
+- A table with exactly two columns ("Command | What it does") is shown as a command list: the
+  header row is dropped, so the first column should be the thing and the second its meaning.
+  Wider tables stay tables.
 
 ~~~markdown
 ## Where am I?
@@ -525,21 +528,21 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
 
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — one column. The hero is the lab to do now (the in-progress lab started most recently, else the first not started; "all done" when finished): its title as the page heading, a sentence from real state ("Lab 1.2 in Foundation." from the server; where the learner is in the lesson, added by app.js from the progress the lab view saves in the browser; whether its VMs run, from `GET /course/hero-machine?lab=` loaded by HTMX so the page never waits for Multipass), one primary button whose text follows that state (key `p` opens it, ignored while typing) and "Review lesson" (`/labs/{id}?tab=learn`). Below, each module: name and "x of y done", then its labs as rows (status dot, number, title, "Easy, 15 min"); the current lab's row is highlighted; a module with more than five labs shows five and a "{n} more labs" button.
-3. **Lesson** (`/labs/{id}`) — two panes with a divider the learner can drag (the split is
-   remembered in the browser):
-   - Left: a header ("← Course", lab number and title, difficulty / minutes / status chips, and a
-     one-line tip linking any recommended labs), then two tabs shown as a stepper, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
-     questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).
-     A lab opens on Learn the first time (Practice if already started), then on the tab the learner
-     last used; a lab without a tutorial (content that hasn't passed lint) shows Practice only.
-     Learn shows step dots to jump between steps and gets a ✓ once its last step was reached.
-   - Right: terminal with one tab per VM in `lab.vms`; before Start, a card says the lab machine is
-     off and to press Start.
-   - Bottom bar: the machine state (Running / Stopped, as of page load; Working… while a job runs),
-     **Start**, **Check**, **Reset** (the one that matters now is the primary button) and a line of
-     help. `links` buttons sit in the terminal tab strip when their VM runs. Hints are revealed one
-     by one on the Practice tab.
-   - Start/Reset show a live log panel (SSE) until done.
+3. **Lesson** (`/labs/{id}`) — full window height, no site header:
+   - Top bar: breadcrumb ("devlab" / module / lab number and title, the title is the h1), the
+     machine status (dot and "lab1 10.97.0.248", "lab1 stopped" or "working…" while a job runs; a
+     "lab1 | lab2" switch on two-VM labs picks the terminal and the VM shown), `links` as text links
+     while their VM runs, then **Reset**, **Check** and **Start machine** ("Start machines" for two).
+   - Terminal (xterm, Geist Mono 15px, colours from the colour theme, always dark) fills the rest;
+     before Start it says the lab machine is off. Start/Reset show their live log (SSE) above it.
+   - Lesson panel on the right (`<aside>`): a Learn / Practice segmented control and "Step n of
+     total"; **Learn** is the tutorial one step at a time (Run buttons, quizzes, two-column tables
+     as a command list; 6.7) with Back / Next / Go to practice in the panel footer; **Practice** is
+     the README, a tip linking recommended labs, hints revealed one by one and check results. A lab
+     opens on Learn the first time (Practice if already started), then on the tab the learner last
+     used (`?tab=` overrides once); a lab without a tutorial shows Practice only. Learn gets a ✓ once
+     its last step was reached.
+   - Under ~1000px the terminal goes on top (420px) and the panel below at full width.
 4. **VMs** (`/vms`) — devlab VMs in a table with name, a translated state chip and IP; Stop all.
 5. **Settings** (`/settings`) — profile, language, colour theme and light/dark as selectable cards that save on click (theme and light/dark apply at once, a language change reloads the page; the Save button shows only without JavaScript), data folder path, and "delete all devlab VMs" in a separate danger card.
 

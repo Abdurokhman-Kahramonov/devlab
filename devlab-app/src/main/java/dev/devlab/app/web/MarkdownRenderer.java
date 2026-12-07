@@ -4,6 +4,7 @@ import java.util.List;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.parser.Parser;
+import org.commonmark.renderer.html.HtmlNodeRendererFactory;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,18 @@ public class MarkdownRenderer {
 
   /** The only way lab Markdown becomes HTML: raw HTML escaped, unsafe URLs removed. */
   static HtmlRenderer.Builder safeHtml() {
-    return HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true).sanitizeUrls(true);
+    return safeHtml(null);
+  }
+
+  /**
+   * As above, with renderers of our own that take precedence over the extensions' (commonmark uses
+   * the first factory registered for a node type, so ours must come before {@code extensions}).
+   */
+  static HtmlRenderer.Builder safeHtml(HtmlNodeRendererFactory first) {
+    HtmlRenderer.Builder builder = HtmlRenderer.builder();
+    if (first != null) {
+      builder.nodeRendererFactory(first);
+    }
+    return builder.extensions(EXTENSIONS).escapeHtml(true).sanitizeUrls(true);
   }
 }

@@ -100,6 +100,28 @@ class TutorialRendererTest {
   }
 
   @Test
+  void twoColumnTable_becomesADefinitionList_widerOnesStayTables() {
+    String html =
+        renderer
+            .render(
+                "## Commands\n| Command | What it does |\n|---|---|\n| `pwd` | Shows <b>where</b> |\n"
+                    + "| `ls` | Lists [x](javascript:alert(1)) |\n\n"
+                    + "| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n",
+                labels)
+            .steps()
+            .getFirst()
+            .html();
+
+    assertThat(html)
+        .contains(
+            "<dl class=\"commands\"><div><dt><code>pwd</code></dt><dd>Shows &lt;b&gt;where&lt;/b&gt;</dd></div>")
+        .doesNotContain("What it does")
+        .doesNotContain("javascript:")
+        .contains("<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead>")
+        .contains("<tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>");
+  }
+
+  @Test
   void rawHtmlInTheTutorial_isEscaped() {
     String html =
         renderer
