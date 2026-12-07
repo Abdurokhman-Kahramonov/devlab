@@ -232,6 +232,9 @@ class PagesTest {
       assertThat(get("/settings").body())
           .contains("value=\"forest\" checked")
           .contains("class=\"swatch\" data-theme=\"ocean\"");
+      // Error pages come from an exception handler, not a controller: they keep the theme too.
+      assertThat(get("/labs/9.9-nope").body())
+          .contains("data-theme=\"forest\" data-mode=\"light\"");
       // A save without theme and mode (e.g. an older form) keeps them.
       post("/settings?profile=standard&language=en");
       assertThat(get("/vms").body()).contains("data-theme=\"forest\" data-mode=\"light\"");

@@ -2,8 +2,8 @@
 
 No npm, no build step (project.md rule 3). Files are copied as published, pinned, and verified by
 SHA-256. Fonts are self-hosted too: the CSP allows only `font-src 'self'`, and devlab never calls
-Google Fonts. The OFL licence ships next to the fonts. To update: download the new version from the same URL pattern, update this table, and
-mention it in the PR.
+Google Fonts. The OFL licence ships next to the fonts. To update: download the new version from
+the same URL pattern, update this table, and mention it in the PR.
 
 | File | Package | Version | License | Source | SHA-256 |
 |---|---|---|---|---|---|

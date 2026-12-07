@@ -24,7 +24,8 @@
   --radius-xl: 16px;
 
   /* Old names, mapped onto the new tokens so every page keeps working until steps 2-5 rewrite
-     it. Step 5 removes this block. */
+     it. Step 5 removes this block. They resolve at <html>, so don't use them inside an element
+     that sets its own data-theme (like .swatch). */
   --bg: var(--bg-page);
   --fg: var(--text);
   --muted: var(--text-muted);
@@ -32,11 +33,13 @@
   --border-strong: color-mix(in srgb, var(--border), var(--text-faint));
   --accent-bg: var(--accent);
   --accent-fg: var(--on-accent);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
   --ok-fg: var(--on-accent);
-  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
-  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
-  --bad-soft: color-mix(in srgb, var(--bad) 14%, transparent);
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  --bad-soft: color-mix(in srgb, var(--bad) 14%, var(--surface));
+  /* Soft tints are solid (mixed onto --surface), so a chip on a tinted row never stacks two
+     see-through tints; ThemeContrastTest checks each status colour on its own tint. */
   --term-bg: var(--bg-terminal);
   --radius: var(--radius-md);
   --read-width: 42rem;

@@ -516,7 +516,8 @@ cloud-init/       # rendered cloud-init files per VM
 Look: "Terminal first" (`docs/plans/terminal-first.md` has the spec, tokens and decisions; being
 rolled out page by page). Four colour themes (Plum, Forest, Ocean, Mono), each light and dark;
 the learner picks theme and "Light or dark" (default: same as the computer) in Settings. The
-terminal stays dark in both modes. Fonts are Geist and Geist Mono, self-hosted in
+terminal stays dark in both modes. Colours use CSS `light-dark()`, so the UI needs Chrome/Edge 123+,
+Firefox 120+ or Safari 17.5+. Fonts are Geist and Geist Mono, self-hosted in
 `static/vendor/fonts` (the CSP allows only `font-src 'self'`; devlab never calls Google Fonts).
 
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.

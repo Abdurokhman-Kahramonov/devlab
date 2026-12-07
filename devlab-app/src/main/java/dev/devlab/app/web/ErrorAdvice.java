@@ -4,6 +4,7 @@ import dev.devlab.core.engine.JobBusyException;
 import dev.devlab.core.engine.LabNotFoundException;
 import dev.devlab.core.engine.LearnerFacingException;
 import dev.devlab.core.labs.LabFormatException;
+import dev.devlab.core.settings.SettingsStore;
 import dev.devlab.core.ssh.SshException;
 import dev.devlab.core.vm.VmException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,6 +24,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 public class ErrorAdvice {
 
   private static final Logger log = LoggerFactory.getLogger(ErrorAdvice.class);
+
+  private final SettingsStore settings;
+
+  public ErrorAdvice(SettingsStore settings) {
+    this.settings = settings;
+  }
 
   @ExceptionHandler(LabNotFoundException.class)
   String notFound(
@@ -76,9 +83,12 @@ public class ErrorAdvice {
         model);
   }
 
-  private static String show(
+  private String show(
       int status, String message, HttpServletRequest req, HttpServletResponse res, Model model) {
     res.setStatus(status);
+    // @ModelAttribute advice (UiSettingsAdvice) does not run for exception handlers, so the error
+    // page would otherwise lose the learner's colour theme and light/dark choice.
+    model.addAttribute("ui", settings.get());
     model.addAttribute("status", status);
     model.addAttribute("message", message);
     return isHtmx(req) ? "fragments/error :: error" : "error-page";
