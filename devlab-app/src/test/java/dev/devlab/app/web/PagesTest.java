@@ -136,19 +136,27 @@ class PagesTest {
         .contains("<span>Practice</span>")
         .contains("class=\"lab-num\">1.1</span>")
         .contains("Demo lab")
-        .contains("data-goto=\"1\" aria-label=\"Go to step 2\"")
         .contains("data-quiz-label=\"Quick check\"")
         .contains("Your lab machine is off")
-        .contains("machine-state down\" data-busy=\"Working…\">Stopped</span>")
-        .contains("Press Start to create your lab machine.")
-        .contains("role=\"separator\"")
+        .contains("class=\"machine-state down\" data-vm=\"lab1\"")
+        .contains("<span class=\"machine-text\">lab1 stopped</span>")
+        .contains(">Start machine</button>")
+        .contains("Press Start machine at the top")
+        // Terminal first: one top bar with a breadcrumb; no site header, divider or action bar.
+        .contains("<a class=\"crumb-home\" href=\"/\">devlab</a>")
+        .contains("<a class=\"crumb\" href=\"/#module-1\">Basics</a>")
+        .contains("<aside class=\"lesson-panel\" aria-label=\"Lesson\">")
+        .contains("aria-selected=\"true\"><span>Learn</span>")
+        .doesNotContain("class=\"topbar\"")
+        .doesNotContain("role=\"separator\"")
+        .doesNotContain("actionbar")
         .contains("<section id=\"learn\" class=\"learn\" role=\"tabpanel\"")
         .contains("<div id=\"practice\" role=\"tabpanel\" hidden=\"hidden\">")
         .contains("Step 1 of 2")
         .contains("<p>Welcome to the demo.</p>")
         .contains("data-run=\"echo hello\">Run it</button>")
         .contains("data-correct=\"true\">hello</button>")
-        .contains("data-start-first=\"Click Start at the bottom first");
+        .contains("data-start-first=\"Click Start machine at the top first");
   }
 
   @Test
@@ -186,12 +194,10 @@ class PagesTest {
     assertThat(get("/labs/1.1-demo").body())
         .contains("Open site")
         .contains("http://10.1.2.3:8080/health")
-        .contains("data-running=\"true\"")
-        // Running: the state pill says so, Check is the primary button, Start is not.
-        .contains("machine-state up\" data-busy=\"Working…\">Running</span>")
-        .contains("class=\"job-btn secondary\"")
-        .contains("class=\"job-btn primary\" data-check")
-        .contains("Done? Press Check to grade your work.")
+        // Running: the top bar shows the VM and its address.
+        .contains("class=\"machine-state up\"")
+        .contains("<span class=\"machine-text\">lab1 10.1.2.3</span>")
+        .contains("class=\"text-link machine-link\" href=\"http://10.1.2.3:8080/health\"")
         .doesNotContain("Your lab machine is off");
   }
 

@@ -36,15 +36,19 @@ step the owner checks it in the browser before the next one starts.
   machine does.
 - **`p` shortcut** on the course page opens the hero lab (ignored while typing in a field).
 - **The drag divider from `ui-refresh.md` step 2 is removed**; the spec's flex sizes replace it.
+- **xterm details** (step 4): ligatures are off in the terminal (xterm measures a character by
+  repeating it, and Geist Mono's ligatures made it pad dots apart); xterm.css paints its viewport
+  black, so app.css sets it to `--bg-terminal`; theme colours are passed to xterm as hex. ANSI blue
+  and cyan have no token and use fixed soft tones.
 - **Colours not in the spec:** `--warn` and `--bad` are still needed (Setup checks, failed
   Check results). Picked to fit the palette and pass 4.5:1 on every background.
 
 ## Steps (PRs)
 1. Tokens and fonts, plus colour themes and light/dark (#19, merged). Until steps 2-5 rewrite each page, the old token names stay as
    aliases of the new ones, so every page keeps working in the new colours.
-2. App header (#20).
-3. Course page (this PR).
-4. Lab view.
+2. App header (#20, merged).
+3. Course page (#22).
+4. Lab view (this PR).
 5. Other pages (VMs, Setup, Settings): tokens and header only; drop the leftover aliases, pill
    chips and arrows.
 

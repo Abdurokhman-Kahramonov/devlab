@@ -61,8 +61,17 @@ public class LabController {
     List<LinkView> links = linkViews(detail.lab().definition(), status);
     model.addAttribute("detail", detail);
     model.addAttribute("lab", detail.lab().definition());
+    Course course = engine.course();
     model.addAttribute(
-        "missingRequires", missingRequires(detail.lab().definition().requires(), engine.course()));
+        "missingRequires", missingRequires(detail.lab().definition().requires(), course));
+    // The breadcrumb's middle part: the module this lab belongs to.
+    model.addAttribute(
+        "module",
+        course.modules().stream()
+            .map(Course.CourseModule::info)
+            .filter(m -> m.id() == detail.lab().definition().module())
+            .findFirst()
+            .orElse(null));
     model.addAttribute("readmeHtml", markdown.toHtml(detail.readme()));
     TutorialRenderer.TutorialView tutorial =
         detail.tutorial() == null

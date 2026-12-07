@@ -112,9 +112,10 @@ class ThemeContrastTest {
             }
           }
         }));
-    // The terminal area is dark in both modes, so its text uses the dark values.
+    // The terminal area is dark in both modes, so its text uses the dark values; xterm uses
+    // ok, accent, warn and bad as its green, magenta, yellow and red.
     THEMES.forEach((name, modes) -> {
-      for (String fg : List.of("terminal-text", "text-muted", "ok", "accent")) {
+      for (String fg : List.of("terminal-text", "text-muted", "ok", "accent", "warn", "bad")) {
         check(failures, name + " terminal", modes.get("dark"), fg, "bg-terminal");
       }
     });

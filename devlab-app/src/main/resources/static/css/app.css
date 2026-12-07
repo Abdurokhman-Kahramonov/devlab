@@ -124,7 +124,7 @@
 }
 
 /* The terminal and anything drawn like it stays dark, whatever the mode. */
-.pane.right, .terminal, .run-block { color-scheme: dark; }
+.terminal-area, .run-block { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -186,7 +186,7 @@ button, .button {
   transition: background 0.15s, border-color 0.15s, filter 0.15s;
 }
 /* Plain buttons get a hover background; tabs and coloured buttons keep theirs and only brighten. */
-button:not(.primary):not(.tab):not(.lesson-tab):not(.step-dot):hover:not(:disabled), .button:not(.primary):hover { background: var(--panel); }
+button:not(.primary):not(.light):not(.lesson-tab):not(.vm-tab):hover:not(:disabled), .button:not(.primary):hover { background: var(--panel); }
 button.primary, .button.primary { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); }
 button.primary:hover:not(:disabled), .button.primary:hover { filter: brightness(1.1); }
 button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
@@ -289,92 +289,117 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .lab-meta { grid-column: 3; }
 }
 
-/* --- lesson: two panes (lesson | divider | terminal) over an action bar --- */
-.lesson-page { height: 100vh; display: flex; flex-direction: column; }
-.lesson {
-  flex: 1 1 auto; min-height: 0; display: grid;
-  grid-template-columns: var(--left, 45%) 0.45rem minmax(0, 1fr); grid-template-rows: 1fr auto;
-}
-.lesson.resizing { cursor: col-resize; user-select: none; }
-.pane { min-height: 0; overflow: auto; }
-.pane.left { padding: 1.1rem 1.75rem 0; background: var(--surface); }
-.pane.right { display: flex; flex-direction: column; background: var(--term-bg); }
-.divider { position: relative; cursor: col-resize; background: var(--panel); border-left: 1px solid var(--border-strong); touch-action: none; }
-/* A grip in the middle, so the divider reads as something to drag. */
-.divider::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 2.5rem; transform: translate(-50%, -50%);
-  border-radius: 999px; background: var(--muted);
-}
-.divider:hover, .divider:focus-visible, .lesson.resizing .divider { background: var(--accent-bg); }
-.divider:hover::after, .divider:focus-visible::after, .lesson.resizing .divider::after { background: var(--accent-fg); }
-
-.lesson-head { margin-bottom: 1rem; }
-.back-link { display: inline-block; color: var(--muted); text-decoration: none; font-size: 0.9rem; margin-bottom: 0.35rem; }
-.back-link:hover { color: var(--accent); }
-.lesson-head h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
-.chip.sc-IN_PROGRESS { color: var(--warn); background: var(--warn-soft); }
-.chip.sc-COMPLETED { color: var(--ok); background: var(--ok-soft); }
-.tip { margin: 0.75rem 0 0; font-size: 0.9rem; color: var(--muted); }
-.tip::before { content: "\2139\FE0E"; content: "\2139\FE0E" / ""; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; margin-right: 0.4rem;
-  border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 600; }
-
-/* Reading text: a bit larger, with comfortable line length. */
-.readme { font-size: 1.0625rem; line-height: 1.65; max-width: var(--read-width); }
-.readme h1 { font-size: 1.5rem; }
-.readme h2 { font-size: 1.25rem; margin: 1.6rem 0 0.6rem; }
-.readme pre { background: var(--panel); padding: 0.75rem 0.9rem; border-radius: var(--radius-sm); overflow-x: auto; font-size: 0.9rem; line-height: 1.5; }
-.readme :not(pre) > code { background: var(--panel); border: 1px solid var(--border); padding: 0 0.3rem; border-radius: 4px; font-size: 0.88em; }
-.readme table { border-collapse: collapse; font-size: 0.95rem; }
-.readme th, .readme td { border: 1px solid var(--border); padding: 0.4rem 0.65rem; vertical-align: top; }
-.readme th { background: var(--panel); }
-.readme blockquote { margin: 1rem 0; padding: 0.6rem 0.9rem; border-left: 3px solid var(--accent-bg); background: var(--accent-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.readme blockquote p { margin: 0.25rem 0; }
-.hint { border-left: 3px solid var(--accent-bg); padding: 0.1rem 0.9rem; margin: 0.5rem 0; background: var(--accent-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.practice-box { margin: 1.5rem 0; padding-top: 1rem; border-top: 1px solid var(--border); max-width: var(--read-width); }
-.practice-box h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
-
-/* --- Learn / Practice (tutorial, project.md 6.7) --- */
+/* --- lab view (spec 5): top bar, then terminal and lesson panel side by side --- */
 [hidden] { display: none !important; }
-.lesson-tabs { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1.25rem; padding: 0.35rem; background: var(--panel); border-radius: var(--radius); }
-.lesson-tab {
-  display: inline-flex; align-items: center; gap: 0.5rem; flex: 0 0 auto;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--muted); font-weight: 600; padding: 0.4rem 0.9rem 0.4rem 0.5rem;
-}
-.lesson-tab:hover { color: var(--fg); }
-.lesson-tab.active { color: var(--fg); background: var(--border); }
-.step-badge {
-  display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
-  border: 2px solid var(--border-strong); font-size: 0.8rem; font-weight: 600;
-}
-.lesson-tab.active .step-badge { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-fg); }
-.lesson-tab.done .step-badge { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); font-size: 0; }
-.lesson-tab.done .step-badge::after { content: "\2713"; font-size: 0.8rem; }
-.lesson-tab:not(.done) .done-note { display: none; }
-.stepper-line { flex: 0 1 2.5rem; height: 2px; background: var(--border-strong); }
+.lab-view { height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg-terminal); }
 
-.step-head { display: flex; justify-content: space-between; gap: 1rem; max-width: var(--read-width); }
-.step-dots { display: flex; flex-wrap: wrap; gap: 0 0.35rem; margin: 0.15rem 0 0.25rem; }
-/* The visible bar is the content box; the padding makes it easier to click. */
-.step-dot {
-  width: 1.6rem; height: 1.2rem; padding: 0.4rem 0; border: 0; border-radius: 999px;
-  background: var(--muted); background-clip: content-box;
+.lab-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px;
+  min-height: 56px; padding: 8px 16px 8px 24px; background: var(--bg-page);
 }
-.step-dot.done { background-color: var(--accent); }
-.step-dot.current { width: 2.4rem; background-color: var(--accent-bg); }
-.step-dot:hover:not(.current) { background-color: var(--accent); }
-.tutorial-step h2 { margin-top: 0.75rem; font-size: 1.4rem; }
-.tutorial-intro { padding-bottom: 0.25rem; border-bottom: 1px dashed var(--border); }
-.step-nav {
-  position: sticky; bottom: 0; display: flex; gap: 0.5rem; justify-content: flex-end; max-width: var(--read-width);
-  margin-top: 1rem; padding: 0.75rem 0 1rem; border-top: 1px solid var(--border); background: var(--surface);
+.crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.crumb-home { font-size: 17px; font-weight: 600; color: var(--text); text-decoration: none; }
+.crumb { font-size: 15px; color: var(--text-muted); text-decoration: none; }
+.crumb:hover, .crumb-home:hover { text-decoration: underline; text-underline-offset: 4px; }
+.crumb-sep { color: var(--text-faint); }
+.crumbs h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: 0; line-height: 1.4; }
+.crumbs .lab-num { margin-right: 4px; font-family: var(--font-mono); font-weight: 400; }
+
+.lab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lab-actions > button { min-height: 40px; padding: 0 16px; border-radius: var(--radius-md); }
+.lab-actions > button.primary { font-weight: 600; }
+.machine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-right: 8px; }
+.machine-state { display: inline-flex; align-items: center; gap: 8px; font: 13px var(--font-mono); color: var(--text-muted); }
+.machine-state .status-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-faint); }
+.machine-state.up .status-dot { background: var(--ok); border-color: var(--ok); }
+.machine-state.busy .status-dot { background: var(--warn); border-color: var(--warn); animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .machine-state.busy .status-dot { animation: none; } }
+.machine-link { font-size: 14px; }
+
+/* Segmented control (spec 3): Learn / Practice, and lab1 / lab2 on two-VM labs. */
+.segmented { display: inline-flex; gap: 4px; padding: 3px; border-radius: var(--radius-md); background: var(--surface-sunken); }
+.segmented button {
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted); font-size: 15px; font-weight: 400;
 }
-.step-nav button { padding: 0.5rem 1.2rem; }
+.segmented button:hover:not(.active) { color: var(--text); background: transparent; }
+.segmented button.active { background: var(--border); color: var(--text); font-weight: 500; }
+.vm-switch button { min-height: 30px; padding: 0 10px; font: 13px var(--font-mono); }
+.lesson-tab.done::after { content: " \2713"; content: " \2713" / ""; color: var(--ok); }
+.lesson-tab:not(.done) .done-note { display: none; }
+
+/* Single line on purpose: a wrapping flex row would grow to the height of the whole lesson. */
+.lab-main { flex: 1 1 auto; min-height: 0; display: flex; }
+.terminal-area { flex: 999 1 560px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-terminal); }
+.terminal { flex: 1 1 auto; min-height: 0; padding: 28px 32px; }
+/* Geist Mono has ligatures ("..." and the like); xterm measures each character by repeating it,
+   so ligatures would make it pad dots and percent signs apart. A terminal shows the raw text. */
+.terminal { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+/* xterm.css paints the viewport black; the theme colour belongs there. */
+.terminal .xterm .xterm-viewport { background-color: var(--bg-terminal); }
+.terminal-hint {
+  height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  max-width: 30rem; color: var(--text-muted); font: 15px/1.65 var(--font-mono);
+}
+.terminal-hint p { margin: 0; }
+.terminal-hint-title { color: var(--terminal-text); }
+.terminal-hint-title::before { content: "$ "; content: "$ " / ""; color: var(--ok); }
+.terminal-status { display: flex; align-items: center; gap: 16px; padding: 8px 32px 16px; color: var(--terminal-text); font-size: 14px; }
+.job-area { padding: 16px 32px 0; }
+.job-area:empty { display: none; }
+
+.lesson-panel {
+  flex: 1 1 420px; min-width: 0; min-height: 0; margin: 12px; display: flex; flex-direction: column;
+  background: var(--surface); border-radius: var(--radius-xl); overflow: hidden;
+}
+.panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 14px 20px; border-bottom: 1px solid var(--border);
+}
+.panel-title { font-weight: 500; }
+.step-count { font-size: 14px; color: var(--text-muted); }
+.panel-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 22px 22px 16px; }
+.panel-foot {
+  display: flex; justify-content: space-between; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border);
+}
+.panel-foot button { min-height: 40px; padding: 0 16px; border-radius: var(--radius-md); }
+.panel-foot [data-step-next], .panel-foot [data-to-practice] { margin-left: auto; }
+button.light { background: var(--text); border-color: var(--text); color: var(--on-accent); font-weight: 600; }
+button.light:hover:not(:disabled) { filter: brightness(1.1); background: var(--text); }
+
+.tip { margin: 0 0 16px; font-size: 15px; color: var(--text-muted); }
+
+/* Lesson text (spec 5): step title 30px, commands in the accent colour without a chip. */
+.readme { font-size: 16px; line-height: 1.55; }
+.readme > :first-child, .tutorial-step > div > :first-child { margin-top: 0; }
+.readme h1 { font-size: 22px; margin: 0 0 12px; }
+.readme h2 { font-size: 18px; margin: 24px 0 10px; }
+.tutorial-step h2 { margin: 0 0 14px; font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; }
+.readme p { margin: 0 0 10px; }
+.readme :not(pre) > code { font: 14px var(--font-mono); color: var(--accent); }
+.readme h1 code, .readme h2 code, .readme h3 code { font-size: 0.85em; }
+.readme pre {
+  margin: 10px 0; padding: 12px 14px; border-radius: var(--radius-md); overflow-x: auto;
+  background: var(--bg-terminal); color: var(--terminal-text); font: 14px/1.5 var(--font-mono);
+}
+.readme table { border-collapse: collapse; font-size: 15px; }
+.readme th, .readme td { border: 1px solid var(--border); padding: 6px 10px; vertical-align: top; text-align: left; }
+.readme dl.commands { display: flex; flex-direction: column; gap: 14px; margin: 12px 0; }
+.readme dl.commands dt { font: 14px var(--font-mono); color: var(--accent); }
+.readme dl.commands dt code { color: inherit; }
+.readme dl.commands dd { margin: 2px 0 0; font-size: 15px; color: var(--text); }
+.readme blockquote { margin: 12px 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--accent); color: var(--text-muted); }
+.readme blockquote p { margin: 4px 0; }
+.tutorial-intro { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+.hint { border-left: 2px solid var(--accent); padding: 2px 0 2px 14px; margin: 8px 0; }
+.practice-box { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
+.practice-box h2 { font-size: 17px; margin: 0 0 10px; }
 
 /* Run blocks look like a small terminal, with the button inside. */
 .run-block {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0.9rem 0;
-  padding: 0.55rem 0.6rem 0.55rem 0.9rem; background: var(--term-bg); border-radius: var(--radius-sm);
+  padding: 10px 10px 10px 14px; background: var(--bg-terminal); border-radius: var(--radius-md);
   border: 1px solid var(--border);
 }
 .readme .run-block pre {
@@ -389,7 +414,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .run-note:empty { display: none; }
 
 /* Quizzes: a "Quick check" card with lettered options. */
-.quiz { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 1rem 0.9rem; margin: 1.25rem 0; background: var(--bg); }
+.quiz { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.75rem 1rem 0.9rem; margin: 1.25rem 0; background: var(--bg-page); }
 .quiz-label { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 600; color: var(--accent); }
 .quiz-q { font-weight: 600; }
 .quiz-q p { margin: 0 0 0.6rem; }
@@ -415,44 +440,20 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .quiz-why { color: var(--muted); }
 .quiz-why p { margin: 0.35rem 0 0; }
 
-/* --- terminal pane --- */
-.terminal-tabs { display: flex; gap: 0.25rem; align-items: center; padding: 0.35rem 0.5rem; background: var(--bg-page); }
-.terminal-tabs .tab { background: transparent; color: var(--text-muted); border-color: transparent; }
-.terminal-tabs .tab:hover:not(.active) { color: var(--terminal-text); }
-.terminal-tabs .tab.active { color: var(--terminal-text); border-color: var(--border); background: var(--bg-terminal); }
-.terminal-tabs .spacer { flex: 1 1 auto; }
-.terminal { flex: 1 1 auto; min-height: 0; padding: 0.25rem; }
-.terminal-hint {
-  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 0.35rem; padding: 2rem; text-align: center; color: var(--text-muted);
+/* Under ~1000px: terminal on top, the lesson panel below at full width; the page scrolls. */
+@media (max-width: 1000px) {
+  .lab-view { height: auto; min-height: 100vh; }
+  .lab-main { flex-direction: column; }
+  .terminal-area { flex: none; height: 420px; }
+  .lesson-panel { flex: none; margin: 12px; overflow: visible; }
+  .panel-body { overflow: visible; }
 }
-.terminal-hint p { margin: 0; max-width: 26rem; }
-.terminal-hint-mark {
-  display: inline-grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: 0.5rem; border-radius: var(--radius);
-  border: 1px solid var(--border); background: var(--bg-page); color: var(--ok); font: 600 1.1rem var(--font-mono);
+@media (max-width: 600px) {
+  .lab-bar { padding: 8px 16px; }
+  .lab-actions { flex: 1 1 100%; }
+  .terminal { padding: 16px; }
+  .lesson-panel { margin: 8px; }
 }
-.terminal-hint-title { color: var(--terminal-text); font-size: 1.1rem; font-weight: 600; }
-.terminal-status { padding: 0.35rem 0.75rem; color: var(--terminal-text); background: var(--bg-page); display: flex; gap: 1rem; align-items: center; }
-
-/* --- action bar: machine state, Start / Check / Reset, a line of help --- */
-.actionbar {
-  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem;
-  padding: 0.6rem 1.25rem; border-top: 1px solid var(--border); background: var(--surface);
-}
-.actionbar button { padding: 0.45rem 1.1rem; }
-.machine-state {
-  display: inline-flex; align-items: center; gap: 0.45rem; margin-right: 0.5rem; padding: 0.25rem 0.75rem;
-  border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--panel); color: var(--muted);
-}
-.machine-state::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; }
-.machine-state.up { color: var(--ok); background: var(--ok-soft); }
-.machine-state.busy { color: var(--warn); background: var(--warn-soft); }
-.machine-state.busy::before { animation: pulse 1s ease-in-out infinite alternate; }
-@keyframes pulse { from { opacity: 1; } to { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) { .machine-state.busy::before { animation: none; } }
-.action-help { margin-left: auto; }
-.job-area { flex: 1 1 100%; }
-.job-area:empty { display: none; }
 
 /* --- job log --- */
 .log-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -542,8 +543,4 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
 .save-status.failed { color: var(--bad); border-color: var(--bad); }
 .danger-zone .job-area { margin-top: 0.75rem; }
 
-@media (max-width: 900px) {
-  .lesson { grid-template-columns: 1fr; grid-template-rows: auto 24rem auto; }
-  .divider { display: none; }
-  .action-help { margin-left: 0; flex: 1 1 100%; }
-}
+

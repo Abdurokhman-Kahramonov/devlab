@@ -5,20 +5,21 @@
   // ---------------------------------------------------------------- jobs
   var machineBefore = null;
 
-  /** Shows "Working..." on the state pill while a job runs; afterwards the page-load state again. */
+  /** Shows "working…" in the top bar's machine status while a job runs; afterwards the state again. */
   function setMachineBusy(busy) {
-    var pill = document.querySelector(".machine-state");
-    if (!pill) return;
+    var state = document.querySelector(".machine-state");
+    if (!state) return;
+    var text = state.querySelector(".machine-text");
     if (busy) {
-      if (!machineBefore) machineBefore = { cls: pill.className, text: pill.textContent };
-      pill.hidden = false;
-      pill.className = "machine-state busy";
-      pill.textContent = pill.dataset.busy;
+      if (!machineBefore) machineBefore = { cls: state.className, text: text.textContent };
+      state.hidden = false;
+      state.className = "machine-state busy";
+      text.textContent = state.dataset.busy;
     } else if (machineBefore && machineBefore.cls.indexOf("busy") < 0) {
-      pill.className = machineBefore.cls;
-      pill.textContent = machineBefore.text;
+      state.className = machineBefore.cls;
+      text.textContent = machineBefore.text;
     } else {
-      pill.hidden = true; // loaded mid-job: the real state is only known after a reload
+      state.hidden = true; // loaded mid-job: the real state is only known after a reload
     }
   }
 
@@ -69,12 +70,44 @@
 
   function terminalEl() { return document.getElementById("terminal"); }
 
-  /** Terminal colours come from the colour theme (plain hex tokens in app.css; always dark). */
-  function terminalTheme() {
-    var css = getComputedStyle(document.documentElement);
-    var bg = css.getPropertyValue("--bg-terminal").trim() || "#1a101c";
-    var fg = css.getPropertyValue("--terminal-text").trim() || "#e9dde4";
-    return { background: bg, foreground: fg, cursor: fg };
+  /**
+   * xterm's colours from the colour theme. The terminal area is always dark (color-scheme: dark in
+   * app.css), so each token is resolved there: a probe element takes the token as its colour and the
+   * browser hands back the dark value of light-dark(). Red, yellow, green and magenta are the
+   * theme's bad, warn, ok and accent; blue and cyan have no token and are fixed soft tones.
+   */
+  function terminalTheme(area) {
+    function token(name, fallback) {
+      var probe = document.createElement("span");
+      probe.style.color = "var(" + name + ")";
+      probe.hidden = true;
+      area.appendChild(probe);
+      var rgb = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
+      probe.remove();
+      if (!rgb || rgb.length < 3 || rgb[3] === "0") return fallback;
+      // xterm's theme takes hex colours; it ignores rgb() and falls back to black.
+      return "#" + rgb.slice(0, 3).map(function (n) {
+        return ("0" + Math.round(parseFloat(n)).toString(16)).slice(-2);
+      }).join("");
+    }
+    var fg = token("--terminal-text", "#e9dde4");
+    var red = token("--bad", "#ff9e7a"), green = token("--ok", "#8fe3b0");
+    var yellow = token("--warn", "#f2cc7a"), magenta = token("--accent", "#ff8fb1");
+    var faint = token("--text-faint", "#8c7690");
+    return {
+      background: token("--bg-terminal", "#1a101c"), foreground: fg, cursor: fg, cursorAccent: token("--bg-terminal", "#1a101c"),
+      selectionBackground: token("--border", "#4a3550"),
+      black: faint, red: red, green: green, yellow: yellow, blue: "#9cb8ff", magenta: magenta, cyan: "#8fdde3", white: fg,
+      brightBlack: faint, brightRed: red, brightGreen: green, brightYellow: yellow, brightBlue: "#b8ccff",
+      brightMagenta: magenta, brightCyan: "#aee8ec", brightWhite: "#ffffff"
+    };
+  }
+
+  /** Waits (briefly) for Geist Mono, so xterm measures its cells with the real font. */
+  function monoFontReady() {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    var timeout = new Promise(function (resolve) { setTimeout(resolve, 1500); });
+    return Promise.race([document.fonts.load('15px "Geist Mono"'), timeout]).catch(function () {});
   }
 
   /** Types a command into the open terminal and presses Enter; false when no terminal is open. */
@@ -90,9 +123,13 @@
     if (!el || !window.Terminal) return;
     disconnect();
     currentVm = vm;
+    monoFontReady().then(function () { if (currentVm === vm) open(el, vm); });
+  }
+
+  function open(el, vm) {
     el.textContent = "";
-    term = new window.Terminal({ cursorBlink: true, fontSize: 14, convertEol: false,
-      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', theme: terminalTheme() });
+    term = new window.Terminal({ cursorBlink: true, fontSize: 15, lineHeight: 1.65, convertEol: false,
+      fontFamily: '"Geist Mono", Menlo, Consolas, monospace', theme: terminalTheme(el.parentElement) });
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -127,23 +164,41 @@
     if (s) s.hidden = !ended;
   }
 
-  function selectTab(tab) {
-    document.querySelectorAll(".terminal-tabs .tab").forEach(function (t) {
+  /** Two-VM labs: the switch in the top bar picks the terminal, and the status shows that VM. */
+  function selectVm(tab) {
+    document.querySelectorAll(".vm-tab").forEach(function (t) {
       t.classList.toggle("active", t === tab);
       t.setAttribute("aria-selected", t === tab ? "true" : "false");
     });
+    var state = document.querySelector(".machine-state");
+    if (state && !state.classList.contains("busy")) {
+      var up = tab.dataset.running === "true";
+      state.className = "machine-state " + (up ? "up" : "down");
+      state.querySelector(".machine-text").textContent =
+        tab.dataset.vm + " " + (up ? (tab.dataset.ip || "") : state.dataset.stopped);
+    }
     if (tab.dataset.running === "true") connect(tab.dataset.vm);
+    else { disconnect(); currentVm = null; }
   }
 
   function initTerminal() {
-    var tabs = document.querySelectorAll(".terminal-tabs .tab");
-    if (!tabs.length) return;
-    tabs.forEach(function (t) { t.addEventListener("click", function () { selectTab(t); }); });
-    var active = document.querySelector(".terminal-tabs .tab.active") || tabs[0];
-    if (active.dataset.running === "true") connect(active.dataset.vm);
+    var el = terminalEl();
+    var state = document.querySelector(".machine-state");
+    if (!el || !state) return;
+    var tabs = document.querySelectorAll(".vm-tab");
+    tabs.forEach(function (t) { t.addEventListener("click", function () { selectVm(t); }); });
+    // One VM: the status was written by the server; the terminal opens when it runs.
+    if (!tabs.length) {
+      if (state.classList.contains("up")) connect(state.dataset.vm);
+    } else {
+      var active = document.querySelector(".vm-tab.active") || tabs[0];
+      if (active.dataset.running === "true") connect(active.dataset.vm);
+    }
     var reconnect = document.querySelector("[data-reconnect]");
     if (reconnect) reconnect.addEventListener("click", function () { if (currentVm) connect(currentVm); });
-    window.addEventListener("resize", function () { if (fit) fit.fit(); });
+    // The terminal fills whatever room the layout gives it (window size, wrapping top bar).
+    if (window.ResizeObserver) new ResizeObserver(function () { if (fit) fit.fit(); }).observe(el);
+    else window.addEventListener("resize", function () { if (fit) fit.fit(); });
     // After Start/Reset the VMs are (re)created: reload to pick up running state, IPs and links.
     document.addEventListener("devlab:job-done", function (e) {
       if (e.detail.status === "SUCCEEDED" && (e.detail.type === "START" || e.detail.type === "RESET")) {
@@ -169,13 +224,14 @@
     var key = "devlab:" + lesson.dataset.labId + ":";
     var tabs = document.querySelectorAll(".lesson-tab");
     var steps = learn.querySelectorAll(".tutorial-step");
-    var labels = learn.querySelectorAll("[data-step-label]");
-    var back = learn.querySelector("[data-step-back]");
-    var next = learn.querySelector("[data-step-next]");
-    var toPractice = learn.querySelector("[data-to-practice]");
-    var dots = learn.querySelectorAll(".step-dot");
+    // The step count (panel header) and Back / Next (panel footer) belong to Learn only.
+    var labels = document.querySelectorAll("[data-step-label]");
+    var foot = document.querySelector(".panel-foot");
+    var back = foot.querySelector("[data-step-back]");
+    var next = foot.querySelector("[data-step-next]");
+    var toPractice = foot.querySelector("[data-to-practice]");
     var learnTab = document.querySelector(".lesson-tab[data-tab=learn]");
-    var pane = document.querySelector(".pane.left");
+    var pane = document.querySelector(".panel-body");
     var current = 0;
 
     function showTab(name, save) {
@@ -185,22 +241,19 @@
         t.setAttribute("aria-selected", on ? "true" : "false");
         document.getElementById(t.dataset.tab).hidden = !on;
       });
+      foot.hidden = name !== "learn";
+      labels.forEach(function (l, n) { l.hidden = name !== "learn" || n !== current; });
       if (save) remember(key + "tab", name);
     }
 
     function showStep(i, scroll) {
       current = Math.max(0, Math.min(steps.length - 1, i));
       steps.forEach(function (s, n) { s.hidden = n !== current; });
-      labels.forEach(function (l, n) { l.hidden = n !== current; });
+      labels.forEach(function (l, n) { l.hidden = learn.hidden || n !== current; });
       var last = current === steps.length - 1;
       back.disabled = current === 0;
       next.hidden = last;
       toPractice.hidden = !last;
-      dots.forEach(function (d, n) {
-        d.classList.toggle("done", n < current);
-        d.classList.toggle("current", n === current);
-        if (n === current) d.setAttribute("aria-current", "step"); else d.removeAttribute("aria-current");
-      });
       // Reaching the last step counts as "read": the Learn tab gets its check mark.
       if (last && !learn.hidden) { remember(key + "learned", "1"); learnTab.classList.add("done"); }
       remember(key + "step", String(current));
@@ -213,9 +266,6 @@
     back.addEventListener("click", function () { showStep(current - 1, true); });
     next.addEventListener("click", function () { showStep(current + 1, true); });
     toPractice.addEventListener("click", function () { showTab("practice", true); pane.scrollTop = 0; });
-    dots.forEach(function (d) {
-      d.addEventListener("click", function () { showStep(parseInt(d.dataset.goto, 10), true); });
-    });
     // A small heading on every quiz (the renderer only knows the question itself).
     learn.querySelectorAll(".quiz").forEach(function (q, n) {
       var label = document.createElement("p");
@@ -233,7 +283,7 @@
         var note = run.parentElement.querySelector(".run-note");
         var sent = typeIntoTerminal(run.dataset.run);
         // VMs up but no session (the learner typed exit, or it dropped): Reconnect, not Start.
-        var vmUp = document.querySelector(".terminal-tabs .tab.active[data-running=true]");
+        var vmUp = document.querySelector(".machine-state.up");
         note.textContent = sent ? learn.dataset.ran : (vmUp ? learn.dataset.reconnect : learn.dataset.startFirst);
         run.classList.toggle("ran", sent);
         return;
@@ -273,48 +323,6 @@
     var activeTab = document.querySelector(".lesson-tab.active").dataset.tab;
     showTab(savedTab === "learn" || savedTab === "practice" ? savedTab : activeTab, true);
     showStep(parseInt(recall(key + "step"), 10) || 0, false);
-  }
-
-  // ---------------------------------------------------------------- pane divider
-  // Drag (or arrow keys) to share the width between lesson and terminal; remembered for all labs.
-  function initDivider() {
-    var divider = document.querySelector(".divider");
-    var lesson = document.querySelector(".lesson");
-    if (!divider || !lesson) return;
-    var pct = 45;
-
-    function set(value, save) {
-      if (!isFinite(value)) return;
-      pct = Math.max(25, Math.min(70, value));
-      lesson.style.setProperty("--left", pct + "%");
-      divider.setAttribute("aria-valuenow", String(Math.round(pct)));
-      if (save) { remember("devlab:split", String(pct)); if (fit) fit.fit(); }
-    }
-
-    divider.setAttribute("aria-valuemin", "25");
-    divider.setAttribute("aria-valuemax", "70");
-    set(parseFloat(recall("devlab:split")) || 45, false);
-    divider.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0) return;
-      divider.setPointerCapture(e.pointerId);
-      lesson.classList.add("resizing");
-    });
-    divider.addEventListener("pointermove", function (e) {
-      if (!divider.hasPointerCapture(e.pointerId)) return;
-      var box = lesson.getBoundingClientRect();
-      set((e.clientX - box.left) * 100 / box.width, false);
-    });
-    // Fires after pointerup and also when capture is lost (alt-tab, touch cancel): always clean up.
-    divider.addEventListener("lostpointercapture", function () {
-      lesson.classList.remove("resizing");
-      set(pct, true);
-    });
-    divider.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowLeft") { set(pct - 2, true); e.preventDefault(); }
-      if (e.key === "ArrowRight") { set(pct + 2, true); e.preventDefault(); }
-      if (e.key === "Home") { set(25, true); e.preventDefault(); }
-      if (e.key === "End") { set(70, true); e.preventDefault(); }
-    });
   }
 
   /**
@@ -422,7 +430,6 @@
     scanPanels(document);
     initTerminal();
     initTutorial();
-    initDivider();
     initSettingsAutosave();
     initHero();
     initHeroShortcut();
