@@ -71,7 +71,6 @@ jobs:
   labs:
     needs: plan
     if: needs.plan.outputs.any == 'true'
-    name: module ${{ matrix.module }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
