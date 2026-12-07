@@ -35,8 +35,8 @@ so it never clashes with a real domain).
 |---|---|---|---|---|---|---|
 | 2.1-nginx-static-site | web1 | easy / 25 | 1.8 | Site sources (`index.html`, `about.html`, `404.html`, `style.css`) in `~/site-src`; nginx not installed | Install nginx; publish the site from `/var/www/acme` with its own server block as the default site; custom 404 page; disable the stock site | nginx enabled + active, `nginx -t` OK; `/` and `/about.html` equal the sources (`cmp`); `/missing` answers 404 with the custom page; the stock "Welcome to nginx" page is gone; root is `/var/www/acme` (not the home dir; no symlink or bind mount there), files not world-writable; works on web1's own address, not only localhost |
 | 2.2-reverse-proxy-shop | web1 | medium / 30 | 2.1, 1.6 | shop installed as `shop.service`, listening on all interfaces :8080; nginx installed with the stock site | Proxy `:80` → shop; pass `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`; make shop listen on 127.0.0.1 only (`SERVER_ADDRESS` in a unit drop-in); friendly maintenance page for 502/503/504 | `/api/products` via :80 returns the product JSON; :8080 answers on 127.0.0.1 but not on web1's address; `nginx -t` OK; the request nginx passes to shop (one request captured on `lo` with tcpdump) carries the visitor's `Host`, `X-Real-IP`/`X-Forwarded-For` = the client address and `X-Forwarded-Proto: http`; with shop stopped (by the check), :80 returns 502/503 with the maintenance page text, then shop is started again |
-| 2.3-dns-dnsmasq | lb, web1 | medium / 35 | 1.9 | lb runs nginx with a small "lb" page; dnsmasq not installed | On lb: install dnsmasq, serve `lab.internal` from `/etc/hosts` (`domain`, `expand-hosts`, `local=`), alias `shop.lab.internal` → lb, without fighting systemd-resolved over port 53. On web1: send `~lab.internal` queries to lb (resolved drop-in) | lb: dnsmasq enabled + active; `dig @lb web1.lab.internal` = web1's IP; `nope.lab.internal` is NXDOMAIN (not forwarded). web1: `getent hosts web1.lab.internal` and `shop.lab.internal` resolve to the right IPs; `curl http://shop.lab.internal/` shows the lb page |
-| 2.4-apps-behind-nginx | web1 | medium / 40 | 2.2 | go-hello binary in `/opt/go-hello`, py-hello in `/opt/py-hello` (Flask + gunicorn from apt), nginx installed (D22) | Write `go-hello.service` (127.0.0.1:9001) and `py-hello.service` (gunicorn, 127.0.0.1:9002), not as root, restart on failure; two nginx server blocks `go.lab.internal` / `py.lab.internal` | both units enabled + active, not root, listening on 127.0.0.1 only; `curl -H 'Host: go.lab.internal' localhost/` answers "go-hello", same for py; `/health` UP through nginx; go-hello is back within 15 s after `kill -9` |
+| 2.3-dns-dnsmasq | lb, web1 | medium / 35 | 1.9 | lb runs nginx with a small "lb" page; dnsmasq not installed | On lb: install dnsmasq, serve `lab.internal` from `/etc/hosts` (`domain`, `expand-hosts`, `local=`), alias `shop.lab.internal` → lb, without fighting systemd-resolved over port 53. On web1: send `~lab.internal` queries to lb (resolved drop-in) | lb: dnsmasq enabled + active; systemd-resolved still owns `127.0.0.53:53` and answers; `dig @lb web1.lab.internal` = web1's IP; an unknown `nope-N.lab.internal` is NXDOMAIN and not forwarded (tcpdump sees no question for it leave lb). web1: `getent hosts web1.lab.internal` and `shop.lab.internal` resolve to the right IPs through DNS (no `lab.internal` names in web1's `/etc/hosts`); `curl http://shop.lab.internal/` shows the lb page |
+| 2.4-apps-behind-nginx | web1 | medium / 40 | 2.2 | go-hello binary in `/opt/go-hello`, py-hello in `/opt/py-hello` (Flask + gunicorn from apt), nginx installed (D22) | Write `go-hello.service` (127.0.0.1:9001) and `py-hello.service` (gunicorn, 127.0.0.1:9002), not as root, restart on failure; two nginx server blocks `go.lab.internal` / `py.lab.internal` | both units enabled + active, not root, listening on 127.0.0.1 only; `curl -H 'Host: go.lab.internal' localhost/` answers "go-hello", same for py; `/health` UP through nginx; go-hello and py-hello are each back within 15 s after `kill -9` (the trap starts one that stays down) |
 | 2.5-backups-restic | web1 | medium / 35 | 1.5 | App data in `/srv/appdata`; a separate 500 MB "backup disk" at `/backup` (loop, like 1.2); an old restic repo `/backup/old-repo` (password given) whose snapshot holds `contracts/2025-annual.pdf`, which is missing on disk | `restic init` a repo at `/backup/restic` (password file `/root/.restic-password`, mode 600); write `/usr/local/bin/backup.sh` (backup `/srv/appdata`, then `forget --keep-daily 7 --keep-weekly 4 --prune`, non-zero exit on failure); cron daily 02:30; restore the lost contract from the old repo | repo valid with the password file (mode 600, root); cron entry runs `backup.sh` at 02:30; the check runs `backup.sh` with cron's bare environment (`env -i PATH=/usr/bin:/bin`): exit 0, a new snapshot appears that contains a marker file the check just created, and restoring it gives the same bytes; script has a `forget` policy; restored contract matches its SHA-256 |
 | 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran and its log shows `before-upgrade` existed at that moment; `/srv/app` data matches the original checksums; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; the snapshot is gone (merged) |
 | 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), crash-looping (no DB yet); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`) | web1: `psql -h db -U shop shop -c 'select 1'` works; shop readiness UP (includes `db`) within 120 s; `/api/products` lists the seed data. db: service enabled + active, listens on a non-loopback address; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `all` address for `shop`; `products` table exists in PostgreSQL (Flyway ran) |
@@ -209,6 +209,63 @@ disk has ~14 GB free.
      (plus a stray `conf.d` file) → stock nginx, no drop-in, shop on `*:8080`; 2.1 with
      `~/site-src` bind-mounted on `/var/www/acme` → FAIL, real folder → PASS.
 7. **Labs 2.3, 2.4** (dnsmasq on lb + web1; go/py services).
+   *Status (2026-12-08):* labs written; local results below, Module 2 CI job and review pending.
+   Step 7 notes (Windows/HCS, Multipass 1.17, lite):
+   - `LabCycleVmTest`: 2.3 green in 319 s (including creating `lb` and `web1`), 2.4 green in 80 s.
+     Both labs in one run with the final scripts (VMs existed): green in 201 s (2.3 112 s, 2.4 82 s).
+   - 2.3 uses the D14 lists: setup `lb: setup-lb.sh` → `web1: setup-web1.sh`, check
+     `lb: check-lb.sh` + `web1: check-web1.sh`, solve `solve.sh` (lb) + `solve-web1.sh`. lb gets
+     web1's address from devlab's `/etc/hosts` block (the engine's list), web1 gets lb's the same
+     way; each VM reads its own address from `ip -4 addr`. Both fail clearly if one is missing.
+   - Deviations from the row (now in the table): 2.3 checks that systemd-resolved still owns
+     `127.0.0.53:53` and answers there (task 5 of the README; read from `ss`, because with
+     resolved's stub switched off a wildcard dnsmasq answers on `127.0.0.53` too); the unknown name
+     is `nope-<random>.lab.internal` (no cache can answer it) and "NXDOMAIN" and "not forwarded"
+     are two lines; web1's two name lines also need `/etc/hosts` without `lab.internal` names (an
+     INFO line says so when they are there). 2.4 does the `kill -9` test for both apps (the README
+     asks both to restart), and has no `files/` (the apps come from `vm-lib/apps.sh`).
+   - Found while testing 2.3 (now in the TUTORIAL/hints): Ubuntu's dnsmasq service runs with
+     `-r /run/dnsmasq/resolv.conf` because `/sbin/resolvconf` exists (it is `resolvectl`), and
+     nothing writes that file, so out of the box dnsmasq has **no upstream** and answers unknown
+     names `REFUSED`. So "no `local=`" fails the NXDOMAIN line, and the "not forwarded" line
+     catches learners who add an upstream (`server=127.0.0.53` without `local=`: NXDOMAIN passes,
+     forwarded fails). A dnsmasq started by hand (the TUTORIAL's practice server) does use
+     `/etc/resolv.conf`, which the tutorial shows with `--log-queries`. Other findings: the
+     service reads every file in `/etc/dnsmasq.d` (not only `*.conf`); systemd-resolved restarted
+     while a wildcard dnsmasq holds port 53 logs "Turning off local DNS stub support" and never
+     retries (hint 2); with resolved's stub off, resolved writes the uplink server into
+     `stub-resolv.conf`, so lb still resolves; the practice log moved from `/tmp` to `/var/log`
+     (`fs.protected_regular` stops root from reopening the `dnsmasq`-owned file in `/tmp`).
+   - A `[Resolve]` drop-in's `DNS=` is a **global** server, and resolved also sends it names
+     outside `~lab.internal` (in parallel with eth0's server; the global scope is always a default
+     route). lb answers those `REFUSED`, eth0's server answers, lookups on web1 stay ~115 ms. So the
+     check does not test "only lab.internal goes to lb"; a true per-link split needs a networkd
+     drop-in for an interface whose name differs between HCS (`eth0`) and QEMU. The TUTORIAL says so.
+   - IP changes: every `multipass restart` under HCS gave lb a new address (3 of 3). With
+     `listen-address=<old ip>` dnsmasq fails at boot ("Cannot assign requested address");
+     `bind-interfaces` picked up the new address. The README's restart note stands; the TUTORIAL
+     mentions `bind-dynamic`.
+   - Wrong solutions, each failing only its own line(s): 2.3 dnsmasq installed but left failed on
+     :53 (all lb lines but resolved, all web1 lines); no `local=` (NXDOMAIN; dnsmasq says REFUSED);
+     `server=127.0.0.53` without `local=` (not forwarded); resolved stub off + wildcard dnsmasq
+     (resolved line); web1 without the drop-in but the names in its `/etc/hosts` (both name lines +
+     INFO; curl passes). Accepted: `listen-address=127.0.0.1,<ip>` + `address=/shop.lab.internal/<ip>`.
+     2.4: go-hello without `HOST` (`*:9001`, loopback line); py-hello without `DynamicUser`/`User`
+     (root, its "not root" line); go-hello without `Restart=` (restart line, 16-17 s, the trap
+     starts it again, the same FAIL on a second Check, service active afterwards); `server_name
+     go.lab.intenral` (go answer + health lines).
+   - Check twice after solve: same result. 2.3: 1-2 s per script, no temp files or tcpdump left.
+     2.4: 4 s; each run kills both apps once (`NRestarts` +1 each), both active afterwards.
+   - Setup run again on a solved/changed VM: 2.3 lb back to "dnsmasq not installed", resolved
+     drop-ins gone (also a `DNSStubListener=no` one), resolved on `127.0.0.53`; web1 drop-in and
+     `lab.internal` lines in `/etc/hosts` gone; all lines FAIL except the resolved one. 2.4 in 8 s:
+     units, sites and listeners gone, stock nginx; all lines FAIL except `nginx -t`.
+   - Every TUTORIAL `run` block ran as `learner` (via `multipass exec … sudo -u learner -i`), at a
+     2 s pace: 2.3 31 blocks (lb, web1, lb), 2.4 28 blocks on web1. Fixed on the way: the practice
+     log path (above), "every file in `/etc/dnsmasq.d`", the global-DNS paragraph, and the 2.4
+     practice unit renamed `practice` because `ps` cuts user names after 8 characters
+     (`practic+`). One `multipass exec` of `systemd-run` didn't return on the host although the VM
+     side had finished; the re-run returned at once (an exec quirk, not seen in the terminal).
 8. **Labs 2.5, 2.6** (restic, LVM snapshot).
 9. **Labs 2.7, 2.8** + `vm-lib/postgres.sh` (PostgreSQL).
 10. **Labs 2.9, 2.10** (deploy script; 3-VM load balancer).
