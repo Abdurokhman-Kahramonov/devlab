@@ -340,6 +340,84 @@ class DefaultLabEngineTest {
         .satisfies(i -> assertThat(i.message()).contains("no results"));
   }
 
+  @Test
+  void check_sshLockedOutOfTheOnlyVm_isAFailItem_notAnError() {
+    run(engine.start(LAB));
+    remote.unreachable.add("lab1");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.exitCode()).isEqualTo(DefaultLabEngine.SSH_FAILED);
+    assertThat(report.items())
+        .singleElement()
+        .satisfies(i -> {
+          assertThat(i.status()).isEqualTo(CheckStatus.FAIL);
+          assertThat(i.message()).contains("could not log in to lab1").contains("Reset");
+        });
+    assertThat(progress.get(LAB).checks()).isEqualTo(1);
+  }
+
+  @Test
+  void check_sshLockedOutOfOneVm_keepsTheOtherVmsResults() {
+    twoVmLab();
+    run(engine.start(LAB));
+    remote.respond("check.sh", 0, "PASS one\n");
+    remote.unreachable.add("lab2");
+
+    CheckReport report = engine.check(LAB);
+
+    assertThat(report.passed()).isFalse();
+    assertThat(report.exitCode()).isEqualTo(DefaultLabEngine.SSH_FAILED);
+    assertThat(report.items())
+        .extracting(i -> i.status() + " " + i.message())
+        .containsExactly("PASS one", "FAIL " + DefaultLabEngine.lockedOut("lab2"));
+  }
+
+  @Test
+  void start_saysWhichVmsTheLabUses_andHowMuchMemory() {
+    Job done = run(engine.start(LAB));
+
+    // Profile lite: 1 GB per VM.
+    assertThat(jobs.lines(done.id()))
+        .first()
+        .isEqualTo("This lab uses 1 VM: lab1 (about 1 GB of memory).");
+    assertThat(jobs.lines(done.id())).noneMatch(l -> l.startsWith("VM 1 of"));
+  }
+
+  @Test
+  void start_multiVm_countsTheVms_whileCreatingThem() {
+    twoVmLab();
+
+    Job done = run(engine.start(LAB));
+
+    List<String> lines = jobs.lines(done.id());
+    assertThat(lines).first().isEqualTo("This lab uses 2 VMs: lab1, lab2 (about 2 GB of memory).");
+    assertThat(lines).contains("VM 1 of 2: lab1", "VM 2 of 2: lab2");
+    assertThat(lines.indexOf("VM 1 of 2: lab1")).isLessThan(lines.indexOf("VM 2 of 2: lab2"));
+  }
+
+  @Test
+  void reset_alsoSaysWhichVmsTheLabUses() {
+    run(engine.start(LAB));
+
+    Job done = run(engine.reset(LAB));
+
+    assertThat(jobs.lines(done.id())).first().asString().startsWith("This lab uses 1 VM: lab1");
+  }
+
+  @Test
+  void memorySizes_areReadInMultipassNotation() {
+    assertThat(DefaultLabEngine.megabytes("1G")).isEqualTo(1024);
+    assertThat(DefaultLabEngine.megabytes("512M")).isEqualTo(512);
+    assertThat(DefaultLabEngine.megabytes("2GiB")).isEqualTo(2048);
+    assertThat(DefaultLabEngine.megabytes("1.5G")).isEqualTo(1536);
+    assertThat(DefaultLabEngine.megabytes("nonsense")).isZero();
+    assertThat(DefaultLabEngine.megabytes(null)).isZero();
+    assertThat(DefaultLabEngine.gigabytes(3072)).isEqualTo("3 GB");
+    assertThat(DefaultLabEngine.gigabytes(1536)).isEqualTo("1.5 GB");
+  }
+
   /** A lab on lab1 + lab2 with list-form setup and check (D14). */
   void twoVmLab() {
     content.write(

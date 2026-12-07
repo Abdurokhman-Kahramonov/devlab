@@ -16,6 +16,15 @@ final class FakeRemoteExec implements RemoteExec {
   final Map<String, String> uploads = new LinkedHashMap<>();
   private final Map<String, ExecResult> responses = new LinkedHashMap<>();
 
+  /** VMs devlab can no longer log in to (e.g. a learner's firewall rule): every call throws. */
+  final java.util.Set<String> unreachable = new java.util.HashSet<>();
+
+  private void reach(String vm) {
+    if (unreachable.contains(vm)) {
+      throw new dev.devlab.core.ssh.SshException("Could not connect to VM '" + vm + "'.");
+    }
+  }
+
   FakeRemoteExec respond(String contains, ExecResult result) {
     responses.put(contains, result);
     return this;
@@ -42,6 +51,7 @@ final class FakeRemoteExec implements RemoteExec {
 
   @Override
   public ExecResult exec(String vm, String command, Duration timeout, LogSink log) {
+    reach(vm);
     if (blockOn != null && command.contains(blockOn)) {
       entered.countDown();
       try {
@@ -72,6 +82,7 @@ final class FakeRemoteExec implements RemoteExec {
 
   @Override
   public synchronized void upload(String vm, String remotePath, byte[] content, int permissions) {
+    reach(vm);
     uploads.put(vm + ":" + remotePath, new String(content, StandardCharsets.UTF_8));
   }
 }

@@ -457,10 +457,12 @@ public interface VmProvider {                          // MultipassProvider is t
 - Timeouts on every call. Clear error messages ("Multipass is not running — start it from the Start menu").
 
 ### 8.3 Start flow (`start(labId)`)
-1. Load lab, validate.
+1. Load lab, validate. The log's first line says which VMs the lab uses and about how much memory
+   they take for the learner's profile ("This lab uses 3 VMs: lb, web1, web2 (about 3 GB of
+   memory)."); Reset starts the same way.
 2. Stop running devlab VMs not in `lab.vms`.
 3. For each VM in `lab.vms`:
-   - missing → `launch` with merged cloud-init (passed on stdin, `--cloud-init -`: snap-confined Multipass on Linux can't read the rendered file under the hidden `~/.devlab`), wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
+   - missing → (several VMs: log "VM 2 of 3: web1") `launch` with merged cloud-init (passed on stdin, `--cloud-init -`: snap-confined Multipass on Linux can't read the rendered file under the hidden `~/.devlab`), wait for cloud-init to finish (`cloud-init status --wait` over SSH), take snapshot `clean` if supported.
    - exists → start if stopped.
 4. Decision D13: each VM holds a marker `/opt/devlab/run/current-lab` (written after setup). If no VM
    was just created and every lab VM's marker is this lab → **resume**: no setup, the learner
@@ -478,6 +480,9 @@ public interface VmProvider {                          // MultipassProvider is t
 
 ### 8.5 Check flow
 - Copy `check.sh` to `check.on`, run as root with timeout, parse `PASS/FAIL/INFO` lines into `CheckReport`.
+- If devlab can't reach a check VM over SSH (a learner's firewall, sshd or resolver change can lock
+  it out), that script gives one FAIL item saying so and how to recover (undo it, or Reset); the
+  other VMs' results are kept and the report fails (exit code 255). No error page.
 - All PASS and exit 0 → mark lab `COMPLETED` with timestamp.
 
 ### 8.6 Jobs
