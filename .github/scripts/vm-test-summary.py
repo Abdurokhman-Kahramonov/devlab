@@ -26,7 +26,9 @@ for path in sorted(glob.glob("devlab-core/target/surefire-reports/TEST-*LabCycle
             detail = " ".join(msg[:3]).replace("|", r"\|")[:600]
             rows.append(f"| {lab} | **FAIL** | {secs:.0f} s | {detail} |")
 
-out = ["## Labs on real VMs", "", "| Lab | Result | Time | What failed |", "|---|---|---|---|"]
+module = os.environ.get("MODULE")
+title = f"## Labs on real VMs: module {module}" if module else "## Labs on real VMs"
+out = [title, "", "| Lab | Result | Time | What failed |", "|---|---|---|---|"]
 out += rows or ["| (no results: the test did not run, see the log) | | | |"]
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 text = "\n".join(out) + "\n"

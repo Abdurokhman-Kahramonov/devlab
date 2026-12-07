@@ -1,15 +1,20 @@
 name: labs-e2e
 
 # Every lab on real Multipass VMs (project.md 12.2, M5): start → check FAIL → solve → check PASS →
-# reset → check FAIL (LabCycleVmTest). Nightly, by hand (optionally one lab), and on PRs that change
-# lab content. GitHub-hosted Linux runners have KVM, so Multipass runs its VMs with QEMU/KVM.
+# reset → check FAIL (LabCycleVmTest). Nightly, by hand (optionally one module or one lab), and on
+# PRs that change lab content. GitHub-hosted Linux runners have KVM, so Multipass runs its VMs with
+# QEMU/KVM. One job per course module, in parallel (D23): a PR runs only the modules it touches
+# (shared files such as vm-lib/ or the engine run them all); a module without labs gets no job.
 on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
+      module:
+        description: "Only this module number (empty = all modules)"
+        default: ""
       lab:
-        description: "Only this lab id (empty = all labs)"
+        description: "Only this lab id (empty = all labs of the chosen modules)"
         default: ""
   pull_request:
     paths:
@@ -19,18 +24,61 @@ on:
       - "devlab-core/src/main/**"
       - ".github/workflows/labs-e2e.yml"
       - ".github/scripts/vm-test-summary.py"
+      - ".github/scripts/labs-e2e-modules.py"
+      - "devlab-core/src/test/java/dev/devlab/core/LabCycleVmTest.java"
+      - "devlab-core/src/test/java/dev/devlab/core/LabSelection.java"
 
 permissions:
   contents: read
 
 concurrency:
-  group: labs-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push replaces a PR's run; nightly and manual runs never cancel each other.
+  group: labs-e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      any: ${{ steps.pick.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A PR checks out its merge commit: HEAD^1 is main, so HEAD^1..HEAD is what the PR changes.
+          fetch-depth: 2
+      - name: Pick modules
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          ONLY_MODULE: ${{ inputs.module }}
+          ONLY_LAB: ${{ inputs.lab }}
+        run: |
+          python3 .github/scripts/labs-e2e-modules.py self-test
+          if [ "$EVENT" = pull_request ]; then
+            # -z: no quoting of unusual names; --no-renames: a move lists both paths.
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            matrix=$(python3 .github/scripts/labs-e2e-modules.py changed "$RUNNER_TEMP/changed.txt")
+          elif [ -n "$ONLY_MODULE$ONLY_LAB" ]; then
+            matrix=$(python3 .github/scripts/labs-e2e-modules.py only "$ONLY_MODULE" "$ONLY_LAB")
+          else
+            matrix=$(python3 .github/scripts/labs-e2e-modules.py all)
+          fi
+          echo "Modules: $matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if jq -e '.include | length > 0' <<< "$matrix" > /dev/null; then any=true; else any=false; fi
+          echo "any=$any" >> "$GITHUB_OUTPUT"
+
   labs:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +88,15 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+      - name: Free runner disk
+        # Modules after 1 run several VMs (+ snapshots, ~15 GB); the hosted runner has ~14 GB free.
+        # Removing preinstalled SDKs devlab never uses frees ~25 GB.
+        if: matrix.module != '1'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -59,12 +116,16 @@ jobs:
           multipass version
       - name: Labs on real VMs
         env:
+          MODULE: ${{ matrix.module }}
           ONLY_LAB: ${{ inputs.lab }}
         run: |
           ./mvnw -B -ntp -Pvm-tests -pl devlab-core -am test -Dtest=LabCycleVmTest \
-            -Dsurefire.failIfNoSpecifiedTests=false -Ddevlab.it.lab="$ONLY_LAB"
+            -Dsurefire.failIfNoSpecifiedTests=false -Ddevlab.it.module="$MODULE" \
+            -Ddevlab.it.lab="$ONLY_LAB"
       - name: Summary
         if: always()
+        env:
+          MODULE: ${{ matrix.module }}
         run: python3 .github/scripts/vm-test-summary.py
       - name: VM state on failure
         if: failure()
@@ -74,7 +135,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: labs-e2e-reports
+          name: labs-e2e-reports-module-${{ matrix.module }}
           path: |
             devlab-core/target/surefire-reports/
             ~/.devlab-it/logs/
