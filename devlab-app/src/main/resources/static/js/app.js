@@ -3,8 +3,28 @@
   "use strict";
 
   // ---------------------------------------------------------------- jobs
+  var machineBefore = null;
+
+  /** Shows "Working..." on the state pill while a job runs; afterwards the page-load state again. */
+  function setMachineBusy(busy) {
+    var pill = document.querySelector(".machine-state");
+    if (!pill) return;
+    if (busy) {
+      if (!machineBefore) machineBefore = { cls: pill.className, text: pill.textContent };
+      pill.hidden = false;
+      pill.className = "machine-state busy";
+      pill.textContent = pill.dataset.busy;
+    } else if (machineBefore && machineBefore.cls.indexOf("busy") < 0) {
+      pill.className = machineBefore.cls;
+      pill.textContent = machineBefore.text;
+    } else {
+      pill.hidden = true; // loaded mid-job: the real state is only known after a reload
+    }
+  }
+
   function setJobButtons(disabled) {
     document.querySelectorAll(".job-btn").forEach(function (b) { b.disabled = disabled; });
+    setMachineBusy(disabled);
   }
 
   function attachLogPanel(panel) {
@@ -145,7 +165,8 @@
     var back = learn.querySelector("[data-step-back]");
     var next = learn.querySelector("[data-step-next]");
     var toPractice = learn.querySelector("[data-to-practice]");
-    var bar = learn.querySelector(".step-progress span");
+    var dots = learn.querySelectorAll(".step-dot");
+    var learnTab = document.querySelector(".lesson-tab[data-tab=learn]");
     var pane = document.querySelector(".pane.left");
     var current = 0;
 
@@ -167,7 +188,13 @@
       back.disabled = current === 0;
       next.hidden = last;
       toPractice.hidden = !last;
-      bar.style.width = ((current + 1) * 100 / steps.length) + "%";
+      dots.forEach(function (d, n) {
+        d.classList.toggle("done", n < current);
+        d.classList.toggle("current", n === current);
+        if (n === current) d.setAttribute("aria-current", "step"); else d.removeAttribute("aria-current");
+      });
+      // Reaching the last step counts as "read": the Learn tab gets its check mark.
+      if (last && !learn.hidden) { remember(key + "learned", "1"); learnTab.classList.add("done"); }
       remember(key + "step", String(current));
       if (scroll) pane.scrollTop = 0;
     }
@@ -178,6 +205,19 @@
     back.addEventListener("click", function () { showStep(current - 1, true); });
     next.addEventListener("click", function () { showStep(current + 1, true); });
     toPractice.addEventListener("click", function () { showTab("practice", true); pane.scrollTop = 0; });
+    dots.forEach(function (d) {
+      d.addEventListener("click", function () { showStep(parseInt(d.dataset.goto, 10), true); });
+    });
+    // A small heading on every quiz (the renderer only knows the question itself).
+    learn.querySelectorAll(".quiz").forEach(function (q, n) {
+      var label = document.createElement("p");
+      label.className = "quiz-label";
+      label.id = "quiz-label-" + n;
+      q.setAttribute("aria-labelledby", label.id);
+      label.textContent = learn.dataset.quizLabel;
+      q.insertBefore(label, q.firstChild);
+    });
+    if (recall(key + "learned") === "1") learnTab.classList.add("done");
 
     learn.addEventListener("click", function (e) {
       var run = e.target.closest(".run-btn");
@@ -223,10 +263,53 @@
     showStep(parseInt(recall(key + "step"), 10) || 0, false);
   }
 
+  // ---------------------------------------------------------------- pane divider
+  // Drag (or arrow keys) to share the width between lesson and terminal; remembered for all labs.
+  function initDivider() {
+    var divider = document.querySelector(".divider");
+    var lesson = document.querySelector(".lesson");
+    if (!divider || !lesson) return;
+    var pct = 45;
+
+    function set(value, save) {
+      if (!isFinite(value)) return;
+      pct = Math.max(25, Math.min(70, value));
+      lesson.style.setProperty("--left", pct + "%");
+      divider.setAttribute("aria-valuenow", String(Math.round(pct)));
+      if (save) { remember("devlab:split", String(pct)); if (fit) fit.fit(); }
+    }
+
+    divider.setAttribute("aria-valuemin", "25");
+    divider.setAttribute("aria-valuemax", "70");
+    set(parseFloat(recall("devlab:split")) || 45, false);
+    divider.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      divider.setPointerCapture(e.pointerId);
+      lesson.classList.add("resizing");
+    });
+    divider.addEventListener("pointermove", function (e) {
+      if (!divider.hasPointerCapture(e.pointerId)) return;
+      var box = lesson.getBoundingClientRect();
+      set((e.clientX - box.left) * 100 / box.width, false);
+    });
+    // Fires after pointerup and also when capture is lost (alt-tab, touch cancel): always clean up.
+    divider.addEventListener("lostpointercapture", function () {
+      lesson.classList.remove("resizing");
+      set(pct, true);
+    });
+    divider.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft") { set(pct - 2, true); e.preventDefault(); }
+      if (e.key === "ArrowRight") { set(pct + 2, true); e.preventDefault(); }
+      if (e.key === "Home") { set(25, true); e.preventDefault(); }
+      if (e.key === "End") { set(70, true); e.preventDefault(); }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
     initTutorial();
+    initDivider();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.
     document.body.addEventListener("htmx:beforeSwap", function (e) {

@@ -31,6 +31,7 @@ class MissingRequiresTest {
   @Test
   void completedLabs_areNotRecommendedAgain() {
     assertThat(LabController.missingRequires(List.of("1.1-a", "1.2-b", "1.3-c"), course))
+        .extracting(LabSummary::id)
         .containsExactly("1.2-b", "1.3-c");
   }
 

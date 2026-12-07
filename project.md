@@ -515,13 +515,20 @@ cloud-init/       # rendered cloud-init files per VM
 ### 9.1 Screens
 1. **Setup** (`/setup`) — doctor results with ✅/❌, fix instructions, profile choice, language. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
-3. **Lesson** (`/labs/{id}`) — two panes:
-   - Left: two tabs, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
+3. **Lesson** (`/labs/{id}`) — two panes with a divider the learner can drag (the split is
+   remembered in the browser):
+   - Left: a header ("← Course", lab number and title, difficulty / minutes / status chips, and a
+     one-line tip linking any recommended labs), then two tabs shown as a stepper, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
      questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).
      A lab opens on Learn the first time (Practice if already started), then on the tab the learner
      last used; a lab without a tutorial (content that hasn't passed lint) shows Practice only.
-   - Right: terminal with one tab per VM in `lab.vms`.
-   - Bottom bar: **Start**, **Check**, **Hint**, **Reset**, plus `links` buttons when running.
+     Learn shows step dots to jump between steps and gets a ✓ once its last step was reached.
+   - Right: terminal with one tab per VM in `lab.vms`; before Start, a card says the lab machine is
+     off and to press Start.
+   - Bottom bar: the machine state (Running / Stopped, as of page load; Working… while a job runs),
+     **Start**, **Check**, **Reset** (the one that matters now is the primary button) and a line of
+     help. `links` buttons sit in the terminal tab strip when their VM runs. Hints are revealed one
+     by one on the Practice tab.
    - Start/Reset show a live log panel (SSE) until done.
 4. **VMs** (`/vms`) — devlab VMs, state, IP, memory; Stop / Stop all.
 5. **Settings** (`/settings`) — profile, language, data folder path, "delete all devlab VMs".
@@ -803,4 +810,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D15 | CLI and the app process | The CLI talks to the app over `/api/**`; if no instance runs, it starts the app as a background process from its own Java runtime (no OS service) and waits for it. | One code path for UI and CLI; nothing to install system-wide. |
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
 | D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |
-| D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. The open tab and step are remembered per lab in the browser (`localStorage`); quiz answers are not saved. | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |
+| D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. The open tab, step and whether Learn was read to the end are remembered per lab in the browser (`localStorage`); quiz answers are not saved. | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |
