@@ -6,12 +6,15 @@ import dev.devlab.core.settings.Settings;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -73,33 +76,28 @@ class ThemeContrastTest {
   }
 
   @Test
-  void stylesheet_usesOnlyTheThemeTokens_notTheOldNames() throws IOException {
-    String css;
-    try (InputStream in = ThemeContrastTest.class.getResourceAsStream("/static/css/app.css")) {
-      css = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-    }
+  void ownFiles_useOnlyTheThemeTokens_notTheOldNames() throws IOException {
     // The step 1 aliases are gone (terminal-first step 5); a leftover would silently resolve to
-    // nothing and lose its colour.
-    for (String old :
-        List.of(
-            "bg",
-            "fg",
-            "muted",
-            "panel",
-            "accent-bg",
-            "accent-fg",
-            "accent-soft",
-            "ok-soft",
-            "warn-soft",
-            "bad-soft",
-            "ok-fg",
-            "term-bg",
-            "radius",
-            "shadow",
-            "read-width",
-            "border-strong")) {
-      assertThat(css).as("var(--%s)", old).doesNotContain("var(--" + old + ")");
+    // nothing and lose its colour. Checks the stylesheet, app.js and the templates (not vendor/).
+    Pattern old =
+        Pattern.compile(
+            "var\\(--(bg|fg|muted|panel|accent-bg|accent-fg|accent-soft|ok-soft|warn-soft"
+                + "|bad-soft|ok-fg|term-bg|radius|shadow|read-width|border-strong)\\s*[,)]");
+    Path resources = Path.of("src/main/resources");
+    List<String> found = new ArrayList<>();
+    try (Stream<Path> files = Files.walk(resources)) {
+      for (Path file :
+          files
+              .filter(f -> f.toString().matches(".*\\.(css|js|html)"))
+              .filter(f -> !f.toString().contains("vendor"))
+              .toList()) {
+        Matcher m = old.matcher(Files.readString(file));
+        while (m.find()) {
+          found.add(resources.relativize(file) + ": " + m.group());
+        }
+      }
     }
+    assertThat(found).isEmpty();
   }
 
   @Test

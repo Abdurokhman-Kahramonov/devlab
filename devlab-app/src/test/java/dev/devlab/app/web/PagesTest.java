@@ -304,8 +304,8 @@ class PagesTest {
 
     // A status dot (hollow when stopped, ok when running) with the state as text, not a pill.
     assertThat(get("/vms").body())
-        .contains("<span class=\"vm-state\"><span")
-        .contains("<span class=\"vm-state dot-ok\"><span")
+        .contains("<span class=\"vm-state vm-STOPPED\"><span")
+        .contains("<span class=\"vm-state vm-RUNNING\"><span")
         .contains(">Stopped</span>")
         .contains(">Running</span>")
         .doesNotContain("chip");
@@ -323,7 +323,8 @@ class PagesTest {
     assertThat(get("/setup").body())
         .contains("Your computer is ready for devlab.")
         .contains("hero-card all-done")
-        .contains("class=\"button primary large\" href=\"/?skipSetup=false\"");
+        .contains("class=\"button primary large\" href=\"/?skipSetup=false\"")
+        .doesNotContain("→"); // no arrow on the button (terminal-first step 5)
   }
 
   @Test

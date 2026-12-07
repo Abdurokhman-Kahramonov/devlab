@@ -165,7 +165,7 @@ button, .button {
   cursor: pointer; transition: background 0.15s, filter 0.15s;
 }
 button:not(.primary):not(.light):not(.lesson-tab):not(.vm-tab):hover:not(:disabled),
-.button:not(.primary):hover { background: var(--surface-active); }
+.button:not(.primary):hover { background: var(--surface-active); border-color: var(--text-faint); }
 button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled), .button.primary:hover { filter: brightness(1.06); }
 button.danger { color: var(--bad); border-color: var(--bad); }
@@ -182,14 +182,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* --- cards --- */
 .card { padding: 20px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 
-/* Status dot (spec 3); the status is always written next to it as well. */
+/* Status dot (spec 3): hollow by default, filled by the state around it. The status is always
+   written next to it as well. */
 .status-dot {
   display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%;
   border: 1.5px solid var(--text-faint);
 }
-.dot-ok .status-dot { background: var(--ok); border-color: var(--ok); }
-.dot-warn .status-dot { background: var(--warn); border-color: var(--warn); }
-.dot-bad .status-dot { background: var(--bad); border-color: var(--bad); }
 
 /* --- summary card (setup page) --- */
 .hero-card {
@@ -238,19 +236,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: var(--text); text-decoration: none;
 }
 .lab-row:hover, .lab-row[aria-current] { background: var(--surface-active); }
-.status-dot {
-  justify-self: center; width: 10px; height: 10px; border-radius: 50%;
-  border: 1.5px solid var(--text-faint);
-}
+.lab-row .status-dot { justify-self: center; }
 .s-IN_PROGRESS .status-dot { background: var(--accent); border-color: var(--accent); }
 .s-COMPLETED .status-dot { background: var(--ok); border-color: var(--ok); }
 .lab-number { font: 15px var(--font-mono); color: var(--text-muted); }
 .lab-title { font-weight: 500; }
 .lab-meta { font-size: 15px; color: var(--text-muted); white-space: nowrap; }
-.more-labs {
-  min-height: 40px; margin-top: 8px; padding: 0 14px; border: 1px solid var(--border);
-  border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: 15px;
-}
+.more-labs { margin-top: 8px; font-size: 15px; }
 @media (max-width: 600px) {
   .course { padding: 48px 20px 72px; }
   .hero { margin-bottom: 56px; }
@@ -277,11 +269,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .crumbs .lab-num { margin-right: 4px; font-family: var(--font-mono); font-weight: 400; }
 
 .lab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.lab-actions > button { min-height: 44px; padding: 0 16px; border-radius: var(--radius-md); }
-.lab-actions > button.primary { font-weight: 600; }
+.lab-actions > button { min-height: 44px; }
 .machine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-right: 8px; }
 .machine-state { display: inline-flex; align-items: center; gap: 8px; font: 13px var(--font-mono); color: var(--text-muted); }
-.machine-state .status-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-faint); }
+.machine-state .status-dot { width: 8px; height: 8px; }
 .machine-state.up .status-dot { background: var(--ok); border-color: var(--ok); }
 .machine-state.busy .status-dot { background: var(--warn); border-color: var(--warn); animation: pulse 1s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: 1; } to { opacity: 0.25; } }
@@ -337,7 +328,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .panel-foot {
   display: flex; justify-content: space-between; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border);
 }
-.panel-foot button { min-height: 40px; padding: 0 16px; border-radius: var(--radius-md); }
 .panel-foot [data-step-next], .panel-foot [data-to-practice] { margin-left: auto; }
 button.light { background: var(--text); border-color: var(--text); color: var(--on-accent); font-weight: 600; }
 button.light:hover:not(:disabled) { filter: brightness(1.1); background: var(--text); }
@@ -394,7 +384,7 @@ button.light:hover:not(:disabled) { filter: brightness(1.1); background: var(--t
 .quiz-q p { margin: 0 0 0.6rem; }
 .quiz-options { display: flex; flex-direction: column; gap: 0.45rem; counter-reset: option; }
 /* Not flex: the option's text and inline code must flow as one line of text. */
-.quiz-option { position: relative; text-align: left; background: var(--surface); padding: 0.5rem 0.75rem 0.5rem 2.85rem; }
+.quiz-option { display: block; position: relative; text-align: left; background: var(--surface); padding: 0.5rem 0.75rem 0.5rem 2.85rem; }
 .quiz-option::before {
   counter-increment: option; content: counter(option, upper-alpha);
   position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%);
@@ -475,6 +465,8 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(
 .table-card th, .table-card td { padding: 0.7rem 1.1rem; }
 .table-card tr:last-child td { border-bottom: 0; }
 .vm-state { display: inline-flex; align-items: center; gap: 8px; }
+.vm-RUNNING .status-dot { background: var(--ok); border-color: var(--ok); }
+.vm-STARTING .status-dot { background: var(--warn); border-color: var(--warn); }
 .card.empty p { margin: 0; }
 
 .form fieldset { margin-inline: 0; min-width: 0; }

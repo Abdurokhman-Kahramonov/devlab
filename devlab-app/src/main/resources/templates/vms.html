@@ -22,7 +22,7 @@
       <tbody>
       <tr th:each="vm : ${vms}">
         <td><code th:text="${vm.name}">lab1</code></td>
-        <td><span class="vm-state" th:classappend="${vm.state.name() == 'RUNNING'} ? 'dot-ok' : (${vm.state.name() == 'STARTING'} ? 'dot-warn' : '')"><span
+        <td><span class="vm-state" th:classappend="${'vm-' + vm.state}"><span
             class="status-dot" aria-hidden="true"></span><span th:text="#{${'vmstate.' + vm.state}}">Running</span></span></td>
         <td><code th:text="${vm.ipv4} ?: '—'">10.0.0.1</code></td>
       </tr>
