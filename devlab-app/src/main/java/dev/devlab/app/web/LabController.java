@@ -22,6 +22,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
 public class LabController {
@@ -49,7 +50,11 @@ public class LabController {
   }
 
   @GetMapping("/labs/{id}")
-  public String lesson(@PathVariable String id, Locale locale, Model model) {
+  public String lesson(
+      @PathVariable String id,
+      @RequestParam(name = "tab", required = false) String tab,
+      Locale locale,
+      Model model) {
     LabDetail detail = engine.lab(id, locale);
     Map<String, VmStatus> status = vmStatus(engine);
     List<VmView> vms = vmViews(detail.lab().definition(), status);
@@ -66,7 +71,7 @@ public class LabController {
                 detail.tutorial(),
                 new TutorialRenderer.Labels(messages.getMessage("tutorial.run", null, locale)));
     model.addAttribute("tutorial", tutorial);
-    model.addAttribute("openTab", openTab(tutorial != null, detail.progress().status()));
+    model.addAttribute("openTab", openTab(tutorial != null, detail.progress().status(), tab));
     model.addAttribute("vms", vms);
     model.addAttribute("anyRunning", vms.stream().anyMatch(VmView::running));
     model.addAttribute("links", links);
@@ -82,6 +87,14 @@ public class LabController {
    */
   static String openTab(boolean hasTutorial, LabStatus status) {
     return hasTutorial && status == LabStatus.NOT_STARTED ? "learn" : "practice";
+  }
+
+  /** As above, unless the link asked for a tab ({@code ?tab=learn} from the course page). */
+  static String openTab(boolean hasTutorial, LabStatus status, String asked) {
+    if ("practice".equals(asked) || ("learn".equals(asked) && hasTutorial)) {
+      return asked;
+    }
+    return openTab(hasTutorial, status);
   }
 
   /** The recommended labs the learner hasn't completed yet; done ones aren't worth a note. */

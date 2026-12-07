@@ -3,66 +3,54 @@
 <head th:replace="~{layout :: head(#{map.title})}"></head>
 <body>
 <header th:replace="~{layout :: header}"></header>
-<main class="page">
-  <div class="page-head">
+<main class="course">
+  <!-- Hero: the lab to do now. The server writes what it knows; app.js adds where the learner is
+       in the lesson (saved in this browser), and an HTMX request adds whether the VMs run. -->
+  <section class="hero" th:if="${hero != null}" aria-labelledby="hero-h" data-hero
+           th:with="vmNames=${#lists.size(hero.vms) == 2} ? #{map.hero.and(${hero.vms[0]}, ${hero.vms[1]})} : ${#strings.listJoin(hero.vms, ', ')}"
+           th:attr="data-lab-id=${hero.lab.id},data-steps=${hero.steps},
+                    data-on-step=#{map.hero.onStep('{n}', ${hero.steps})},data-learned=#{map.hero.learned},
+                    data-btn-lesson=#{map.hero.btn.lesson},data-btn-practice=#{map.hero.btn.practice(${vmNames})}">
+    <h1 id="hero-h" th:text="${hero.lab.title.get(#locale)}">The disk is full</h1>
+    <p class="hero-state">
+      <span th:text="${hero.module != null} ? #{map.hero.where(${hero.number()}, ${hero.module.get(#locale)})} : #{map.hero.lab(${hero.number()})}">Lab 1.2 in Foundation.</span>
+      <span data-hero-lesson th:text="${hero.steps > 0 and hero.lab.status.name() == 'NOT_STARTED'} ? #{map.hero.fresh(${hero.steps})} : ''"></span>
+      <span th:unless="${#lists.isEmpty(hero.vms)}" hx-trigger="load" hx-swap="outerHTML"
+            th:attr="hx-get=@{/course/hero-machine(lab=${hero.lab.id})}"></span>
+    </p>
+    <p class="hero-links">
+      <a class="hero-btn" data-hero-link aria-keyshortcuts="p" th:href="${hero.steps > 0} ? @{/labs/{id}(id=${hero.lab.id},tab='learn')} : @{/labs/{id}(id=${hero.lab.id})}"><span data-hero-btn
+         th:text="${hero.steps == 0} ? #{map.hero.btn.practice(${vmNames})} : (${hero.lab.status.name() == 'NOT_STARTED'} ? #{map.hero.btn.read} : #{map.hero.btn.lesson})">Continue the lesson</span>
+        <kbd aria-hidden="true">P</kbd></a>
+      <a class="text-link" th:if="${hero.steps > 0}" th:href="@{/labs/{id}(id=${hero.lab.id},tab='learn')}" th:text="#{map.hero.review}">Review lesson</a>
+    </p>
+  </section>
+  <section class="hero" th:if="${hero == null}">
     <h1 th:text="#{map.title}">Course</h1>
-    <p class="lead" th:text="#{map.subtitle}">Learn Linux and DevOps by fixing real machines.</p>
-  </div>
-
-  <section class="hero-card" th:if="${next != null}" aria-labelledby="next-h">
-    <div class="hero-text">
-      <p class="eyebrow" th:text="#{${'map.kind.' + next.kind}}">Continue where you left off</p>
-      <h2 id="next-h">
-        <span class="lab-num" th:text="${next.lab.id.substring(0, next.lab.id.indexOf('-'))}">1.2</span>
-        <span th:text="${next.lab.title.get(#locale)}">The disk is full</span>
-      </h2>
-      <p class="chips">
-        <span class="chip" th:classappend="${'d-' + next.lab.difficulty}" th:text="#{${'difficulty.' + next.lab.difficulty}}">Easy</span>
-        <span class="chip plain" th:text="#{lab.minutes(${next.lab.minutes})}">20 min</span>
-      </p>
-    </div>
-    <a class="button primary large" th:href="@{/labs/{id}(id=${next.lab.id})}" aria-describedby="next-h"><span
-       th:text="${next.kind.name() == 'CONTINUE'} ? #{map.btn.continue} : #{map.btn.start}">Continue</span> <span aria-hidden="true">→</span></a>
-  </section>
-  <section class="hero-card all-done" th:if="${allDone}">
-    <p class="hero-text" th:text="#{map.allDone}">You finished every lab.</p>
+    <p class="hero-state all-done" th:if="${allDone}" th:text="#{map.allDone}">You finished every lab.</p>
   </section>
 
-  <section class="module card" th:each="m : ${course.modules}" th:attr="aria-labelledby='module-' + ${m.info.id}">
-    <div class="module-head">
-      <h2 th:id="'module-' + ${m.info.id}">
-        <span class="module-num" th:text="${m.info.id}">1</span>
-        <span th:text="${m.info.title.get(#locale)}">Module</span>
-      </h2>
-      <div class="module-progress" th:unless="${#lists.isEmpty(m.labs)}">
-        <span class="muted small" th:text="#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">0 of 9 done</span>
-        <div class="progress" role="progressbar" th:attr="aria-labelledby='module-' + ${m.info.id},aria-valuenow=${percent[m.info.id]},aria-valuemin=0,aria-valuemax=100,aria-valuetext=#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">
-          <div class="bar" th:style="'width:' + ${percent[m.info.id]} + '%'"></div>
-        </div>
-      </div>
+  <section class="track" th:each="m : ${course.modules}" th:attr="aria-labelledby='module-' + ${m.info.id}">
+    <div class="track-head">
+      <h2 th:id="'module-' + ${m.info.id}" th:text="${m.info.title.get(#locale)}">Foundation</h2>
+      <p th:unless="${#lists.isEmpty(m.labs)}" th:text="#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">0 of 9 done</p>
     </div>
     <p class="muted" th:if="${#lists.isEmpty(m.labs)}" th:text="#{map.empty}">No labs yet.</p>
-    <ol class="path" th:unless="${#lists.isEmpty(m.labs)}">
-      <li th:each="l, it : ${m.labs}" class="path-item"
-          th:with="isNext=${next != null and l.id == next.lab.id}"
-          th:classappend="${'s-' + l.status} + (${isNext} ? ' is-next' : '')">
-        <a class="path-row" th:href="@{/labs/{id}(id=${l.id})}" th:attr="aria-current=${isNext} ? 'step' : null">
-          <span class="node" aria-hidden="true" th:text="${l.status.name() == 'COMPLETED'} ? '✓' : ${it.count}">1</span>
-          <span class="path-main">
-            <span class="path-title">
-              <span class="lab-id" th:text="${l.id.substring(0, l.id.indexOf('-'))}">1.1</span>
-              <span th:text="${l.title.get(#locale)}">Title</span>
-            </span>
-            <span class="chips">
-              <span class="chip" th:classappend="${'d-' + l.difficulty}" th:text="#{${'difficulty.' + l.difficulty}}">Easy</span>
-              <span class="chip plain" th:text="#{lab.minutes(${l.minutes})}">10 min</span>
-              <span class="chip" th:classappend="${'st-' + l.status}" th:text="#{${'status.' + l.status}}">Not started</span>
-            </span>
-          </span>
-          <span class="path-arrow" aria-hidden="true">›</span>
+    <ol class="labs" th:unless="${#lists.isEmpty(m.labs)}">
+      <li th:each="l : ${m.labs}" th:class="${'s-' + l.status}"
+          th:with="isNext=${hero != null and l.id == hero.lab.id}">
+        <a class="lab-row" th:href="@{/labs/{id}(id=${l.id})}" th:attr="aria-current=${isNext} ? 'step' : null">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="lab-number" th:text="${l.id.substring(0, l.id.indexOf('-'))}">1.1</span>
+          <span class="lab-title"><span th:text="${l.title.get(#locale)}">Title</span><span class="sr-only"
+                th:text="', ' + #{${'status.' + l.status}}">, Not started</span></span>
+          <span class="lab-meta" th:text="#{map.meta(${#messages.msg('difficulty.' + l.difficulty)}, ${l.minutes})}">Easy, 15 min</span>
         </a>
       </li>
     </ol>
+    <!-- Shown by app.js, which then hides the labs after the fifth; without JS every lab shows. -->
+    <button type="button" class="more-labs" data-more-labs hidden
+            th:if="${#lists.size(m.labs) > 5}" th:text="#{map.more(${#lists.size(m.labs) - 5})}">4 more labs</button>
   </section>
 </main>
 </body>

@@ -1,0 +1,6 @@
+<!-- The course hero's machine sentence; PageController.heroMachine. -->
+<th:block th:fragment="machine" th:with="names=${#lists.size(machineNames) == 2} ? #{map.hero.and(${machineNames[0]}, ${machineNames[1]})} : ${#strings.listJoin(machineNames, ', ')},
+    many=${#lists.size(machineNames) > 1}"><span th:text="${machinesUp}
+    ? (${many} ? #{map.hero.vms.up(${names})} : #{map.hero.vm.up(${names})})
+    : (${many} ? #{map.hero.vms.down(${names})} : #{map.hero.vm.down(${names})})">lab1 is up and waiting.</span></th:block>
+<th:block th:fragment="none"></th:block>

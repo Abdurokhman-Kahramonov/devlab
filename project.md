@@ -524,7 +524,7 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
 `aria-current="page"`.
 
 1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
-2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
+2. **Course map** (`/`) — one column. The hero is the lab to do now (the in-progress lab started most recently, else the first not started; "all done" when finished): its title as the page heading, a sentence from real state ("Lab 1.2 in Foundation." from the server; where the learner is in the lesson, added by app.js from the progress the lab view saves in the browser; whether its VMs run, from `GET /course/hero-machine?lab=` loaded by HTMX so the page never waits for Multipass), one primary button whose text follows that state (key `p` opens it, ignored while typing) and "Review lesson" (`/labs/{id}?tab=learn`). Below, each module: name and "x of y done", then its labs as rows (status dot, number, title, "Easy, 15 min"); the current lab's row is highlighted; a module with more than five labs shows five and a "{n} more labs" button.
 3. **Lesson** (`/labs/{id}`) — two panes with a divider the learner can drag (the split is
    remembered in the browser):
    - Left: a header ("← Course", lab number and title, difficulty / minutes / status chips, and a
@@ -547,7 +547,8 @@ the "devlab" wordmark and the nav (Course, VMs, Setup, Settings), the current pa
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/` | Course map |
-| GET | `/labs/{id}` | Lesson page |
+| GET | `/course/hero-machine?lab={id}` | Course hero's machine sentence (fragment, loaded by HTMX) |
+| GET | `/labs/{id}` | Lesson page; `?tab=learn` or `?tab=practice` opens that tab |
 | POST | `/labs/{id}/start` | Start job → returns log panel fragment |
 | POST | `/labs/{id}/reset` | Reset job → log panel fragment |
 | POST | `/labs/{id}/check` | Run check → results fragment |

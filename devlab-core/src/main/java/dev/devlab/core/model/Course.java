@@ -1,5 +1,6 @@
 package dev.devlab.core.model;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -15,5 +16,6 @@ public record Course(List<CourseModule> modules) {
       Difficulty difficulty,
       int minutes,
       List<String> requires,
-      LabStatus status) {}
+      LabStatus status,
+      Instant startedAt) {}
 }

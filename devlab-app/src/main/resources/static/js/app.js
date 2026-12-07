@@ -265,7 +265,11 @@
 
     // Saved even when it's the server's default: Start reloads the page and the started lab would
     // otherwise jump to Practice in the middle of the tutorial.
-    var savedTab = recall(key + "tab");
+    // ?tab=learn (the course page's "Review lesson") wins over the saved tab, and is saved.
+    var asked = new URLSearchParams(location.search).get("tab");
+    var savedTab = asked === "learn" || asked === "practice" ? asked : recall(key + "tab");
+    // Used once: Start and Reset reload the page, which must keep the tab the learner is on now.
+    if (asked) history.replaceState(null, "", location.pathname + location.hash);
     var activeTab = document.querySelector(".lesson-tab.active").dataset.tab;
     showTab(savedTab === "learn" || savedTab === "practice" ? savedTab : activeTab, true);
     showStep(parseInt(recall(key + "step"), 10) || 0, false);
@@ -358,15 +362,76 @@
     });
   }
 
+  // ---------------------------------------------------------------- course page
+  // The hero names where the learner is in the lesson, from the progress the lab view saves in
+  // this browser (see initTutorial); the server can't know it.
+  function initHero() {
+    var hero = document.querySelector("[data-hero]");
+    if (!hero || hero.dataset.steps === "0") return;
+    var key = "devlab:" + hero.dataset.labId + ":";
+    var lesson = hero.querySelector("[data-hero-lesson]");
+    var button = hero.querySelector("[data-hero-btn]");
+    var link = hero.querySelector("[data-hero-link]");
+    var total = parseInt(hero.dataset.steps, 10);
+    var step = Math.min(parseInt(recall(key + "step"), 10), total - 1); // the tutorial may have shrunk
+    var learned = recall(key + "learned") === "1";
+    if (learned || recall(key + "tab") === "practice") {
+      // On Practice last time: go back there. Only say "read" when the last step was reached.
+      lesson.textContent = learned ? hero.dataset.learned : "";
+      button.textContent = hero.dataset.btnPractice;
+      link.href = link.pathname + "?tab=practice";
+    } else if (step > 0) {
+      lesson.textContent = hero.dataset.onStep.replace("{n}", String(step + 1));
+      button.textContent = hero.dataset.btnLesson;
+    }
+  }
+
+  // "p" opens the hero lab, unless the learner is typing somewhere.
+  function initHeroShortcut() {
+    var link = document.querySelector("[data-hero-link]");
+    if (!link) return;
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "p" && e.key !== "P") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.repeat) return;
+      if (e.isComposing || e.keyCode === 229) return; // an input method is composing
+      var t = e.target;
+      if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      e.preventDefault();
+      link.click();
+    });
+  }
+
+  // Long tracks show their first five labs and a "{n} more labs" button. The list stays whole
+  // when the current lab is further down, so it is never hidden.
+  function initMoreLabs() {
+    document.querySelectorAll("[data-more-labs]").forEach(function (more) {
+      var rows = more.parentElement.querySelectorAll(".labs > li");
+      var extra = Array.prototype.slice.call(rows, 5);
+      if (extra.some(function (li) { return li.querySelector("[aria-current]"); })) return;
+      extra.forEach(function (li) { li.hidden = true; });
+      more.hidden = false;
+      more.addEventListener("click", function () {
+        extra.forEach(function (li) { li.hidden = false; });
+        more.remove();
+        extra[0].querySelector("a").focus();
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     scanPanels(document);
     initTerminal();
     initTutorial();
     initDivider();
     initSettingsAutosave();
+    initHero();
+    initHeroShortcut();
+    initMoreLabs();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.
+    // (Not for the course hero's machine sentence: on any error it simply stays out.)
     document.body.addEventListener("htmx:beforeSwap", function (e) {
+      if (e.detail.elt.closest("[data-hero]")) return;
       if (e.detail.xhr.status === 409 || e.detail.xhr.status === 400 || e.detail.xhr.status === 404) {
         e.detail.shouldSwap = true;
         e.detail.isError = false;

@@ -15,7 +15,12 @@ import org.junit.jupiter.api.Test;
 class MissingRequiresTest {
 
   static LabSummary lab(String id, LabStatus status) {
-    return new LabSummary(id, LocalizedText.en(id), Difficulty.EASY, 10, List.of(), status);
+    return lab(id, status, null);
+  }
+
+  static LabSummary lab(String id, LabStatus status, java.time.Instant startedAt) {
+    return new LabSummary(
+        id, LocalizedText.en(id), Difficulty.EASY, 10, List.of(), status, startedAt);
   }
 
   final Course course =
