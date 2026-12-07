@@ -217,6 +217,6 @@ class PagesTest {
   void vmsPage_listsVms() throws Exception {
     when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
 
-    assertThat(get("/vms").body()).contains("lab1").contains("STOPPED");
+    assertThat(get("/vms").body()).contains("lab1").contains("vm-STOPPED\">Stopped</span>");
   }
 }

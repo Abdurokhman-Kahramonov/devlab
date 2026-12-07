@@ -4,21 +4,30 @@
 <body>
 <header th:replace="~{layout :: header}"></header>
 <main class="page">
-  <h1 th:text="#{vms.title}">VMs</h1>
-  <p class="muted" th:if="${#lists.isEmpty(vms)}" th:text="#{vms.none}">No VMs</p>
-  <table th:unless="${#lists.isEmpty(vms)}">
-    <thead><tr><th th:text="#{vms.name}">Name</th><th th:text="#{vms.state}">State</th><th th:text="#{vms.ip}">IP</th></tr></thead>
-    <tbody>
-    <tr th:each="vm : ${vms}">
-      <td><code th:text="${vm.name}">lab1</code></td>
-      <td th:text="${vm.state}">RUNNING</td>
-      <td><code th:text="${vm.ipv4} ?: '—'">10.0.0.1</code></td>
-    </tr>
-    </tbody>
-  </table>
-  <p>
-    <button type="button" class="secondary job-btn" hx-post="/vms/stop-all" hx-target="#job-area" th:disabled="${job != null}" th:text="#{vms.stopAll}">Stop all</button>
-  </p>
+  <div class="page-head with-action">
+    <div>
+      <h1 th:text="#{vms.title}">VMs</h1>
+      <p class="lead" th:text="#{vms.intro}">Lab machines run in Multipass on this computer.</p>
+    </div>
+    <button type="button" class="secondary job-btn" hx-post="/vms/stop-all" hx-target="#job-area"
+            th:unless="${#lists.isEmpty(vms)}" th:disabled="${job != null}" th:text="#{vms.stopAll}">Stop all</button>
+  </div>
+
+  <div class="card empty" th:if="${#lists.isEmpty(vms)}">
+    <p class="muted" th:text="#{vms.none}">No VMs</p>
+  </div>
+  <div class="card table-card" th:unless="${#lists.isEmpty(vms)}">
+    <table>
+      <thead><tr><th th:text="#{vms.name}">Name</th><th th:text="#{vms.state}">State</th><th th:text="#{vms.ip}">IP</th></tr></thead>
+      <tbody>
+      <tr th:each="vm : ${vms}">
+        <td><code th:text="${vm.name}">lab1</code></td>
+        <td><span class="chip plain" th:classappend="${'vm-' + vm.state}" th:text="#{${'vmstate.' + vm.state}}">Running</span></td>
+        <td><code th:text="${vm.ipv4} ?: '—'">10.0.0.1</code></td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
   <div id="job-area" class="job-area">
     <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
   </div>

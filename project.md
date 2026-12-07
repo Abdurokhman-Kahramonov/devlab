@@ -513,7 +513,7 @@ cloud-init/       # rendered cloud-init files per VM
 ## 9. Web app (devlab-app)
 
 ### 9.1 Screens
-1. **Setup** (`/setup`) — doctor results with ✅/❌, fix instructions, profile choice, language. Shown automatically when doctor has blocking failures.
+1. **Setup** (`/setup`) — a summary card (ready, or what blocks a lab) with the recommended VM size and "Go to the course"; below it each doctor check as a row with a coloured ✓/!/✗ badge and its fix underneath. Shown automatically when doctor has blocking failures.
 2. **Course map** (`/`) — a card at the top pointing to the lab to do now (the first one in progress, else the first not started; "all done" when finished). Modules as cards with "x of y done" and a progress bar; labs as a numbered path (✓ when completed), each with title, difficulty, minutes and status.
 3. **Lesson** (`/labs/{id}`) — two panes with a divider the learner can drag (the split is
    remembered in the browser):
@@ -530,8 +530,8 @@ cloud-init/       # rendered cloud-init files per VM
      help. `links` buttons sit in the terminal tab strip when their VM runs. Hints are revealed one
      by one on the Practice tab.
    - Start/Reset show a live log panel (SSE) until done.
-4. **VMs** (`/vms`) — devlab VMs, state, IP, memory; Stop / Stop all.
-5. **Settings** (`/settings`) — profile, language, data folder path, "delete all devlab VMs".
+4. **VMs** (`/vms`) — devlab VMs in a table with name, a translated state chip and IP; Stop all.
+5. **Settings** (`/settings`) — profile and language as selectable cards, data folder path, and "delete all devlab VMs" in a separate danger card.
 
 ### 9.2 Endpoints (HTMX returns HTML fragments; JSON variants under `/api/` for the CLI)
 | Method | Path | Purpose |

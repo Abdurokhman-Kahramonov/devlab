@@ -1,6 +1,6 @@
 # Plan: UI refresh (more appealing, easier to read and follow)
 
-Status: **in progress** (2026-12-07); the owner chose the "calm and clean" style. Asked for by the
+Status: **done** (2026-12-07); the owner chose the "calm and clean" style. Asked for by the
 owner: "make the UI better, like more appealing and easy to read/follow".
 
 ## Goal
@@ -60,9 +60,9 @@ Same cards and chips. Setup checks become rows with a coloured status badge and 
 ## Steps (PRs)
 1. (#16, merged) Look and feel, plus the course map (CSS tokens, `layout.html`, `map.html`, controller data for
    "Continue" and "x of y done", new message keys en/uz, tests).
-2. (this PR) Lesson page (`lesson.html`, `app.js` for the stepper, dots, divider and action-bar state, CSS,
+2. (#17, merged) Lesson page (`lesson.html`, `app.js` for the stepper, dots, divider and action-bar state, CSS,
    tests).
-3. Setup, VMs and Settings pages.
+3. (this PR) Setup, VMs and Settings pages (templates, CSS, translated VM states, tests).
 
 Each PR gets the same checks:
 - screenshots in light and dark mode, at 1440px and 900px wide;
