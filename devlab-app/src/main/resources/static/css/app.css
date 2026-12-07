@@ -28,7 +28,7 @@
   --accent: #ff8fb1;         /* primary buttons, command names, "in progress" dot */
   --on-accent: #241726;      /* text on --accent */
   --ok: #8fe3b0;             /* "machine running" and "done" dots */
-  /* Not in the spec, needed for Setup checks and failed Check results; 7:1+ on every background. */
+  /* Not in the spec, needed for Setup checks and failed Check results; 4.5:1+ on every background. */
   --warn: #f2cc7a;
   --bad: #ff9e7a;
 
@@ -47,7 +47,7 @@
   --bg: var(--bg-page);
   --fg: var(--text);
   --muted: var(--text-muted);
-  --panel: var(--surface-active);
+  --panel: var(--surface-sunken); /* visibly darker than --surface, which it mostly sits on */
   --border-strong: #5e4766;
   --accent-bg: var(--accent);
   --accent-fg: var(--on-accent);
@@ -63,6 +63,9 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Only 400/500/600 are shipped: keep bold text on 600 (no synthetic bold). */
+strong, b, th { font-weight: 600; }
 
 body {
   margin: 0;
@@ -254,7 +257,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: var(--muted); font-weight: 600; padding: 0.4rem 0.9rem 0.4rem 0.5rem;
 }
 .lesson-tab:hover { color: var(--fg); }
-.lesson-tab.active { color: var(--fg); background: var(--surface); box-shadow: var(--shadow); }
+.lesson-tab.active { color: var(--fg); background: var(--border); }
 .step-badge {
   display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
   border: 2px solid var(--border-strong); font-size: 0.8rem; font-weight: 600;

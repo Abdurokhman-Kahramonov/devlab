@@ -11,8 +11,11 @@ import dev.devlab.app.security.SessionToken;
 import dev.devlab.core.model.VmState;
 import dev.devlab.core.model.VmStatus;
 import dev.devlab.core.vm.VmProvider;
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -133,8 +136,7 @@ class PagesTest {
   @Test
   void scriptsAndStyles_haveContentHashedUrls_thatLoadWithoutLogin() throws Exception {
     String body = get("/labs/1.1-demo").body();
-    java.util.regex.Matcher js =
-        java.util.regex.Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
+    Matcher js = Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
 
     assertThat(js.find()).as("hashed app.js in %s", body).isTrue();
     assertThat(body).containsPattern("href=\"/css/app-[0-9a-f]{32}\\.css\"");
@@ -144,17 +146,15 @@ class PagesTest {
   @Test
   void fonts_areSelfHosted_andLoadWithoutLogin() throws Exception {
     String body = get("/labs/1.1-demo").body();
-    java.util.regex.Matcher css =
-        java.util.regex.Pattern.compile("href=\"(/css/app-[0-9a-f]{32}\\.css)\"").matcher(body);
+    Matcher css = Pattern.compile("href=\"(/css/app-[0-9a-f]{32}\\.css)\"").matcher(body);
     assertThat(css.find()).isTrue();
     String stylesheet = RawHttp.send(port, "GET", css.group(1)).body();
-    java.util.regex.Matcher font =
-        java.util.regex.Pattern.compile("url\\(\"([^\"]*Geist-Regular[^\"]*\\.woff2)\"\\)")
-            .matcher(stylesheet);
+    Matcher font =
+        Pattern.compile("url\\(\"([^\"]*Geist-Regular[^\"]*\\.woff2)\"\\)").matcher(stylesheet);
 
     assertThat(font.find()).as("Geist @font-face in the stylesheet").isTrue();
     assertThat(stylesheet).doesNotContain("fonts.googleapis.com");
-    String fontPath = java.net.URI.create(css.group(1)).resolve(font.group(1)).getPath();
+    String fontPath = URI.create(css.group(1)).resolve(font.group(1)).getPath();
     assertThat(RawHttp.send(port, "GET", fontPath).status()).isEqualTo(200);
   }
 
