@@ -174,6 +174,25 @@ disk has ~14 GB free.
    `/health` answered UP; Reset brought back the clean VM. Security review notes for 2.4: units
    set `HOST` explicitly (a shell may export its own `HOST`), and IPv6 hosts go without brackets.
 6. **Labs 2.1, 2.2** (web1, nginx, shop) + `course.yaml` module 2 (moved here from step 4).
+   *Status (2026-12-08):* labs written; local results below, Module 2 CI job and review pending.
+   Step 6 notes (Windows/HCS, Multipass 1.17, lite):
+   - `LabCycleVmTest`: 2.1 green in 121 s (including creating `web1`), 2.2 green in 224 s. The
+     first 2.2 run failed in Reset, not in the lab: Multipass `info` timed out (5 s) right after
+     the VM started; the re-run was green.
+   - Check run twice after solve gives the same result: 2.2 needs 15 s each time (the check stops
+     `shop.service`, the trap starts it again and waits for health: still active, 0 restarts,
+     still on 127.0.0.1). 2.1's probe file in `/var/www/acme` is gone after each run.
+   - Edge cases: 2.1 served from `~/site-src` (home made traversable) fails only "serves from
+     /var/www/acme"; a world-writable file and `listen 127.0.0.1:80` each fail their line.
+     2.2 fresh state (shop on `*:8080`) fails "port 8080 does not answer on web1's address";
+     `include proxy_params;` instead of four lines passes the header checks.
+   - Details fixed while testing: 2.2's maintenance page is given (`~/maintenance.html`, checked
+     by its text "Back in a few minutes"); checks find web1's address with `ip -4 addr` (the
+     hosts block can be stale after a VM restart outside devlab); solve scripts restart nginx
+     (on 1 vCPU a reload takes a few hundred ms before new workers answer).
+   - Every TUTORIAL `run` block ran as `learner` on web1 (2.1: 27, 2.2: 33), at a 2 s pace. The
+     first pass found two text bugs, now fixed: `systemctl cat` showed the drop-in only after
+     `daemon-reload` (reordered), and the Python practice app needs ~1 s to listen (notes added).
 7. **Labs 2.3, 2.4** (dnsmasq on lb + web1; go/py services).
 8. **Labs 2.5, 2.6** (restic, LVM snapshot).
 9. **Labs 2.7, 2.8** + `vm-lib/postgres.sh` (PostgreSQL).
