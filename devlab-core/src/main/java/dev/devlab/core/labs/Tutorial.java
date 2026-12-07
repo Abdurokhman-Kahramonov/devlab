@@ -30,7 +30,9 @@ public record Tutorial(String intro, List<Step> steps) {
   private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})\\s*([^`\\s]*).*$");
   private static final Pattern OPTION = Pattern.compile("^\\s*[-*] \\[([ xX])\\]\\s+(.+)$");
   private static final Pattern WHY = Pattern.compile("^\\s*>\\s?(.*)$");
-  private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}&&[^\\t]]");
+  // Every control and format character, tab included: in a terminal Tab means "complete this".
+  private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}]");
+  private static final String BOM = String.valueOf((char) 0xFEFF);
   private static final Pattern NESTED =
       Pattern.compile("^(?:\\s|>|[-*+]\\s|\\d+[.)]\\s)+(?:`{3,}|~{3,})\\s*(?i:run|quiz)\\b");
 
@@ -189,7 +191,7 @@ public record Tutorial(String intro, List<Step> steps) {
       return List.of();
     }
     // A byte order mark (Windows Notepad adds one) would hide the first "## " heading.
-    String clean = text.startsWith("﻿") ? text.substring(1) : text;
+    String clean = text.startsWith(BOM) ? text.substring(1) : text;
     return clean.replace("\r\n", "\n").lines().toList();
   }
 }

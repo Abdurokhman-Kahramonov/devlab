@@ -515,7 +515,8 @@ cloud-init/       # rendered cloud-init files per VM
 3. **Lesson** (`/labs/{id}`) — two panes:
    - Left: two tabs, **Learn** (the tutorial, one step at a time, with Run buttons and quiz
      questions; 6.7) and **Practice** (rendered README, hints revealed one by one, check results).
-     A lab not started yet opens on Learn; a lab without a tutorial shows Practice only.
+     A lab opens on Learn the first time (Practice if already started), then on the tab the learner
+     last used; a lab without a tutorial shows Practice only.
    - Right: terminal with one tab per VM in `lab.vms`.
    - Bottom bar: **Start**, **Check**, **Hint**, **Reset**, plus `links` buttons when running.
    - Start/Reset show a live log panel (SSE) until done.
