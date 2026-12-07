@@ -30,6 +30,9 @@ public record Tutorial(String intro, List<Step> steps) {
   private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})\\s*([^`\\s]*).*$");
   private static final Pattern OPTION = Pattern.compile("^\\s*[-*] \\[([ xX])\\]\\s+(.+)$");
   private static final Pattern WHY = Pattern.compile("^\\s*>\\s?(.*)$");
+  private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}&&[^\\t]]");
+  private static final Pattern NESTED =
+      Pattern.compile("^(?:\\s|>|[-*+]\\s|\\d+[.)]\\s)+(?:`{3,}|~{3,})\\s*(?i:run|quiz)\\b");
 
   public static Tutorial parse(String markdown) {
     StringBuilder intro = new StringBuilder();
@@ -99,7 +102,14 @@ public record Tutorial(String intro, List<Step> steps) {
       throw new IllegalArgumentException(
           "run: needs exactly one command line, has " + lines.size());
     }
-    return lines.get(0).strip();
+    String command = lines.get(0).strip();
+    if (HIDDEN.matcher(command).find()) {
+      // Control keys (e.g. Ctrl-O runs the line) or bidi marks would make the button run something
+      // other than what the learner and the reviewer see.
+      throw new IllegalArgumentException(
+          "run: contains invisible control or formatting characters");
+    }
+    return command;
   }
 
   /** Everything wrong with a tutorial, as "line N: message" texts; empty when it is fine. */
@@ -116,6 +126,14 @@ public record Tutorial(String intro, List<Step> steps) {
     for (int i = 0; i < lines.size(); i++) {
       String line = lines.get(i);
       String next = nextFence(fence, line);
+      if (fence == null && NESTED.matcher(line).find()) {
+        // The app only turns top-level blocks into buttons; inside a list or quote it's plain code.
+        problems.add(
+            "line "
+                + (i + 1)
+                + ": run and quiz blocks must start at the beginning of the line"
+                + " (not indented, not inside a list or quote)");
+      }
       if (fence == null && next != null) {
         Matcher m = FENCE.matcher(line);
         kind = m.matches() ? m.group(2).toLowerCase(Locale.ROOT) : "";
@@ -167,6 +185,11 @@ public record Tutorial(String intro, List<Step> steps) {
   }
 
   private static List<String> lines(String text) {
-    return text == null ? List.of() : text.replace("\r\n", "\n").lines().toList();
+    if (text == null) {
+      return List.of();
+    }
+    // A byte order mark (Windows Notepad adds one) would hide the first "## " heading.
+    String clean = text.startsWith("﻿") ? text.substring(1) : text;
+    return clean.replace("\r\n", "\n").lines().toList();
   }
 }

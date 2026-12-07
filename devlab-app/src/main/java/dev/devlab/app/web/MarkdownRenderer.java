@@ -9,17 +9,27 @@ import org.springframework.stereotype.Component;
 
 /**
  * Renders lab Markdown to HTML. Lab content comes from contributors, so raw HTML in Markdown is
- * escaped (shown as text) and unsafe link schemes like {@code javascript:} are removed.
+ * escaped (shown as text) and unsafe link schemes like {@code javascript:} are removed. {@link
+ * TutorialRenderer} builds on the same settings, so hardening here covers tutorials too.
  */
 @Component
 public class MarkdownRenderer {
 
-  private final List<Extension> extensions = List.of(TablesExtension.create());
-  private final Parser parser = Parser.builder().extensions(extensions).build();
-  private final HtmlRenderer renderer =
-      HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build();
+  static final List<Extension> EXTENSIONS = List.of(TablesExtension.create());
+
+  private final Parser parser = parser().build();
+  private final HtmlRenderer renderer = safeHtml().build();
 
   public String toHtml(String markdown) {
     return renderer.render(parser.parse(markdown == null ? "" : markdown));
+  }
+
+  static Parser.Builder parser() {
+    return Parser.builder().extensions(EXTENSIONS);
+  }
+
+  /** The only way lab Markdown becomes HTML: raw HTML escaped, unsafe URLs removed. */
+  static HtmlRenderer.Builder safeHtml() {
+    return HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true).sanitizeUrls(true);
   }
 }

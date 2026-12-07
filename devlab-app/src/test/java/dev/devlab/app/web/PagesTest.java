@@ -112,6 +112,17 @@ class PagesTest {
   }
 
   @Test
+  void scriptsAndStyles_haveContentHashedUrls_thatLoadWithoutLogin() throws Exception {
+    String body = get("/labs/1.1-demo").body();
+    java.util.regex.Matcher js =
+        java.util.regex.Pattern.compile("src=\"(/js/app-[0-9a-f]{32}\\.js)\"").matcher(body);
+
+    assertThat(js.find()).as("hashed app.js in %s", body).isTrue();
+    assertThat(body).containsPattern("href=\"/css/app-[0-9a-f]{32}\\.css\"");
+    assertThat(RawHttp.send(port, "GET", js.group(1)).status()).isEqualTo(200);
+  }
+
+  @Test
   void lesson_showsLinks_onlyWhenTheirVmRuns() throws Exception {
     assertThat(get("/labs/1.1-demo").body()).doesNotContain("Open site");
 

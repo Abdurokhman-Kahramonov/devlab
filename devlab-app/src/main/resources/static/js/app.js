@@ -184,7 +184,9 @@
       if (run) {
         var note = run.parentElement.querySelector(".run-note");
         var sent = typeIntoTerminal(run.dataset.run);
-        note.textContent = sent ? learn.dataset.ran : learn.dataset.startFirst;
+        // VMs up but no session (the learner typed exit, or it dropped): Reconnect, not Start.
+        var vmUp = document.querySelector(".terminal-tabs .tab.active[data-running=true]");
+        note.textContent = sent ? learn.dataset.ran : (vmUp ? learn.dataset.reconnect : learn.dataset.startFirst);
         run.classList.toggle("ran", sent);
         return;
       }
@@ -209,9 +211,15 @@
       }
     }
 
+    // Check results appear on Practice: show it when Check is clicked from Learn.
+    var check = document.querySelector("[data-check]");
+    if (check) check.addEventListener("click", function () { showTab("practice", true); });
+
+    // Saved even when it's the server's default: Start reloads the page and the started lab would
+    // otherwise jump to Practice in the middle of the tutorial.
     var savedTab = recall(key + "tab");
-    if (savedTab === "learn" || savedTab === "practice") showTab(savedTab, false);
-    else showTab(document.querySelector(".lesson-tab.active").dataset.tab, false);
+    var activeTab = document.querySelector(".lesson-tab.active").dataset.tab;
+    showTab(savedTab === "learn" || savedTab === "practice" ? savedTab : activeTab, true);
     showStep(parseInt(recall(key + "step"), 10) || 0, false);
   }
 

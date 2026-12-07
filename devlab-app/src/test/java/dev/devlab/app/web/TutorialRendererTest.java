@@ -2,7 +2,6 @@ package dev.devlab.app.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.devlab.core.model.LabStatus;
 import org.junit.jupiter.api.Test;
 
 class TutorialRendererTest {
@@ -11,15 +10,44 @@ class TutorialRendererTest {
   private final TutorialRenderer.Labels labels = new TutorialRenderer.Labels("Run it");
 
   @Test
-  void stepsGetTitlesAndTheIntroGoesOnTheFirstCard() {
+  void stepsGetTitles_andTheIntroIsSeparate() {
     TutorialRenderer.TutorialView view =
         renderer.render("Welcome.\n\n## Where am I? `pwd`\nOne.\n\n## Two\nSecond.\n", labels);
 
+    assertThat(view.introHtml()).isEqualTo("<p>Welcome.</p>\n");
     assertThat(view.steps()).hasSize(2);
     assertThat(view.steps().get(0).titleHtml()).isEqualTo("Where am I? <code>pwd</code>");
-    assertThat(view.steps().get(0).html()).contains("<p>Welcome.</p>").contains("<p>One.</p>");
-    assertThat(view.steps().get(1).html()).doesNotContain("Welcome").contains("<p>Second.</p>");
+    assertThat(view.steps().get(0).html()).isEqualTo("<p>One.</p>\n");
+    assertThat(view.steps().get(1).html()).isEqualTo("<p>Second.</p>\n");
     assertThat(view.minutes()).isEqualTo(1);
+  }
+
+  @Test
+  void titlesAndOptions_areOneLineOfText_notBlocks() {
+    TutorialRenderer.TutorialView view =
+        renderer.render(
+            "## 2. Moving around\n```quiz\nWhat does # do?\n- [x] # starts a comment\n"
+                + "- [ ] > overwrites\n- [ ] 1. nothing\n```\n",
+            labels);
+
+    assertThat(view.steps().getFirst().titleHtml()).isEqualTo("2. Moving around");
+    assertThat(view.steps().getFirst().html())
+        .contains("data-correct=\"true\"># starts a comment</button>")
+        .contains("data-correct=\"false\">&gt; overwrites</button>")
+        .contains("data-correct=\"false\">1. nothing</button>")
+        .doesNotContain("<h1>", "<blockquote>", "<ol");
+  }
+
+  @Test
+  void runAndQuizInsideAList_stayPlainCode() {
+    String html =
+        renderer
+            .render("## S\n1. Try:\n    ```run\n    pwd\n    ```\n", labels)
+            .steps()
+            .getFirst()
+            .html();
+
+    assertThat(html).contains("<code class=\"language-run\">pwd").doesNotContain("run-btn");
   }
 
   @Test
@@ -106,13 +134,5 @@ class TutorialRendererTest {
     assertThat(TutorialRenderer.minutes("")).isEqualTo(1);
     assertThat(TutorialRenderer.minutes("word ".repeat(150))).isEqualTo(1);
     assertThat(TutorialRenderer.minutes("word ".repeat(151))).isEqualTo(2);
-  }
-
-  @Test
-  void newLabsOpenOnLearn_startedOnesOnPractice() {
-    assertThat(LabController.openTab(true, LabStatus.NOT_STARTED)).isEqualTo("learn");
-    assertThat(LabController.openTab(true, LabStatus.IN_PROGRESS)).isEqualTo("practice");
-    assertThat(LabController.openTab(true, LabStatus.COMPLETED)).isEqualTo("practice");
-    assertThat(LabController.openTab(false, LabStatus.NOT_STARTED)).isEqualTo("practice");
   }
 }

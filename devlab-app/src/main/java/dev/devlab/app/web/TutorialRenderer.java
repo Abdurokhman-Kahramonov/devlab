@@ -7,8 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.commonmark.Extension;
-import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.node.Document;
 import org.commonmark.node.FencedCodeBlock;
 import org.commonmark.node.Node;
 import org.commonmark.parser.Parser;
@@ -30,17 +29,19 @@ public class TutorialRenderer {
   /** One step card: heading and body as HTML. */
   public record StepView(String titleHtml, String html) {}
 
-  /** The rendered tutorial and its reading time in minutes. */
-  public record TutorialView(List<StepView> steps, int minutes) {}
+  /** The rendered tutorial: intro (shown above the first step, may be empty), steps, minutes. */
+  public record TutorialView(String introHtml, List<StepView> steps, int minutes) {}
 
   /** Button text, from the UI language. */
   public record Labels(String run) {}
 
   static final int WORDS_PER_MINUTE = 150;
 
-  private final List<Extension> extensions = List.of(TablesExtension.create());
-  private final Parser parser = Parser.builder().extensions(extensions).build();
-  private final HtmlRenderer inline = builder().build();
+  private final Parser parser = MarkdownRenderer.parser().build();
+  // Titles and quiz options are one line of text: no block syntax, so "1. Basics" stays text and
+  // "# comment" doesn't become a heading inside a button.
+  private final Parser lineParser = MarkdownRenderer.parser().enabledBlockTypes(Set.of()).build();
+  private final HtmlRenderer plain = MarkdownRenderer.safeHtml().build();
 
   /** The tutorial as step cards, or null when it has no steps (no {@code ## } heading). */
   public TutorialView render(String markdown, Labels labels) {
@@ -49,13 +50,16 @@ public class TutorialRenderer {
       return null;
     }
     HtmlRenderer renderer =
-        builder().nodeRendererFactory(context -> new Blocks(context.getWriter(), labels)).build();
+        MarkdownRenderer.safeHtml()
+            .nodeRendererFactory(context -> new Blocks(context.getWriter(), labels))
+            .build();
     List<StepView> steps = new ArrayList<>();
     for (Tutorial.Step step : tutorial.steps()) {
-      String body = steps.isEmpty() ? tutorial.intro() + "\n\n" + step.markdown() : step.markdown();
-      steps.add(new StepView(inlineHtml(step.title()), renderer.render(parser.parse(body))));
+      steps.add(
+          new StepView(lineHtml(step.title()), renderer.render(parser.parse(step.markdown()))));
     }
-    return new TutorialView(List.copyOf(steps), minutes(markdown));
+    String intro = renderer.render(parser.parse(tutorial.intro()));
+    return new TutorialView(intro, List.copyOf(steps), minutes(markdown));
   }
 
   static int minutes(String markdown) {
@@ -64,13 +68,9 @@ public class TutorialRenderer {
     return Math.max(1, (words + WORDS_PER_MINUTE - 1) / WORDS_PER_MINUTE);
   }
 
-  private HtmlRenderer.Builder builder() {
-    return HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true);
-  }
-
   /** One line of Markdown (a heading or quiz option) as HTML without the paragraph around it. */
-  private String inlineHtml(String text) {
-    String html = inline.render(parser.parse(text)).strip();
+  private String lineHtml(String text) {
+    String html = plain.render(lineParser.parse(text)).strip();
     if (html.startsWith("<p>") && html.endsWith("</p>")) {
       html = html.substring(3, html.length() - 4);
     }
@@ -78,7 +78,7 @@ public class TutorialRenderer {
   }
 
   private String blockHtml(String markdown) {
-    return inline.render(parser.parse(markdown));
+    return plain.render(parser.parse(markdown));
   }
 
   /** Renders fenced code blocks: {@code run} and {@code quiz} specially, others as plain code. */
@@ -102,12 +102,14 @@ public class TutorialRenderer {
       FencedCodeBlock block = (FencedCodeBlock) node;
       String info = block.getInfo() == null ? "" : block.getInfo().strip();
       String kind = info.isEmpty() ? "" : info.split("\\s+")[0].toLowerCase(Locale.ROOT);
+      // Only top-level blocks become buttons; inside a list or quote they stay code (lint warns).
+      boolean topLevel = block.getParent() instanceof Document;
       try {
-        if (Tutorial.RUN.equals(kind)) {
+        if (topLevel && Tutorial.RUN.equals(kind)) {
           run(Tutorial.parseRun(block.getLiteral()));
           return;
         }
-        if (Tutorial.QUIZ.equals(kind)) {
+        if (topLevel && Tutorial.QUIZ.equals(kind)) {
           quiz(Tutorial.parseQuiz(block.getLiteral()));
           return;
         }
@@ -152,7 +154,7 @@ public class TutorialRenderer {
                 "quiz-option",
                 "data-correct",
                 Boolean.toString(option.correct())));
-        html.raw(inlineHtml(option.text()));
+        html.raw(lineHtml(option.text()));
         html.tag("/button");
       }
       html.tag("/div");

@@ -122,6 +122,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .step-progress { height: 0.3rem; background: var(--border); border-radius: 999px; overflow: hidden; margin: 0.35rem 0 0.75rem; }
 .step-progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
 .tutorial-step h2 { margin-top: 0.5rem; }
+.tutorial-intro { padding-bottom: 0.25rem; border-bottom: 1px dashed var(--border); }
 .step-nav {
   position: sticky; bottom: -1rem; display: flex; gap: 0.5rem; justify-content: flex-end;
   padding: 0.75rem 0 1rem; border-top: 1px solid var(--border); background: var(--bg);
@@ -155,7 +156,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .terminal { flex: 1 1 auto; min-height: 0; padding: 0.25rem; }
 .terminal-hint { color: #9da7b3; padding: 1rem; }
 .terminal-status { padding: 0.35rem 0.75rem; color: #e6edf3; background: #161b22; display: flex; gap: 1rem; align-items: center; }
-.terminal-status[hidden] { display: none; }
 
 .actionbar {
   grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem;

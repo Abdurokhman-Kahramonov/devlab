@@ -20,7 +20,7 @@
     </div>
 
     <section id="learn" class="learn" role="tabpanel" th:if="${tutorial != null}" th:hidden="${openTab != 'learn'}"
-             th:attr="data-start-first=#{tutorial.startFirst},data-ran=#{tutorial.ran},data-right=#{tutorial.right},data-wrong=#{tutorial.wrong}">
+             th:attr="data-start-first=#{tutorial.startFirst},data-reconnect=#{tutorial.reconnect},data-ran=#{tutorial.ran},data-right=#{tutorial.right},data-wrong=#{tutorial.wrong}">
       <div class="step-head">
         <span class="step-count muted small" aria-live="polite"
               th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}" th:attr="data-step-label=${it.index}"
@@ -30,6 +30,7 @@
       <div class="step-progress" aria-hidden="true"><span></span></div>
       <article class="readme tutorial-step" th:each="s, it : ${tutorial.steps}" th:hidden="${!it.first}"
                th:attr="data-step=${it.index}">
+        <div class="tutorial-intro" th:if="${it.first and !#strings.isEmpty(tutorial.introHtml)}" th:utext="${tutorial.introHtml}">Intro</div>
         <h2 th:utext="${s.titleHtml}">Step title</h2>
         <div th:utext="${s.html}">Step text</div>
       </article>
@@ -79,7 +80,7 @@
   <footer class="actionbar">
     <button type="button" class="primary job-btn" th:attr="hx-post=@{/labs/{id}/start(id=${lab.id})}" hx-target="#job-area"
             th:text="#{lab.start}" th:disabled="${job != null}">Start</button>
-    <button type="button" class="job-btn" th:attr="hx-post=@{/labs/{id}/check(id=${lab.id})}" hx-target="#check-results"
+    <button type="button" class="job-btn" data-check th:attr="hx-post=@{/labs/{id}/check(id=${lab.id})}" hx-target="#check-results"
             hx-indicator="#checking" th:text="#{lab.check}" th:disabled="${job != null}">Check</button>
     <span id="checking" class="htmx-indicator muted" th:text="#{lab.checking}">Checking...</span>
     <button type="button" class="secondary job-btn" th:attr="hx-post=@{/labs/{id}/reset(id=${lab.id})}" hx-target="#job-area"

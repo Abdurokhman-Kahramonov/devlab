@@ -237,6 +237,6 @@ Here is everything you just used:
 | `cat file` | Shows a file |
 | `cp file folder/` | Copies a file into a folder |
 | `find folder -name x` | Finds by exact name |
-| `find folder -type f -size +5M` | Finds files bigger than 5 MB |
+| `find folder -type f -size +3M` | Finds files bigger than 3 MB |
 
 Press **Go to practice** and try the task with these commands. If you get stuck, the hints are there.
