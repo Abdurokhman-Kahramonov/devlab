@@ -167,6 +167,12 @@ disk has ~14 GB free.
 5. **Apps `apps-v0.2.0`** (senior-developer + release-engineer): go-hello `HOST`, py-hello tarball,
    `vm-lib/apps.sh` with pinned URLs + SHA-256. *Done when:* release published; `go test` and
    pytest green; the helper installs both apps on a real web1 and `/health` answers.
+   *Status (2026-12-08):* done. `apps-v0.2.0` published (#30). `vm-lib/apps.sh` checked in a one-off
+   labs-e2e run on a real `web1` (QEMU/KVM, throwaway lab, run 47922783672): both installs
+   verified their SHA-256 and kept the files on a second call; go-hello with `HOST=127.0.0.1
+   PORT=9001` listened on 127.0.0.1 only; gunicorn served py-hello on 127.0.0.1:9002; both
+   `/health` answered UP; Reset brought back the clean VM. Security review notes for 2.4: units
+   set `HOST` explicitly (a shell may export its own `HOST`), and IPv6 hosts go without brackets.
 6. **Labs 2.1, 2.2** (web1, nginx, shop) + `course.yaml` module 2 (moved here from step 4).
 7. **Labs 2.3, 2.4** (dnsmasq on lb + web1; go/py services).
 8. **Labs 2.5, 2.6** (restic, LVM snapshot).
