@@ -165,7 +165,6 @@ sudo systemctl daemon-reload
 To test a web app, `curl localhost:PORT/path` fetches a page from the command line. Some apps
 (Java ones especially) need 10–30 seconds to start, so be patient before you decide it's broken.
 
-
 | Command | What it does |
 |---|---|
 | `sudo nano /etc/systemd/system/NAME.service` | Creates or edits a unit file |
