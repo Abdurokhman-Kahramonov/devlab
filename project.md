@@ -407,6 +407,16 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
 
+### 7.4 VMs per module
+| Module | VMs | Size | Extra cloud-init |
+|---|---|---|---|
+| 1 | `lab1`, `lab2` | `standard` (follows Settings) | — |
+| 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache.yaml`, `lb-cache.yaml`, `db-cache.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
+
+Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
+there, otherwise a normal download. Learners still type `apt install` where installing is the
+lesson (nginx, PostgreSQL, dnsmasq, restic).
+
 ---
 
 ## 8. Core engine (devlab-core)
@@ -669,7 +679,7 @@ Small apps:
 
 ### 12.2 GitHub Actions
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
-- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. A per-lab result table goes to the job summary.
+- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. One job per module (D23), in parallel: a PR that only touches one module's labs runs that module's job; engine, `vms/`, `vm-lib/` and workflow changes run all modules; nightly runs all. Jobs with several VMs first free runner disk. A per-lab result table goes to each job's summary.
 - `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
 - `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
 
@@ -680,7 +690,7 @@ Small apps:
 
 ## 13. Lab list
 
-`(B)` = boss fight / break-fix. Module 1 is fully specified because it ships in v0.1; later modules are outlines to be refined when we reach them.
+`(B)` = boss fight / break-fix. Modules 1 and 2 are fully specified (v0.1, v0.2); later modules are outlines to be refined when we reach them.
 
 ### Module 1 — Foundation (v0.1)
 | ID | Task | Check verifies |
@@ -695,8 +705,25 @@ Small apps:
 | 1.8-ports-and-firewall | Find which process uses a port; open/close ports with ufw | Correct answers file, ufw rules as required, curl from `lab2` works/blocked |
 | 1.9-two-machines-talk | `lab1` and `lab2`: DNS names, ping, curl, capture an HTTP request with tcpdump | `/tmp/capture.pcap` contains `GET /hello.txt` from lab2's IP; `answers/lab2-ip.txt` right |
 
-### Module 2 — Rented VMs
-2.1 nginx static site · 2.2 nginx reverse proxy to shop · 2.3 local DNS with dnsmasq · 2.4 deploy Go + Python apps as services behind nginx · 2.5 backups with cron + restic · 2.6 VM snapshot & restore · 2.7 PostgreSQL install + users + remote access · 2.8 restore a dropped table from `pg_dump` (B) · 2.9 deploy script with health check + rollback · 2.10 load balancer: web1 + web2, kill one, traffic continues · 2.11 SSH hardening + firewall on all VMs · 2.12 (B) "site down at 3am" multi-cause incident.
+### Module 2 — Rented VMs (v0.2; plan: `docs/plans/m6-module2.md`)
+VMs `lb`, `web1`, `web2`, `db` (D19), at most three running per lab. DNS names served by lab DNS end
+in `lab.internal`. A check that changes state (stops a service, adds a firewall rule, runs the
+learner's script) restores it in a `trap`.
+
+| ID | VMs | Task | Check verifies |
+|---|---|---|---|
+| 2.1-nginx-static-site | web1 | Install nginx; publish a site from `/var/www/acme` as the default site with a custom 404; remove the stock site | Pages equal the sources, `/missing` gives the custom 404, stock page gone, root not the home dir, works on web1's own address |
+| 2.2-reverse-proxy-shop | web1 | Proxy `:80` → shop with `Host`/`X-Real-IP`/`X-Forwarded-*`; shop on 127.0.0.1 only; maintenance page for 502–504 | Products via :80; :8080 only on loopback; the four headers set; with shop stopped (by the check) the maintenance page shows |
+| 2.3-dns-dnsmasq | lb, web1 | dnsmasq on lb serves `lab.internal` from `/etc/hosts` (+ `shop.lab.internal` alias); web1 sends `~lab.internal` to lb | `dig @lb` answers, unknown names NXDOMAIN (not forwarded); web1 resolves both names and reaches the lb page by name |
+| 2.4-apps-behind-nginx | web1 | systemd units for go-hello (:9001) and py-hello/gunicorn (:9002), not root, loopback only, restart on failure; two nginx server blocks by name | Units enabled + active, not root, 127.0.0.1 only; each name reaches its app; back within 15 s after `kill -9` |
+| 2.5-backups-restic | web1 | restic repo with a mode-600 password file; `backup.sh` with a `forget` policy; cron 02:30; restore a lost file from an old repo | Cron entry; `backup.sh` under cron's bare env makes a snapshot that restores a fresh marker byte-for-byte; restored file's SHA-256 |
+| 2.6-snapshot-rollback | web1 | LVM snapshot before a risky "upgrade", see it break, roll back with `lvconvert --merge` (D20) | The snapshot existed when the upgrade ran; data matches the original checksums; self-check passes; snapshot merged |
+| 2.7-postgres-remote | db, web1 | Install PostgreSQL on db; role + database `shop`; listen on the network; `pg_hba` allows only web1 (`scram-sha-256`) | `psql` from web1 works; shop readiness UP on PostgreSQL; no `trust` or open-to-all rule; schema created by shop |
+| 2.8-restore-dropped-table (B) | db | `orders` was dropped and the newest dump is corrupt: restore only `orders` from the last good dump | `orders` rows + checksum = good dump; PK/FK present; new inserts work; products added after the dump kept |
+| 2.9-deploy-rollback | web1 | Write `deploy <version>`: refuse unknown versions, atomic symlink switch, health check, automatic rollback, a log line per attempt | Good release → 0; broken release → rollback + non-zero; unknown → nothing changed; `current` a symlink; log lines |
+| 2.10-load-balancer | lb, web1, web2 | nginx upstream over web1 + web2 that fails over fast, also when a backend goes silent | Both backends get traffic; with web1 blocked by REJECT and by DROP, 10/10 requests succeed, each in < 3 s |
+| 2.11-harden-ssh-firewall | lb, web1, web2 | Harden the effective sshd settings past a "legacy" drop-in (root stays key-only, D24); ufw default deny; 8080 only from lb | `sshd -T` values on every VM; ufw active; from lb the backends answer, between web1/web2 blocked; lb still balances |
+| 2.12-site-down-3am (B) | lb, web1, db | Three faults at once (nginx syntax + wrong upstream port, `MemoryMax=64M` OOM loop, PostgreSQL on localhost only); short postmortem | Products through lb; shop stable for 20 s; db on the network and not open to all; data intact; INFO if no postmortem |
 
 ### Module 3 — Docker
 3.1 run/manage containers (ports, volumes, logs, exec, limits) · 3.2 write a Dockerfile for shop · 3.3 containerize django-blog · 3.4 Compose: shop + Postgres + Redis + nginx · 3.5 multi-stage build, shrink image (measured) · 3.6 fix bad layer caching · 3.7 local registry push/pull + inspect layers · 3.8 (B) fresh VM → `docker compose up` → full stack.
@@ -763,7 +790,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released) · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
@@ -827,3 +854,9 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D16 | Packaging shape | One jpackage app image with the jlinked runtime, both jars and `content/`; the `devlab` command is the CLI, and with no arguments it opens the UI. | One install, one command; the desktop shortcut and the terminal do the same thing. |
 | D17 | Lab e2e CI runner | GitHub-hosted `ubuntu-24.04` with KVM; Multipass from snap; `labs-e2e.yml` nightly, by hand, and on lab-content PRs. Self-hosted only if hosted runners prove unreliable. | Free for a public repo, nothing to maintain; 4 vCPU / 16 GB fits Module 1. |
 | D18 | Learn before practice | Each lab has a `TUTORIAL.md` (6.7): short steps in simple words, Run buttons that type a command into the lab terminal, and one-question quizzes. The lesson page shows Learn, then Practice. The open tab, step and whether Learn was read to the end are remembered per lab in the browser (`localStorage`), and the lesson panel width once for all labs; quiz answers are not saved. | Beginners need the commands explained before the task; doing them in the real terminal while reading keeps it hands-on. No server state, no new library. |
+| D19 | Module 2 VM sizes | `lb`, `web1`, `web2`, `db` all follow the Settings profile (`standard` 2 GB / `lite` 1 GB); a lab uses at most 3 VMs (Start stops the others): worst case 3 GB on lite, 6 GB on standard. | Simplest, no new profile; fits an 8 GB host on lite. Revisit fixed 1 GB `lb`/`web2` only if the 8 GB Windows test shows memory pressure. |
+| D20 | Lab 2.6 snapshots | Inside the VM: an LVM snapshot of a loop-backed volume, rolled back with `lvconvert --merge`. No learner touches Multipass; no new endpoint. Fallback: btrfs snapshots if a VM kernel lacks `dm-snapshot`. | A real server skill that a check can verify; devlab UI snapshot buttons would add endpoints and a security review and teach a click. |
+| D21 | Packages for labs | Per-module cloud-init files pre-download the packages into the apt cache (part of the `clean` snapshot); setup and learners still run `apt install`, which is fast and doesn't depend on the archive. | Every Start/Reset restores `clean`, so installing at lab time would re-download Java/PostgreSQL each time (and twice per lab in CI); pre-installing would remove the "install" lessons. |
+| D22 | Demo apps for Module 2 | Release `apps-v0.2.0`: `py-hello.tar.gz` (our source) and go-hello with an optional `HOST` env (listen on loopback); Flask + gunicorn from Ubuntu apt; pinned URLs + SHA-256 as in D4. | One source of truth; no PyPI inside VMs (venv is taught in Module 3). |
+| D23 | labs-e2e for several modules | A matrix job per module, in parallel; PRs run only the modules they touch; disk cleanup before multi-VM jobs. | One job for all labs would come close to the 120-minute limit and the runner's disk; one job per lab repeats VM creation ~20 times. |
+| D24 | Root login in 2.11 | For v0.2 root stays key-only (`PermitRootLogin prohibit-password`), because devlab runs setup/check as root; the README explains that a real server turns it off. Whether devlab moves to `learner` + `sudo` is decided when Module 8 is planned. | Changing devlab's execution path is a security-model change that belongs with the Security module. |
