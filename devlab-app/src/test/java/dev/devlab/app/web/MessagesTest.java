@@ -2,6 +2,7 @@ package dev.devlab.app.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.devlab.core.model.VmState;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -36,5 +37,19 @@ class MessagesTest {
           .isFalse();
       assertThat(new MessageFormat(text).format(new Object[] {1, 2})).isNotBlank();
     });
+  }
+
+  /** The VMs page shows #{vmstate.STATE}; a missing key would render as ??vmstate.X??. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/messages.properties", "/messages_uz.properties"})
+  void everyVmStateHasALabel(String file) throws IOException {
+    Properties messages = new Properties();
+    try (InputStream in = getClass().getResourceAsStream(file)) {
+      messages.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+    }
+
+    for (VmState state : VmState.values()) {
+      assertThat(messages).as("%s in %s", state, file).containsKey("vmstate." + state);
+    }
   }
 }

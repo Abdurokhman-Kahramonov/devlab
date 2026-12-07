@@ -217,6 +217,32 @@ class PagesTest {
   void vmsPage_listsVms() throws Exception {
     when(vms.list()).thenReturn(List.of(new VmStatus("lab1", VmState.STOPPED, null)));
 
-    assertThat(get("/vms").body()).contains("lab1").contains("STOPPED");
+    assertThat(get("/vms").body()).contains("lab1").contains("vm-STOPPED").contains(">Stopped<");
+  }
+
+  @Test
+  void vmsPage_withoutVms_showsTheEmptyCard_andNoStopAll() throws Exception {
+    when(vms.list()).thenReturn(List.of());
+
+    assertThat(get("/vms").body()).contains("No devlab VMs yet").doesNotContain("/vms/stop-all");
+  }
+
+  @Test
+  void setupPage_whenReady_pointsToTheCourse() throws Exception {
+    assertThat(get("/setup").body())
+        .contains("Your computer is ready for devlab.")
+        .contains("hero-card all-done")
+        .contains("class=\"button primary large\" href=\"/?skipSetup=false\"");
+  }
+
+  @Test
+  void setupPage_whenBlocked_makesCheckAgainTheMainAction() throws Exception {
+    TestVms.missing(vms);
+    doctor.refresh();
+
+    assertThat(get("/setup").body())
+        .contains("hero-card blocked")
+        .contains("class=\"button primary\" href=\"/setup\"")
+        .contains("class=\"button secondary\" href=\"/?skipSetup=true\"");
   }
 }

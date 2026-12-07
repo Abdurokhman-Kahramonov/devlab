@@ -3,32 +3,41 @@
 <head th:replace="~{layout :: head(#{settings.title})}"></head>
 <body>
 <header th:replace="~{layout :: header}"></header>
-<main class="page">
-  <h1 th:text="#{settings.title}">Settings</h1>
+<main class="page stack">
+  <div class="page-head">
+    <h1 th:text="#{settings.title}">Settings</h1>
+  </div>
   <p class="note ok" th:if="${param.saved}" th:text="#{settings.saved}">Saved</p>
-  <form method="post" th:action="@{/settings}" class="form">
-    <fieldset>
+
+  <form method="post" th:action="@{/settings}" class="form stack">
+    <fieldset class="card">
       <legend th:text="#{settings.profile}">VM size</legend>
-      <label><input type="radio" name="profile" value="standard" th:checked="${profile == 'standard'}"> <span th:text="#{settings.profile.standard}">Standard</span></label>
-      <label><input type="radio" name="profile" value="lite" th:checked="${profile == 'lite'}"> <span th:text="#{settings.profile.lite}">Lite</span></label>
+      <label class="choice"><input type="radio" name="profile" value="standard" th:checked="${profile == 'standard'}"> <span th:text="#{settings.profile.standard}">Standard</span></label>
+      <label class="choice"><input type="radio" name="profile" value="lite" th:checked="${profile == 'lite'}"> <span th:text="#{settings.profile.lite}">Lite</span></label>
       <p class="muted small" th:text="#{settings.profile.note}">note</p>
     </fieldset>
-    <fieldset>
+    <fieldset class="card">
       <legend th:text="#{settings.language}">Language</legend>
-      <label><input type="radio" name="language" value="en" th:checked="${language == 'en'}"> English</label>
-      <label><input type="radio" name="language" value="uz" th:checked="${language == 'uz'}"> O'zbekcha</label>
+      <label class="choice"><input type="radio" name="language" value="en" th:checked="${language == 'en'}"> <span>English</span></label>
+      <label class="choice"><input type="radio" name="language" value="uz" th:checked="${language == 'uz'}"> <span>O'zbekcha</span></label>
     </fieldset>
-    <button type="submit" class="primary" th:text="#{settings.save}">Save</button>
+    <p><button type="submit" class="primary" th:text="#{settings.save}">Save</button></p>
   </form>
-  <h2 th:text="#{settings.dataDir}">Data folder</h2>
-  <p><code th:text="${dataDir}">~/.devlab</code></p>
-  <p>
+
+  <section class="card" aria-labelledby="data-h">
+    <h2 id="data-h" th:text="#{settings.dataDir}">Data folder</h2>
+    <p><code th:text="${dataDir}">~/.devlab</code></p>
+  </section>
+
+  <section class="card danger-zone" aria-labelledby="danger-h">
+    <h2 id="danger-h" th:text="#{settings.danger}">Delete lab machines</h2>
+    <p class="muted" th:text="#{settings.deleteVms.note}">Removes every devlab VM.</p>
     <button type="button" class="danger job-btn" hx-post="/settings/delete-vms" hx-target="#job-area"
             th:attr="hx-confirm=#{settings.deleteVms.confirm}" th:disabled="${job != null}" th:text="#{settings.deleteVms}">Delete all VMs</button>
-  </p>
-  <div id="job-area" class="job-area">
-    <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
-  </div>
+    <div id="job-area" class="job-area">
+      <th:block th:if="${job != null}"><div th:replace="~{fragments/log-panel :: panel}"></div></th:block>
+    </div>
+  </section>
 </main>
 </body>
 </html>

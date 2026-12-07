@@ -4,24 +4,37 @@
 <body>
 <header th:replace="~{layout :: header}"></header>
 <main class="page">
-  <h1 th:text="#{setup.title}">Setup</h1>
-  <p th:text="#{setup.intro}">intro</p>
-  <ul class="doctor">
+  <div class="page-head">
+    <h1 th:text="#{setup.title}">Setup</h1>
+    <p class="lead" th:text="#{setup.intro}">intro</p>
+  </div>
+
+  <section class="hero-card" th:classappend="${report.hasBlockingFailures()} ? 'blocked' : 'all-done'" aria-labelledby="setup-h">
+    <div class="hero-text">
+      <h2 id="setup-h" th:text="${report.hasBlockingFailures()} ? #{setup.blocking} : #{setup.ready}">Your computer is ready.</h2>
+      <p class="muted small" th:text="#{setup.profile(${report.recommendedProfile})}">profile</p>
+    </div>
+    <div class="hero-actions">
+      <!-- The one obvious next action: re-check while something blocks a lab, else go on. -->
+      <a class="button" th:classappend="${report.hasBlockingFailures()} ? 'primary' : 'secondary'"
+         th:href="@{/setup}" th:text="#{setup.recheck}">Check again</a>
+      <a class="button" th:classappend="${report.hasBlockingFailures()} ? 'secondary' : 'primary large'"
+         th:href="@{/(skipSetup=${report.hasBlockingFailures()})}"><span
+         th:text="#{setup.continue}">Go to the course</span> <span aria-hidden="true">→</span></a>
+    </div>
+  </section>
+
+  <ul class="doctor card">
     <li th:each="c : ${report.checks}" th:classappend="${'lvl-' + c.level}">
       <span class="lvl" aria-hidden="true" th:text="${c.level.name() == 'OK'} ? '✓' : (${c.level.name() == 'WARN'} ? '!' : '✗')">✓</span>
       <span class="sr-only" th:text="${c.level}">OK</span>
-      <div>
-        <strong th:text="${c.title}">Check</strong> — <span th:text="${c.detail}">detail</span>
+      <div class="doctor-body">
+        <strong th:text="${c.title}">Check</strong>
+        <span class="muted" th:text="${c.detail}">detail</span>
         <p class="fix" th:unless="${#strings.isEmpty(c.fix)}" th:text="${c.fix}">fix</p>
       </div>
     </li>
   </ul>
-  <p class="note" th:if="${report.hasBlockingFailures()}" th:text="#{setup.blocking}">Fix items</p>
-  <p class="muted" th:text="#{setup.profile(${report.recommendedProfile})}">profile</p>
-  <p>
-    <a class="button secondary" th:href="@{/setup}" th:text="#{setup.recheck}">Check again</a>
-    <a class="button primary" th:href="@{/(skipSetup=${report.hasBlockingFailures()})}" th:text="#{setup.continue}">Continue</a>
-  </p>
 </main>
 </body>
 </html>
