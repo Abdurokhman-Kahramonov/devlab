@@ -1,0 +1,13 @@
+[Unit]
+Description=hello web app (the release /opt/hello/current points to)
+After=network.target
+
+[Service]
+ExecStart=/opt/hello/current/app
+Environment=PORT=8080
+DynamicUser=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

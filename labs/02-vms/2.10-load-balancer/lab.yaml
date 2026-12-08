@@ -1,0 +1,29 @@
+id: 2.10-load-balancer
+module: 2
+order: 10
+title:
+  en: A load balancer that fails over fast
+  uz: Tez almashtiradigan yuk muvozanatlagich
+difficulty: hard
+minutes: 40
+requires: [2.2-reverse-proxy-shop]
+profile: lite
+vms: [lb, web1, web2]
+# The same setup script on both web servers: it enables the app on web1 only.
+setup:
+  - { on: lb, script: setup-lb.sh, timeoutSeconds: 600 }
+  - { on: web1, script: setup-web.sh, timeoutSeconds: 300 }
+  - { on: web2, script: setup-web.sh, timeoutSeconds: 300 }
+# lb's check blocks web1 with iptables and waits for nginx to use it again (about 25 s with
+# nginx's defaults; up to ~150 s when every request hangs).
+check:
+  - { on: web1, script: check-web.sh, timeoutSeconds: 60 }
+  - { on: web2, script: check-web.sh, timeoutSeconds: 60 }
+  - { on: lb, script: check-lb.sh, timeoutSeconds: 240 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the site
+    vm: lb
+    port: 80
+    path: /
+tags: [nginx, load-balancing, upstream, failover, iptables]

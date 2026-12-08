@@ -41,8 +41,8 @@ so it never clashes with a real domain).
 | 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran on `vgdata/app` itself and its log shows a snapshot of it existed at that moment; `/srv/app` data matches the original checksums and nothing the upgrade added is left; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; no snapshot of `app` is left and no merge is waiting; the files are the originals (inode numbers + change times from setup), not copies |
 | 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), failing at start and giving up after 5 tries (`RestartSec=30`, `StartLimitBurst=5` in 600 s); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`); restart the shop | web1 (checked first): `psql -h db -U shop shop` works, also with `require_auth=scram-sha-256`, a wrong password is refused; shop readiness UP (includes `db`) within 120 s; its connections go to db:5432; `/api/products` lists the seed data. db: service enabled + active, listens on its network address; role `shop` can log in with a SCRAM password; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `::/0` / `all` / `samenet` rule or mask wider than `/32` for `shop`, and logins from db's own address with and without SSL get "no pg_hba.conf entry"; `products` filled by Flyway |
 | 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died; its list still reads), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -f /dev/null`), restore only `orders` with its identity, sequence value and constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; the role `shop` can insert a new order (identity OK; rolled back, sequence put back); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` and database OIDs unchanged) |
-| 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (crashes at start) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root: `deploy 1.1.0` → 0, `current` → 1.1.0, health OK; `deploy 1.2.0` → non-zero within 90 s, `current` back to 1.1.0, health OK; `deploy 9.9.9` → non-zero, nothing changed; `current` is a symlink; log has a line per attempt |
-| 2.10-load-balancer | lb, web1, web2 | hard / 40 | 2.2 | go-hello on web1 and web2 (:8080, answers with its hostname); web2's service installed but disabled; lb: nginx with the stock site | Enable web2's app; nginx upstream on lb with both servers; fail over fast: a server that **goes silent** (not just refuses) must not make users wait more than 3 s (`proxy_connect_timeout`, `max_fails`/`fail_timeout`) | 20 requests to lb:80 reach both web1 and web2; check blocks web1 on lb with `iptables … REJECT`: 10/10 requests succeed (web2); then with `DROP`: 10/10 succeed, each in < 3 s; rules removed by `trap`; `nginx -t` OK |
+| 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (crashes at start) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root (sudo's `PATH`, no stdin, under `strace`), starting each step from a release it sets up itself: from 1.0.0, `deploy 1.1.0` → 0, `current` a symlink to 1.1.0, hello's main process runs the 1.1.0 program when deploy returns (`/proc/PID/exe`), health OK; from 1.1.0, `deploy 1.2.0` → non-zero within 90 s, `current` back to 1.1.0, the 1.1.0 program runs when deploy returns, health OK; `deploy 9.9.9` and `deploy` without a version → non-zero, `current` and hello's main PID unchanged; `current` never deleted (no successful `unlink`/`rmdir` of it in the trace); a new log line naming 1.1.0, 1.2.0, 9.9.9 |
+| 2.10-load-balancer | lb, web1, web2 | hard / 40 | 2.2 | go-hello on web1 and web2 (:8080, answers with its hostname); web2's service installed but disabled; lb: nginx with the stock site | Enable web2's app; nginx upstream on lb with both servers; fail over fast: a server that **goes silent** (not just refuses) must not make users wait more than 3 s (`proxy_connect_timeout`, `max_fails`/`fail_timeout`) | web1/web2: `go-hello.service` enabled + active, answers on the VM's address :8080. lb (requests to lb's own address): `nginx -t` OK; 20 requests all answered by go-hello, by both web1 and web2; check blocks web1 on lb with `iptables … REJECT`: 10/10 answered (web2); block lifted: web1 answers again within 30 s; then `DROP`: 10/10 answered, each in < 3 s; rules removed by `trap`, which also waits until web1 is used again |
 | 2.11-harden-ssh-firewall | lb, web1, web2 | medium / 40 | 1.8, 2.10 | The 2.10 setup, solved (lb balances web1 + web2); on every VM a "legacy" drop-in `10-legacy.conf` turns on password login, root password login, X11 forwarding, `MaxAuthTries 10` (and wins, because sshd takes the first value it reads); ufw off | On all three VMs: effective sshd settings hardened (D24: root stays key-only, not off); ufw on with default deny; lb allows 22 + 80; web1/web2 allow 22, and 8080 only from lb | per VM: `sshd -T` shows `passwordauthentication no`, `permitrootlogin without-password`, `x11forwarding no`, `maxauthtries` ≤ 3, `kbdinteractiveauthentication no`; ufw active, default deny incoming. Behaviour: from lb `web1:8080` and `web2:8080` answer; from web1 `web2:8080` is blocked and the other way round; `lb:80` still balances |
 | 2.12-site-down-3am (B) | lb, web1, db | boss / 60 | 2.2, 2.7 | Working stack (lb nginx → shop on web1 → PostgreSQL on db), then three faults: lb has a half-done edit (syntax error) and the upstream on the wrong port; web1's unit got `MemoryMax=64M` ("cost saving"), so the JVM is OOM-killed in a loop; db's `listen_addresses` went back to `localhost` | Find and fix all three using `systemctl status`, `journalctl`, `nginx -t`, `ss`, `psql`; write a short note `~/postmortem.md` | lb: nginx active, `nginx -t` OK, `/api/products` via lb returns the data; web1: shop active, readiness UP, no restarts during 20 s, memory limit ≥ 256 MB or none; db: listens on the network, `pg_hba` not opened to everyone, data intact (product count + checksum); INFO line if `postmortem.md` is missing (not a FAIL) |
 
@@ -589,6 +589,70 @@ disk has ~14 GB free.
        restored by hand. A test-state artefact, not a lab bug; the VM was deleted and created
        again.)
 10. **Labs 2.9, 2.10** (deploy script; 3-VM load balancer).
+    *Status (2026-12-08):* labs written; `mvnw -B -o verify` and `devlab lint` green (19 labs).
+    **Not yet run on VMs**: the owner's own devlab session had `devlab-web1` running (lab 2.1), and
+    any devlab Start (also `LabCycleVmTest`) stops the other VMs and resets the ones it uses, so the
+    real-VM cycle, the wrong solutions below, the TUTORIAL `run` blocks and the 3-VM memory reading
+    are still to do. Step 10 notes:
+    - **2.9 releases.** No new download: setup installs go-hello (D22) into
+      `/var/lib/devlab/<lab>/build` and copies it to `releases/1.0.0/app` and `1.1.0/app` with
+      `hello-release X.Y.Z` appended (an ELF program ignores trailing bytes), so the check reads the
+      release of hello's main process from `/proc/PID/exe`, also for a copied folder or a deleted
+      file. `1.2.0/app` is a bash script that prints a Go-style panic after 2 s and exits 2 (it never
+      listens), so `systemctl is-active` right after a restart says `active` (the naive check is
+      caught). `hello.service`: `ExecStart=/opt/hello/current/app`, `DynamicUser`,
+      `Restart=on-failure`, `RestartSec=2` (a 4 s crash cycle stays under the start limit, so a
+      rollback restart is never refused). Checksums in `/var/lib/devlab/<lab>/releases.sha256` → INFO when a release was changed.
+    - **2.9 check.** Runs deploy with `env -i` + sudo's `PATH`, `</dev/null`, `timeout -k 5 90`
+      (30 for unknown versions), under `strace -f -e trace=unlink,unlinkat,rmdir,rename,renameat,renameat2`.
+      It starts each step from a known release itself (switch + restart + wait for health): 1.0.0
+      before `deploy 1.1.0`, 1.1.0 before `deploy 1.2.0` (when step 1 didn't leave it), so one
+      mistake fails only its own lines. "Runs release X" is judged on the main PID **when deploy
+      returns** (after systemd's fork/executor has exec'd the program, ≤ 2 s): a rollback that
+      switches the link but doesn't restart would otherwise pass a few seconds later, when
+      `Restart=` brings the crashed 1.2.0 back up from the switched link. Added lines (deviations
+      from the row, now in the table): `deploy` without a version (an empty version makes
+      `releases/` a valid folder for a script that only tests `-d`); "never deletes `current`"
+      (strace) for the README's "in one step"; "nothing changed" includes no restart. The trap
+      restores `current` exactly (the link string, or a folder an earlier deploy copied, kept aside
+      in `/var/lib/devlab/<lab>/current-saved`) and the release that ran before (started from its
+      own link, then the link put back, so "switched but not restarted" is restored too). Lines
+      deploy wrote to `deploy.log` stay (the script's own log; they don't change the result).
+    - **2.9 wrong solutions to test** (expected: only the named lines FAIL): no rollback (rollback
+      line); rollback without restart (rollback line, INFO "restart after switching back"); health
+      via `systemctl is-active` (1.2.0 exit line + rollback line: no failure seen, no rollback);
+      a single `curl` right after the restart (1.1.0 exit line, a good release rolled back); no
+      version check (unknown line, INFO restart); `rm current; ln -s …` (one-step line, INFO with the
+      syscall); `rm -rf current; cp -a releases/V current` (symlink + one-step lines); `mv tmp current`
+      without `-T` (link lines: the new link lands inside the old release); rollback to a fixed
+      1.0.0 (rollback line); no log (log line); hard-coded log without the version (log line);
+      1.2.0 "fixed" by copying 1.1.0 over it (1.2.0 lines + INFO "releases changed"). To check on
+      the VM: that `ln -sfn` on coreutils 9.4 replaces atomically (temporary name + rename), as the
+      check would then accept it; the hint only says it "may" delete first.
+    - **2.10 layout.** D14 lists: setup `lb: setup-lb.sh` → `web1: setup-web.sh` → `web2:
+      setup-web.sh` (same file, enables the app only on web1); check `check-web.sh` on web1 and web2
+      (enabled + active + answers on its own address) then `check-lb.sh`; solve `solve.sh` (lb) +
+      `solve-web2.sh`. go-hello answers `Hello from go-hello on <hostname>` (no app change needed).
+    - **2.10 check.** All requests go to lb's own address (`ip -4 addr`), like the Open-site button;
+      the answer's text says who served it. iptables rules (`-I OUTPUT -d <web1 from getent> -p tcp`,
+      comment `devlab-2.10-check`) are removed by the trap and at the start (a killed check), and
+      setup removes them too. Between REJECT and DROP the check waits until web1 answers again
+      (new line, ≤ 30 s), because after the REJECT phase nginx avoids web1 for `fail_timeout`, and a
+      DROP test in that window would pass with the default 60 s connect timeout. The trap waits the
+      same way, so a second Check starts with both servers in use. DROP requests use `curl -m 4`, and
+      a round stops after 3 failed or slow requests (worst case ~150 s, timeout 240). INFO lines:
+      files in `/etc/nginx` or `/etc/hosts` newer than nginx's youngest worker (not reloaded; new
+      addresses after a restart), stock page shown, a backend that answers directly but gets no
+      requests (`ip_hash`/missing from the upstream), web1 still answering while blocked (nginx uses
+      another address). A site that answers only to `Host: lb` with the stock site still default
+      fails only the 20-requests line (the failover tests then use `Host: lb`).
+    - **2.10 wrong solutions to test:** web2 started but not enabled (web2 enabled line + INFO);
+      web2 not started (web2 lines, 20-requests line, failover lines "not checked"); stock site
+      still default (20-requests line only); default `proxy_connect_timeout` and `5s` (DROP line,
+      INFO); `proxy_next_upstream off` (REJECT + DROP lines); `fail_timeout=60s` (back-in-use line,
+      DROP "not checked"); `ip_hash` (20-requests line; the rest depends on which server the hash
+      picks); `web2 … backup` (20-requests line); config edited but not reloaded (INFO + lines).
+    - Memory for the first 3-VM lab (lite): to measure with the real-VM run.
 11. **Labs 2.11, 2.12** (hardening on 3 VMs; boss incident).
     *Done when (steps 6–11, each):* every lab of the PR passes the real-VM cycle locally and in
     the Module 2 CI job; lint + shellcheck green; TUTORIAL `run` blocks run on a real VM as
