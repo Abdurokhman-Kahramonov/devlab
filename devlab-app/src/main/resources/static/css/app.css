@@ -270,8 +270,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 [hidden] { display: none !important; }
 .lab-view { height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg-terminal); }
 
+/* flex: none: in the full-height lab view the bar must keep its height when it wraps to two rows
+   (three VMs, a long title). The explicit min-height replaces the content-based minimum, so
+   without it the bar shrinks to 56px and its second row hides under the terminal. */
 .lab-bar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px;
   min-height: 56px; padding: 8px 16px 8px 24px; background: var(--bg-page);
 }
 .crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
