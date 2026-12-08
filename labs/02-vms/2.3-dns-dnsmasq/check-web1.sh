@@ -48,6 +48,9 @@ if [ -n "$LB_IP" ]; then
     grep -q 'listening on' "$WORK/tcpdump.err" && break
     sleep 0.1
   done
+  if ! grep -q 'listening on' "$WORK/tcpdump.err"; then
+    info "devlab could not watch the DNS traffic (tcpdump didn't start), so it can't see whether web1 asks lb"
+  fi
 fi
 resolvectl flush-caches >/dev/null 2>&1 || true
 WEB1_ANSWER=$(addresses web1.lab.internal)

@@ -1,0 +1,15 @@
+[Unit]
+Description=devlab lab 2.6: attach the file behind volume group vgdata
+DefaultDependencies=no
+After=systemd-remount-fs.service systemd-udevd.service systemd-udev-trigger.service systemd-modules-load.service
+Before=local-fs-pre.target shutdown.target
+Wants=local-fs-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/devlab-vgdata-disk
+
+[Install]
+WantedBy=local-fs.target
