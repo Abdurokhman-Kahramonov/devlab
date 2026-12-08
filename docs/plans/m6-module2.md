@@ -39,8 +39,8 @@ so it never clashes with a real domain).
 | 2.4-apps-behind-nginx | web1 | medium / 40 | 2.2 | go-hello binary in `/opt/go-hello`, py-hello in `/opt/py-hello` (Flask + gunicorn from apt), nginx installed (D22) | Write `go-hello.service` (127.0.0.1:9001) and `py-hello.service` (gunicorn, 127.0.0.1:9002), not as root, restart on failure; two nginx server blocks `go.lab.internal` / `py.lab.internal` | both units enabled + active, not root, listening on 127.0.0.1 only; `curl -H 'Host: go.lab.internal' localhost/` answers "go-hello", same for py; `/health` UP through nginx; any other name (`Host: other-N.lab.internal`) reaches neither app; go-hello and py-hello are each back within 15 s after `kill -9` (the trap starts one that stays down) |
 | 2.5-backups-restic | web1 | medium / 35 | 1.5 | App data in `/srv/appdata`; a separate 500 MB "backup disk" at `/backup` (loop, like 1.2); an old restic repo `/backup/old-repo` (password given) whose snapshot holds `contracts/2025-annual.pdf`, which is missing on disk | `restic init` a repo at `/backup/restic` (password file `/root/.restic-password`, mode 600); write `/usr/local/bin/backup.sh` (backup `/srv/appdata`, then `forget --keep-daily 7 --keep-weekly 4 --prune`, non-zero exit on failure); cron daily 02:30; restore the lost contract from the old repo | repo valid with the password file (root, no group/other bits); cron (root's crontab, `/etc/crontab` or a `/etc/cron.d` file cron accepts) runs `backup.sh` as root at 02:30; the check runs `backup.sh` with a bare cron environment (`env -i HOME=/root LOGNAME=root SHELL=/bin/sh PATH=/usr/bin:/bin`, no stdin) in a private mount namespace, on a copy of the repo: exit 0, a new snapshot appears that contains a marker file the check just created, and restoring it gives the same bytes; the restic commands it really runs (a wrapper over the binary) include `forget --keep-daily 7 --keep-weekly 4` and a prune; a second run with the repo hidden exits non-zero; restored contract matches the signed version's SHA-256 |
 | 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran on `vgdata/app` itself and its log shows a snapshot of it existed at that moment; `/srv/app` data matches the original checksums and nothing the upgrade added is left; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; no snapshot of `app` is left and no merge is waiting; the files are the originals (inode numbers + change times from setup), not copies |
-| 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), crash-looping (no DB yet); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`) | web1: `psql -h db -U shop shop -c 'select 1'` works; shop readiness UP (includes `db`) within 120 s; `/api/products` lists the seed data. db: service enabled + active, listens on a non-loopback address; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `all` address for `shop`; `products` table exists in PostgreSQL (Flyway ran) |
-| 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -l`), restore only `orders` with its constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; inserting a new order works (identity OK); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` OIDs unchanged) |
+| 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), failing at start and giving up after 5 tries (`RestartSec=30`, `StartLimitBurst=5` in 600 s); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`); restart the shop | web1 (checked first): `psql -h db -U shop shop` works, also with `require_auth=scram-sha-256`, a wrong password is refused; shop readiness UP (includes `db`) within 120 s; its connections go to db:5432; `/api/products` lists the seed data. db: service enabled + active, listens on its network address; role `shop` can log in with a SCRAM password; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `::/0` / `all` / `samenet` rule for `shop`, and a login from db's own address gets "no pg_hba.conf entry"; `products` filled by Flyway |
+| 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died; its list still reads), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -f /dev/null`), restore only `orders` with its identity, sequence value and constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; the role `shop` can insert a new order (identity OK; rolled back, sequence put back); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` and database OIDs unchanged) |
 | 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (crashes at start) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root: `deploy 1.1.0` → 0, `current` → 1.1.0, health OK; `deploy 1.2.0` → non-zero within 90 s, `current` back to 1.1.0, health OK; `deploy 9.9.9` → non-zero, nothing changed; `current` is a symlink; log has a line per attempt |
 | 2.10-load-balancer | lb, web1, web2 | hard / 40 | 2.2 | go-hello on web1 and web2 (:8080, answers with its hostname); web2's service installed but disabled; lb: nginx with the stock site | Enable web2's app; nginx upstream on lb with both servers; fail over fast: a server that **goes silent** (not just refuses) must not make users wait more than 3 s (`proxy_connect_timeout`, `max_fails`/`fail_timeout`) | 20 requests to lb:80 reach both web1 and web2; check blocks web1 on lb with `iptables … REJECT`: 10/10 requests succeed (web2); then with `DROP`: 10/10 succeed, each in < 3 s; rules removed by `trap`; `nginx -t` OK |
 | 2.11-harden-ssh-firewall | lb, web1, web2 | medium / 40 | 1.8, 2.10 | The 2.10 setup, solved (lb balances web1 + web2); on every VM a "legacy" drop-in `10-legacy.conf` turns on password login, root password login, X11 forwarding, `MaxAuthTries 10` (and wins, because sshd takes the first value it reads); ufw off | On all three VMs: effective sshd settings hardened (D24: root stays key-only, not off); ufw on with default deny; lb allows 22 + 80; web1/web2 allow 22, and 8080 only from lb | per VM: `sshd -T` shows `passwordauthentication no`, `permitrootlogin without-password`, `x11forwarding no`, `maxauthtries` ≤ 3, `kbdinteractiveauthentication no`; ufw active, default deny incoming. Behaviour: from lb `web1:8080` and `web2:8080` answer; from web1 `web2:8080` is blocked and the other way round; `lb:80` still balances |
@@ -407,6 +407,135 @@ disk has ~14 GB free.
        results. Check twice after solve: same result (2.5 4-5 s, 2.6 0-1 s), real repo's snapshot
        IDs unchanged, no work folders left; after `multipass restart` both checks still PASS.
 9. **Labs 2.7, 2.8** + `vm-lib/postgres.sh` (PostgreSQL).
+   *Status (2026-12-08):* labs written; local results below, Module 2 CI job and review pending.
+   Step 9 notes (Windows/HCS, Multipass 1.17, lite):
+   - `vm-lib/postgres.sh`: `devlab_pg_install` (Ubuntu's `postgresql` through `devlab_apt_install`,
+     then waits until `psql` as `postgres` answers), `devlab_pg_wait`, `devlab_pg_sql [-d DB] SQL`
+     (as `postgres` over the socket, `-X -q -t -A`, `ON_ERROR_STOP`), `devlab_pg_purge` (purges
+     every `postgresql*` package that is installed or left config files, and the data/config
+     folders, so a setup run again starts from "not installed"). PostgreSQL 16.16 from the cache.
+   - **2.7 design.** Setup `db: setup-db.sh` (purge only) → `web1: setup-web1.sh` (shop with
+     `EnvironmentFile=/etc/shop/shop.env`, `postgresql-client`); check `check-db.sh` +
+     `check-web1.sh`; solve `solve.sh` (db) + `solve-web1.sh`. The password `kettle-orbit-73` is a
+     lab constant in the README and `shop.env` ("Values shared across VMs").
+     - Restart churn: `Restart=on-failure`, `RestartSec=30`, `StartLimitBurst=5` in
+       `StartLimitIntervalSec=600`. The shop fails ~12 s after each start (connection refused), so
+       systemd gives up after ~3 minutes and the learner restarts it (the "Flyway never ran" case
+       is real). The first try (`RestartSec=10`, 300 s) gave up ~85 s after a VM restart, before
+       devlab's hosts sync; 30 s leaves time for that and for db's PostgreSQL. A manual start inside
+       the 10 minutes is refused ("start request repeated too quickly"): TUTORIAL, hint 3 and the
+       check's INFO say `systemctl reset-failed shop`.
+     - Readiness within 120 s: Flyway's first start on lite web1 took ~15 s to "Started" (two
+       migrations). The check waits up to 120 s only while the login from web1 works and systemd
+       is starting/restarting the shop; failed or not logging in → no wait (check ~1 s).
+     - `db` from web1 resolves through devlab's `/etc/hosts` block. pg_hba: the solution uses the
+       **name** `web1` (PostgreSQL reverse-resolves the client address through db's `/etc/hosts`,
+       which devlab rewrites at every Start, then forward-checks it), so a new address after a
+       restart keeps working; `ADDRESS/32` passes too (the README says to update it after an IP
+       change).
+     - pg_hba checks, what is honest with two VMs: (a) **behaviour from web1**: `psql` with the
+       password from `shop.env` logs in; the same with libpq 16's `require_auth=scram-sha-256` (the
+       server really ran SCRAM; `md5` rules with a SCRAM-stored password pass, as PostgreSQL does
+       SCRAM there); a wrong password gets "password authentication failed". (b) **behaviour from
+       db's own network address** (the only other address we have): a login as `shop` with a wrong
+       password must get "no pg_hba.conf entry" (or `reject`); "password authentication failed" or
+       a login means a rule covers more than web1 (0.0.0.0/0, a /24, samenet). (c)
+       **`pg_hba_file_rules`** (the file as PostgreSQL parses it): no `host*` rule with `trust`, and
+       no rule for shop with `all`/`samenet`/`0.0.0.0/0`/`::/0`; INFO when the file is newer than
+       `pg_conf_load_time()` (not reloaded) or has errors. A non-allowed third address can't be
+       tested without a third VM; (b)+(c) together catch every open rule we could think of, and (b)
+       is what the running server does.
+     - Other INFO lines: `listen_addresses` changed but not restarted (`pg_file_settings` row; it
+       carries "could not be applied" in `error`), role without LOGIN/password/MD5 password, a
+       superuser `shop`, database owner, shop gave up (with the `reset-failed` hint).
+     - "Really on PostgreSQL": the shop's `MainPID` has an established connection to db:5432 (`ss`,
+       IPv4-mapped peers matched too); with `DB_URL` commented out (H2) only that line fails.
+   - **2.8 design.** Setup (db) installs PostgreSQL (or purges and reinstalls it when run again, so
+     scratch databases and roles from a first attempt are gone too), creates role + database `shop`
+     and the shop's two tables from `files/schema.sql` (a copy of the shop's V1 + V2 migrations;
+     owned by `shop`), then writes orders and three dumps with `pg_dump -Fc` as `postgres`:
+     4000 orders → dump 3 nights ago; every 97th deleted (cancelled) + 600 → dump 2 nights ago (the
+     good one: 4559 rows, ids up to 4600, so `setval(count)` would be wrong); `Desk lamp` + `Water
+     bottle` + 500 orders → last night's dump, cut to 55 % (`pg_restore -l` still lists everything,
+     `pg_restore -f /dev/null` fails with "could not read from input file: end of file"; setup
+     asserts both); 400 more orders; `DROP TABLE orders`. No random numbers: ids, products,
+     quantities and times follow formulas, only the dates follow the setup day. Sizes 34.8 KB,
+     39.2 KB, 23.6 KB (the broken one is the smallest: a clue, as is `/var/log/pg-backup.log`,
+     where last night's run has no "done" line). `/var/backups/postgres` is `postgres` 755, dumps
+     640. Answers (`answers.env`: dump names, "count md5" of orders for the old and the good dump,
+     the new products, the OIDs of `products` and of the database) in `/var/lib/devlab/<lab>/`
+     (700/600).
+     - TOC on PostgreSQL 16.16, as the plan's risk asked: `orders` is six entries: `TABLE`,
+       `SEQUENCE public orders_id_seq` (the `ALTER TABLE … ADD GENERATED BY DEFAULT AS IDENTITY`),
+       `TABLE DATA`, `SEQUENCE SET` (the `setval`), `CONSTRAINT … orders_pkey`, `FK CONSTRAINT …
+       orders_product_id_fkey`. `pg_restore -t orders` gives only `TABLE` + `TABLE DATA` (the CHECK
+       on quantity comes with `TABLE`): no identity, no keys. `grep 'public orders'` on the list
+       selects exactly the six.
+     - The insert line runs, as `postgres`, `begin; set local role shop; insert … (no id); rollback`,
+       so it also catches a table owned by `postgres` (`pg_restore --no-owner`); `nextval` isn't
+       rolled back, so the trap puts the sequence back with `setval(seq, last_value, is_called)`
+       (tested: `4600|t` and `1|f` unchanged after two checks, row count unchanged).
+   - Wrong solutions, 2.8 (each after setup was run again on the VM, 13 s): `pg_restore -t orders`
+     → PK, FK and insert lines (INFO: "lost its identity … separate SEQUENCE entry"); the truncated
+     dump through a list → rows (INFO "orders is empty … pg_restore -f /dev/null"), PK, FK (the
+     restore stops at the read error); the older dump → rows only (INFO names it); no `SEQUENCE SET`
+     → insert only (INFO: "already taken … ids up to 4600 … SEQUENCE SET"); `--no-owner` → insert
+     only (INFO: owner postgres); `pg_restore --clean --if-exists` of the whole dump → new products +
+     same-table lines (INFO); `dropdb` + `pg_restore -C` → the same two lines (INFO: the database is
+     new). Check 0.4-0.5 s; twice in a row the same result; after `multipass restart db` still
+     7 PASS.
+   - 2.6 follow-up from PR #35's re-review: `upgrade-app` logs `RUN|time|source|mounted|app`, the
+     device numbers (major:minor) of the file system on `/srv/app` (`mountpoint -d`) and of
+     `/dev/vgdata/app` at that moment (`stat -L -c %Hr:%Lr`); a run counts when the two are equal,
+     whatever name was used to mount it (the check compared the string `/dev/mapper/vgdata-app`
+     before). Both numbers come from the same moment, so a different device-mapper minor after a
+     reboot doesn't matter. The 2.5 wrapper remark: left as it is (nothing trivial to change).
+   - Wrong solutions, 2.7 (db solved by `solve.sh`, then one thing changed; "cascade" = lines that
+     can't pass without the earlier one, marked "(not checked: …)" where the check can't tell):
+     `host all all 0.0.0.0/0 trust` → trust + only-web1 lines (db, INFO with the line number and
+     "got in, with a wrong password"), SCRAM + wrong-password lines (web1, INFO "trust rule");
+     `host all all 0.0.0.0/0 md5` → only-web1 only; `host shop shop <db's /24>` → only-web1 only
+     (the login from db's address reached the password step); rule added but not reloaded →
+     INFO "changed after PostgreSQL last read it" + web1 login (INFO shows "no pg_hba.conf entry
+     for host …"); `listen_addresses` left at `localhost` → listen line + INFO, web1 cascade
+     ("Connection refused"); `listen_addresses = '*'` reloaded but not restarted → listen line +
+     INFO "needs a restart"; role without password → role line (INFO), web1 login + shop cascade;
+     wrong password → web1 login + shop cascade (INFO "password authentication failed"); database
+     owned by postgres → owner line (INFO); shop never restarted after it gave up → Flyway line (db,
+     INFO "restart it on web1") + readiness/connections/products (web1, INFO "failed … reset-failed");
+     `DB_URL` commented out (shop on H2) → connections line only. Accepted: `web1/32`-style address
+     instead of the name, `md5` for web1 only (PostgreSQL still runs SCRAM for a SCRAM password).
+   - 2.7 timings and state: setup run again on solved VMs: db 3.5 s (PostgreSQL purged; the db check
+     then says "PostgreSQL is installed" FAIL and stops), web1 1.6 s (unit and env file back, shop
+     crash-looping); the shop gave up 3 min 18 s after setup ("Start request repeated too quickly").
+     Database owned by `postgres` from the start: Flyway fails with "permission denied for schema
+     public" (owner line + INFO, Flyway line, shop lines). Check twice after solve: same result
+     (web1 6 PASS ~0.7 s, db 7 PASS ~0.4 s), shop active, `NRestarts` 0. The check list runs web1
+     first: run db-first right after a learner's `systemctl restart shop`, the db check saw no
+     tables yet while web1's then waited 17 s for the shop (fixed by the order).
+   - Restart mid-lab: `multipass restart devlab-db devlab-web1` gave both new addresses; after the
+     hosts block was synced (as devlab does at Start) every line passed, the shop with 0 restarts,
+     the `web1` name rule unchanged. Memory with PostgreSQL + shop (lite): web1 570 MB used /
+     325 MB available of 896, db 326 / 569; db with 2.8's data 320 / 575.
+   - Every TUTORIAL `run` block ran as `learner` (`sudo -u learner -i`, 2 s pace). 2.7: 36 blocks in
+     97 s from the starting state made by running both setup scripts again (db, web1 for "From
+     web1" and "The shop on web1", db again to clean up); exit codes other than 0 only where the
+     text expects them (the `reject` rule, `pg_hba.conf rejects connection`; `pg_isready` "no
+     response"; the shop not running). Fixed on the way: `ss` shows only `127.0.0.1` on these VMs
+     (no `[::1]`), and the `pg_settings` example now shows a `sighup` setting (`log_line_prefix`).
+     After the tutorial the checks were as before it (no practice role, rule or database left);
+     hint 3's route as `learner` then passed all 13 lines, the shop ready ~16 s after its restart.
+     2.8: 29 blocks in 77 s on db in the lab's starting state (non-zero only for the broken dump and
+     the duplicate key, as the text says); the check was unchanged afterwards, and hint 3's route
+     as `learner` (each dump through `pg_restore -f /dev/null`, `grep 'public orders'` list, `-L`)
+     passed all 7 lines.
+   - `LabCycleVmTest` with 2.6, 2.7 and 2.8 (final scripts, VMs created earlier in this step):
+     green in ~350 s (2.6 104 s, 2.7 164 s, 2.8 81 s). Before that, separately: 2.8 green in 133 s
+     including creating `db`; 2.7's first run (creating `web1`) found two check bugs (`boolean ||
+     text` gives `true`, not `t`; `runuser` is in `/usr/sbin`, not on the stripped `PATH`), and the
+     first combined run found an off-by-one in the 2.6 follow-up (fields 5/6 instead of 4/5), both
+     fixed before the green run. 2.6 by hand after the fix: the snapshot mounted on `/srv/app`
+     during the upgrade logs `252:3|252:0` → FAIL + INFO; the right way logs `252:0|252:0` → PASS.
 10. **Labs 2.9, 2.10** (deploy script; 3-VM load balancer).
 11. **Labs 2.11, 2.12** (hardening on 3 VMs; boss incident).
     *Done when (steps 6–11, each):* every lab of the PR passes the real-VM cycle locally and in

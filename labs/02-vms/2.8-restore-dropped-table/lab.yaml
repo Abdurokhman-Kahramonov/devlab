@@ -1,0 +1,22 @@
+id: 2.8-restore-dropped-table
+module: 2
+order: 8
+title:
+  en: The orders table is gone
+  uz: orders jadvali yo'qoldi
+difficulty: boss
+minutes: 40
+requires: [2.7-postgres-remote]
+profile: lite
+vms: [db]
+setup:
+  on: db
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: db
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [postgresql, pg_restore, backup, restore, break-fix]

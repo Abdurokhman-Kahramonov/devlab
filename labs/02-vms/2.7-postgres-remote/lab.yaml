@@ -1,0 +1,26 @@
+id: 2.7-postgres-remote
+module: 2
+order: 7
+title:
+  en: A PostgreSQL server for the shop
+  uz: Do'kon uchun PostgreSQL server
+difficulty: medium
+minutes: 40
+requires: [2.2-reverse-proxy-shop]
+profile: lite
+vms: [db, web1]
+setup:
+  - { on: db, script: setup-db.sh, timeoutSeconds: 300 }
+  - { on: web1, script: setup-web1.sh, timeoutSeconds: 900 }
+# web1 first: it waits (up to 120 s) for a shop that is still starting, so by the time db is
+# checked, the shop's Flyway has created its tables.
+check:
+  - { on: web1, script: check-web1.sh, timeoutSeconds: 240 }
+  - { on: db, script: check-db.sh, timeoutSeconds: 60 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop's products
+    vm: web1
+    port: 8080
+    path: /api/products
+tags: [postgresql, pg_hba, psql, systemd]
