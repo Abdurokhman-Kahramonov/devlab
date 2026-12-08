@@ -86,7 +86,8 @@ class PagesTest {
 
     // A details/summary per module (works without JS); the module of the lab to do now is open.
     assertThat(body)
-        .contains("<details class=\"track\" data-module=\"1\" open=\"open\">")
+        .contains(
+            "<details class=\"track\" data-module=\"1\" aria-labelledby=\"module-1\" open=\"open\">")
         .contains("<summary class=\"track-head\">")
         .doesNotContain("<section class=\"track\"");
   }

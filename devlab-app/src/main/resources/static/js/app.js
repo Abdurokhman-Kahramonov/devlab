@@ -436,15 +436,24 @@
   }
 
   // Course modules open and close (details/summary). The server opens the module of the lab to do
-  // now; once the learner opens or closes a module themselves, that choice wins in this browser.
+  // now; the learner's own open/close choice for the other modules is remembered in this browser.
+  // The module of the lab to do now, and one linked to by #module-<id> (the lesson's breadcrumb),
+  // always open, so the current lab is never hidden by an old choice. Only a click on the summary
+  // (mouse or keyboard) is saved: toggles from the parser, find-in-page or this code are not.
   function initModules() {
     document.querySelectorAll("details.track[data-module]").forEach(function (track) {
       var key = "devlab:module:" + track.dataset.module;
       var saved = recall(key);
       if (saved === "open") track.open = true;
       if (saved === "closed") track.open = false;
-      // Restoring a saved state also fires "toggle"; that only writes the same value back.
+      if (track.querySelector("[aria-current]") || location.hash === "#module-" + track.dataset.module) {
+        track.open = true;
+      }
+      var byLearner = false;
+      track.querySelector(":scope > summary").addEventListener("click", function () { byLearner = true; });
       track.addEventListener("toggle", function () {
+        if (!byLearner) return;
+        byLearner = false;
         remember(key, track.open ? "open" : "closed");
       });
     });

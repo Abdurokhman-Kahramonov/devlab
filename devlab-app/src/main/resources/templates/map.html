@@ -32,8 +32,9 @@
 
   <!--/* Each module opens and closes (native details/summary, so it works without JS too). The
        module holding the hero's lab starts open, the rest closed; with no hero, all start open.
-       app.js remembers the learner's own choice per module in this browser. */-->
-  <details class="track" th:each="m : ${course.modules}" th:open="${hero == null or #lists.contains(m.labs, hero.lab)}" th:attr="data-module=${m.info.id}">
+       app.js remembers the learner's own choice per module in this browser, but always opens the
+       module of the lab to do now. */-->
+  <details class="track" th:each="m : ${course.modules}" th:open="${hero == null or #lists.contains(m.labs, hero.lab)}" th:attr="data-module=${m.info.id},aria-labelledby='module-' + ${m.info.id}">
     <summary class="track-head">
       <h2 th:id="'module-' + ${m.info.id}" th:text="${m.info.title.get(#locale)}">Foundation</h2>
       <p th:unless="${#lists.isEmpty(m.labs)}" th:text="#{map.done(${done[m.info.id]}, ${#lists.size(m.labs)})}">0 of 9 done</p>

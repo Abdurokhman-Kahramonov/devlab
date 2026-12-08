@@ -118,7 +118,9 @@ class MapPageTest {
         .doesNotContain("href=\"/labs/1.1-a\" aria-current")
         .doesNotContain("href=\"/labs/1.3-c\" aria-current")
         .contains("1 of 3 done")
-        .contains("<details class=\"track\" data-module=\"1\" open=\"open\">")
+        .contains("<h2 id=\"module-1\">Module 1</h2>") // the lesson breadcrumb links to /#module-1
+        .contains(
+            "<details class=\"track\" data-module=\"1\" aria-labelledby=\"module-1\" open=\"open\">")
         .contains("Easy, 10 min")
         .contains("<span class=\"sr-only\">, In progress</span>")
         .doesNotContain("data-more-labs")
@@ -144,8 +146,9 @@ class MapPageTest {
             module(2, List.of(lab("2.1-b", LabStatus.NOT_STARTED))));
 
     assertThat(body)
-        .contains("<details class=\"track\" data-module=\"1\">")
-        .contains("<details class=\"track\" data-module=\"2\" open=\"open\">");
+        .contains("<details class=\"track\" data-module=\"1\" aria-labelledby=\"module-1\">")
+        .contains(
+            "<details class=\"track\" data-module=\"2\" aria-labelledby=\"module-2\" open=\"open\">");
   }
 
   @Test
@@ -156,8 +159,10 @@ class MapPageTest {
             module(2, List.of(lab("2.1-b", LabStatus.COMPLETED))));
 
     assertThat(body)
-        .contains("<details class=\"track\" data-module=\"1\" open=\"open\">")
-        .contains("<details class=\"track\" data-module=\"2\" open=\"open\">");
+        .contains(
+            "<details class=\"track\" data-module=\"1\" aria-labelledby=\"module-1\" open=\"open\">")
+        .contains(
+            "<details class=\"track\" data-module=\"2\" aria-labelledby=\"module-2\" open=\"open\">");
   }
 
   @Test
