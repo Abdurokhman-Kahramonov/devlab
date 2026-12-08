@@ -91,6 +91,11 @@ No change to the lab format, `VmProvider`, URLs or the CLI. Small changes:
   for the CI split (D23). An empty selection skips instead of failing.
 - **E4 — Lesson top bar with three VMs.** The VM switch already loops over `vms`; check that
   "lb | web1 | web2" plus links and the three buttons fit at 1000 px, fix the CSS if not.
+  *Checked (2026-12-08, before the first 3-VM lab, with a temporary lab):* at 1000–1280 px the
+  bar wraps to two rows (VM switch, state, link and buttons on the second), which is fine, but the
+  bar was a shrinkable flex item of the full-height lab view, so the second row was squeezed back
+  to 56 px and hidden under the terminal. Fixed with `flex: none` on `.lab-bar`; one row from
+  about 1440 px.
 - **Content helpers in `vm-lib/`** (copied to every VM, sourced by setup/check):
   `apt.sh` (`devlab_apt_install pkg…`: install from the local cache with `--no-download`, else
   `apt-get update` + install; lock timeouts as in `shop.sh`), `apps.sh` (go-hello / py-hello from
