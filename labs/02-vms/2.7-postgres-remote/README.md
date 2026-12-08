@@ -23,7 +23,8 @@ ones ran).
 3. Make PostgreSQL listen on db's network address, not only on `localhost`.
 4. In `pg_hba.conf` (the file that says who may connect from where, and how they prove who they
    are), let only `web1` log in to `shop` as `shop` over the network, with a password checked by
-   `scram-sha-256`. No `trust` rules for network connections, and nothing open to every address.
+   `scram-sha-256`. No `trust` rules for network connections, and nothing open to every address
+   or to a whole network: web1's own address (`/32`) or its name.
 5. Get the shop on **web1** running on the new database.
 
 ## Done when
@@ -34,7 +35,8 @@ On **db**:
 - The database `shop` exists and belongs to `shop`.
 - `pg_hba.conf` has no `trust` rule for network connections (`host` lines).
 - Only web1 can log in as `shop` over the network: no rule for every address (`0.0.0.0/0`, `::/0`,
-  `all`, `samenet`), and a login from db's own network address is refused. (The check tries one.)
+  `all`, `samenet`) or for a whole network (a mask other than `/32`), and a login from db's own
+  network address is refused, with and without SSL. (The check tries both.)
 - The shop's tables are in the database `shop`: Flyway ran and `products` has the shop's products.
 
 On **web1**:
@@ -47,7 +49,9 @@ On **web1**:
 
 devlab writes the lab machines' names and addresses into `/etc/hosts` at every Start, so `web1`
 finds `db` by name. If your computer restarts and the machines get new addresses, an address you
-wrote into `pg_hba.conf` is out of date: change it and reload PostgreSQL, or click **Reset**.
+wrote into `pg_hba.conf` is out of date: change it and reload PostgreSQL, or click **Reset**. The
+same goes for `listen_addresses`: if it names db's address instead of `'*'`, PostgreSQL can't start
+at all once that address is gone.
 
 ## Commands you'll use
 `sudo apt install postgresql`, `pg_lsclusters`, `sudo -u postgres psql`, `\du`, `\l`, `CREATE ROLE`,

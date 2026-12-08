@@ -10,7 +10,7 @@ requires: [2.2-reverse-proxy-shop]
 profile: lite
 vms: [db, web1]
 setup:
-  - { on: db, script: setup-db.sh, timeoutSeconds: 300 }
+  - { on: db, script: setup-db.sh, timeoutSeconds: 600 }
   - { on: web1, script: setup-web1.sh, timeoutSeconds: 900 }
 # web1 first: it waits (up to 120 s) for a shop that is still starting, so by the time db is
 # checked, the shop's Flyway has created its tables.

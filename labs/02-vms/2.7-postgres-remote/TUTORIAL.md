@@ -154,7 +154,7 @@ Each line is `TYPE  DATABASE  USER  ADDRESS  METHOD`:
 
 | Field | Meaning |
 |---|---|
-| TYPE | `local` = the socket file on this machine, `host` = TCP (over the network or to 127.0.0.1) |
+| TYPE | `local` = the socket file on this machine, `host` = TCP (over the network or to 127.0.0.1); `hostssl` / `hostnossl` = TCP only with / only without SSL (encryption) |
 | DATABASE, USER | Names, or `all` |
 | ADDRESS | Where the connection comes from: `10.1.2.3/32` (one machine), `10.1.2.0/24` (a network), a host name, or `0.0.0.0/0` (everywhere) |
 | METHOD | `scram-sha-256` = password with SCRAM; `peer` = Linux user name; `reject` = refuse; `trust` = no password at all |

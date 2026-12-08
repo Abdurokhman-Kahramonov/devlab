@@ -2,10 +2,17 @@
 # devlab PostgreSQL helpers, installed at /opt/devlab/lib/postgres.sh (labs 2.7, 2.8, 2.12).
 # Setup and check scripts: `source /opt/devlab/lib/postgres.sh`, then
 #   devlab_pg_install              install PostgreSQL (Ubuntu's package, from the apt cache: D21)
-#                                  and wait until the server answers
+#                                  and wait until the server answers. It installs only when there
+#                                  is no cluster; if the packages are there but the cluster was
+#                                  removed, it doesn't create one: devlab_pg_purge first.
 #   devlab_pg_wait [seconds]       wait until the server answers (default 60 s)
 #   devlab_pg_sql [-d DB] SQL      run SQL as the postgres superuser over the local socket and
-#                                  print the result unaligned, without headers ("a|b" per row)
+#                                  print the result unaligned, without headers ("a|b" per row).
+#                                  The SQL text is run as it is: pass only SQL the script wrote
+#                                  itself, never text from the learner's files or tables.
+#                                  A statement waits at most 5 s for a lock and runs at most 30 s
+#                                  (a learner's open transaction can't hang a check); set
+#                                  PGOPTIONS to change that.
 #   devlab_pg_purge                remove PostgreSQL with its configuration and data
 # All of them run as root.
 
@@ -23,8 +30,11 @@ devlab_pg_install() {
 
 devlab_pg_wait() {
   local secs=${1:-60}
-  for _ in $(seq "$secs"); do
-    if runuser -u postgres -- psql -X -q -t -A -c 'select 1' >/dev/null 2>&1; then
+  local end=$((SECONDS + secs))
+  # Each attempt gives up after 5 s (a server that accepts connections but doesn't answer).
+  while [ "$SECONDS" -lt "$end" ]; do
+    if (cd / && PGCONNECT_TIMEOUT=5 runuser -u postgres -- psql -X -q -t -A -c 'select 1') \
+      >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -41,8 +51,11 @@ devlab_pg_sql() {
     shift 2
   fi
   # -X: no ~/.psqlrc; -v ON_ERROR_STOP=1: a failing statement gives a non-zero exit code. cd /
-  # because postgres can't read root's current folder (psql would print a warning).
-  (cd / && runuser -u postgres -- psql -X -q -t -A -v ON_ERROR_STOP=1 -d "$db" -c "$1")
+  # because postgres can't read root's current folder (psql would print a warning). runuser keeps
+  # the environment, so PGOPTIONS reaches psql. A statement that runs into a timeout fails with
+  # "canceling statement due to lock timeout" (or "statement timeout").
+  (cd / && PGOPTIONS=${PGOPTIONS:--c lock_timeout=5s -c statement_timeout=30s} \
+    runuser -u postgres -- psql -X -q -t -A -v ON_ERROR_STOP=1 -d "$db" -c "$1")
 }
 
 devlab_pg_purge() {

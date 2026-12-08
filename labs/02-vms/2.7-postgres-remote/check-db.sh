@@ -80,59 +80,104 @@ HBA_ERRORS=$(sql "select 'line ' || line_number || ': ' || error from pg_hba_fil
 if [ -n "$HBA_ERRORS" ]; then
   info "pg_hba.conf has an error, so a reload keeps the old rules: $(echo "$HBA_ERRORS" | head -n 1)"
 fi
+# pg_hba.conf can include other files; pg_hba_file_rules lists the rules of all of them.
 LOADED_AT=$(sql "select floor(extract(epoch from pg_conf_load_time()))")
-if [ -n "$HBA_FILE" ] && [ -n "$LOADED_AT" ] && [ "$(stat -c %Y "$HBA_FILE")" -gt "$LOADED_AT" ]; then
-  info "$HBA_FILE changed after PostgreSQL last read it: reload it (sudo systemctl reload postgresql)"
+HBA_FILES=$( { echo "$HBA_FILE"; sql "select distinct file_name from pg_hba_file_rules"; } | sort -u)
+if [ -n "$LOADED_AT" ]; then
+  while read -r f; do
+    if [ -f "$f" ] && [ "$(stat -c %Y "$f")" -gt "$LOADED_AT" ]; then
+      info "$f changed after PostgreSQL last read it: reload it (sudo systemctl reload postgresql)"
+    fi
+  done <<<"$HBA_FILES"
 fi
-TRUST_LINES=$(sql "select string_agg(line_number::text, ', ' order by line_number) from pg_hba_file_rules
-                   where error is null and type like 'host%' and auth_method = 'trust'")
+# "file:line" of the rules found, e.g. "/etc/postgresql/16/main/pg_hba.conf:98".
+hba_lines() {
+  sql "select string_agg(file_name || ':' || line_number, ', ' order by rule_number)
+       from pg_hba_file_rules where error is null and type like 'host%' and $1"
+}
+TRUST_LINES=$(hba_lines "auth_method = 'trust'")
 export TRUST_LINES
 check "pg_hba.conf has no trust rule for network connections (host lines): every login needs a password" \
   'test -z "$TRUST_LINES"'
-[ -z "$TRUST_LINES" ] || info "trust on line(s) $TRUST_LINES of $HBA_FILE"
+[ -z "$TRUST_LINES" ] || info "trust on: $TRUST_LINES"
 
-# Rules that let shop in from every address (0.0.0.0/0, ::/0, all, samenet).
-OPEN_LINES=$(sql "select string_agg(line_number::text, ', ' order by line_number) from pg_hba_file_rules
-  where error is null and type like 'host%' and auth_method <> 'reject'
+# Rules that let shop in from more than one address: every address (0.0.0.0/0, ::/0, all,
+# samenet) or a whole network (any mask but /32, or /128 for IPv6). Loopback rules don't count.
+OPEN_LINES=$(hba_lines "auth_method <> 'reject'
     and database && array['all', 'shop', 'sameuser', 'samerole']
     and user_name && array['all', 'shop']
     and (address in ('all', 'samenet')
-         or (address in ('0.0.0.0', '::') and netmask in ('0.0.0.0', '::')))")
-# A login attempt from db's own network address (not web1): PostgreSQL must refuse it because no
-# rule matches ("no pg_hba.conf entry"). If it asks for a password (the wrong one here) or lets it
-# in, a rule covers addresses other than web1's.
-FROM_DB=""
-if [ -n "$DB_IP" ]; then
-  FROM_DB=$(cd / && runuser -u nobody -- env -i PATH=/usr/bin:/bin \
+         or (netmask is not null
+             and netmask not in ('255.255.255.255', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+             and address not like '127.%' and address <> '::1'))")
+# Login attempts from db's own network address (not web1): PostgreSQL must refuse them because no
+# rule matches ("no pg_hba.conf entry"). If one asks for a password (the wrong one here) or gets
+# in, a rule covers addresses other than web1's. Once without and once with SSL: hostssl and
+# hostnossl rules match only one of the two. (psql's default, sslmode=prefer, would try SSL first
+# and then without, and print both answers.)
+probe() {
+  [ -n "$DB_IP" ] || return 0
+  (cd / && runuser -u nobody -- env -i PATH=/usr/bin:/bin \
     PGPASSWORD=devlab-not-the-password PGCONNECT_TIMEOUT=5 \
-    psql -X -w -h "$DB_IP" -U shop -d shop -tAc 'select 1' 2>&1)
-fi
-# PROBE: refused (no rule matches), open (a rule matched: it logged in, or got to the password
-# step), untested (nothing listens on db's address, so nobody can log in over the network yet: only
-# the rules in the file are judged; the listen line above fails), or unknown (any other answer).
-PROBE=unknown
-if grep -qE "no pg_hba.conf entry|pg_hba.conf rejects" <<<"$FROM_DB"; then
-  PROBE=refused
-elif [ "$FROM_DB" = 1 ] || grep -q "password authentication failed" <<<"$FROM_DB"; then
+    psql -X -w -tAc 'select 1' "host=$DB_IP user=shop dbname=shop sslmode=$1" 2>&1)
+}
+# Each answer is: refused (no rule matches), open (a rule matched: it logged in, or got to the
+# password step), nossl (the server has SSL turned off, so an SSL login can't happen at all),
+# untested (nothing listens on db's address: only the rules in the file are judged; the listen line
+# above fails), or unknown (any other answer).
+classify() {
+  if [ "$1" = 1 ] || grep -q "password authentication failed" <<<"$1"; then
+    echo open
+  elif grep -qE "no pg_hba.conf entry|pg_hba.conf rejects" <<<"$1"; then
+    echo refused
+  elif grep -q "server does not support SSL" <<<"$1"; then
+    echo nossl
+  elif grep -qiE "connection refused|timeout expired" <<<"$1"; then
+    echo untested
+  else
+    echo unknown
+  fi
+}
+FROM_DB_PLAIN=$(probe disable)
+FROM_DB_SSL=$(probe require)
+PLAIN=$(classify "$FROM_DB_PLAIN")
+SSL=$(classify "$FROM_DB_SSL")
+# PROBE: open if either got through; refused if both were refused (or SSL is off and the plain
+# one was refused); untested if nothing listens; unknown otherwise.
+if [ "$PLAIN" = open ] || [ "$SSL" = open ]; then
   PROBE=open
-elif grep -qiE "connection refused|timeout expired" <<<"$FROM_DB"; then
+elif [ "$PLAIN" = refused ] && { [ "$SSL" = refused ] || [ "$SSL" = nossl ]; }; then
+  PROBE=refused
+elif [ "$PLAIN" = untested ]; then
   PROBE=untested
+else
+  PROBE=unknown
 fi
 export OPEN_LINES PROBE
-check "only web1 may log in as shop over the network: no rule for every address, and a login from db's own address ($DB_IP) is refused" \
+check "only web1 may log in as shop over the network: no rule for every address or a whole network, and logins from db's own address ($DB_IP) are refused, with and without SSL" \
   'test -z "$OPEN_LINES" && { test "$PROBE" = refused || test "$PROBE" = untested; }'
 if [ -n "$OPEN_LINES" ]; then
-  info "line(s) $OPEN_LINES of $HBA_FILE let shop in from every address; allow only web1's address (or the name web1)"
+  info "these rules let shop in from more addresses than web1's: $OPEN_LINES. Allow only web1's own address (/32) or the name web1"
 fi
 case "$PROBE" in
   open)
-    if [ "$FROM_DB" = 1 ]; then
-      info "a login from db's own address $DB_IP got in, with a wrong password"
-    else
-      info "a login from db's own address $DB_IP got through to the password step: a pg_hba.conf rule covers more than web1 (a whole network?)"
-    fi ;;
+    for kind in PLAIN SSL; do
+      [ "${!kind}" = open ] || continue
+      if [ "$kind" = SSL ]; then how="with SSL" out=$FROM_DB_SSL; else how="without SSL" out=$FROM_DB_PLAIN; fi
+      if [ "$out" = 1 ]; then
+        info "a login from db's own address $DB_IP $how got in, with a wrong password"
+      else
+        info "a login from db's own address $DB_IP $how got through to the password step: a pg_hba.conf rule covers more than web1 (a whole network?)"
+      fi
+    done ;;
   untested) info "devlab could not try a login from db's own address: PostgreSQL doesn't listen on $DB_IP" ;;
-  unknown) info "devlab could not try a login from db's own address: $(head -n 1 <<<"$FROM_DB")" ;;
+  unknown)
+    for out in "$FROM_DB_PLAIN" "$FROM_DB_SSL"; do
+      case "$(classify "$out")" in
+        refused | nossl) ;;
+        *) info "devlab could not try a login from db's own address: $(head -n 1 <<<"$out")" ;;
+      esac
+    done ;;
 esac
 
 # --- the shop's tables --------------------------------------------------------------------------

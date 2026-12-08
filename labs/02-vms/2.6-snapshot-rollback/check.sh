@@ -18,11 +18,14 @@ export ANSWERS LOG MNT
 # "LV|name|attr|origin" line per logical volume (from lvs) before it touches the data. A run counts
 # when it upgraded vgdata/app itself (the mounted device numbers are app's, whatever name was used
 # to mount it; not the snapshot mounted in its place) and its own lvs lines show a snapshot (attr
-# starting with s, S while merging) whose origin is app.
+# starting with s, S while merging) whose origin is app. A log from an older upgrade-app has only
+# "RUN|time|source": then the source name must be vgdata/app's.
+ON_APP='function on_app_run() { return NF >= 5 ? ($4 != "" && $4 == $5) : ($3 == "/dev/mapper/vgdata-app") }'
+export ON_APP
 upgrade_with_snapshot() {
-  awk -F'|' '
+  awk -F'|' "$ON_APP"'
     function flush() { if (on_app && snap) found = 1 }
-    $1 == "RUN" { flush(); on_app = ($4 != "" && $4 == $5); snap = 0; next }
+    $1 == "RUN" { flush(); on_app = on_app_run(); snap = 0; next }
     $1 == "LV" && $3 ~ /^[sS]/ && $4 == "app" { snap = 1 }
     END { flush(); exit !found }' "$LOG"
 }
@@ -34,7 +37,7 @@ if [ ! -f "$LOG" ]; then
 elif ! upgrade_with_snapshot; then
   last=$(awk -F'|' '$1 == "RUN" {t = $2} END {print t}' "$LOG")
   last_src=$(awk -F'|' '$1 == "RUN" {s = $3} END {print s}' "$LOG")
-  last_on_app=$(awk -F'|' '$1 == "RUN" {a = ($4 != "" && $4 == $5)} END {print a + 0}' "$LOG")
+  last_on_app=$(awk -F'|' "$ON_APP"' $1 == "RUN" {a = on_app_run()} END {print a + 0}' "$LOG")
   lvs_then=$(awk -F'|' '$1 == "RUN" {l = ""} $1 == "LV" {l = l " " $2} END {print l}' "$LOG")
   if [ "$last_on_app" != 1 ]; then
     info "upgrade-app last ran at $last on ${last_src:-an unknown device} mounted at /srv/app, not on vgdata/app: the upgrade has to run on the app's own volume, with the snapshot taken of it first"

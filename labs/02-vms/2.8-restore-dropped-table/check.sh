@@ -16,7 +16,11 @@ if [ ! -f "$ANSWERS/answers.env" ]; then
 fi
 # shellcheck source=/dev/null
 source "$ANSWERS/answers.env"
+# Written by setup.sh (the names say which is which; the values are the answers).
+: "${OLD_DUMP:=}" "${OLD_ORDERS:=}" "${GOOD_ORDERS:=}" "${BROKEN_DUMP:=}" "${NEW_PRODUCTS:=}" \
+  "${PRODUCTS_OID:=}" "${DB_OID:=}"
 
+# devlab_pg_sql gives up on a lock after 5 s, so a learner's open transaction can't hang Check.
 sql() { devlab_pg_sql -d shop "$1" 2>/dev/null; }
 
 if ! devlab_pg_sql 'select 1' >/dev/null 2>&1; then
@@ -27,19 +31,44 @@ fi
 # --- orders is back, with the rows of the newest good dump --------------------------------------
 HAS_ORDERS=$(sql "select to_regclass('public.orders') is not null")
 export HAS_ORDERS
-check "the table orders exists again in the database shop" 'test "$HAS_ORDERS" = t'
+# A session in the middle of a transaction (BEGIN; DROP TABLE orders; ... without COMMIT or
+# ROLLBACK) holds a table: what other sessions see isn't final yet, and reading it would wait. Such
+# a table isn't checked then. held_by TABLE prints who holds it ("pid (user, state)"), or nothing.
+held_by() {
+  local err holders
+  err=$(devlab_pg_sql -d shop "begin; set local lock_timeout = '2s';
+    lock table $1 in access share mode; rollback;" 2>&1 >/dev/null) || true
+  grep -q 'lock timeout' <<<"$err" || return 0
+  holders=$(sql "select string_agg(a.pid || ' (' || a.usename || ', ' || a.state || ')', ', ')
+                 from pg_stat_activity a where a.pid in
+                   (select l.pid from pg_locks l where l.relation = '$1'::regclass
+                      and l.granted and l.mode = 'AccessExclusiveLock')")
+  echo "${holders:-another session}"
+}
+LOCKED=""
+[ "$HAS_ORDERS" = t ] && LOCKED=$(held_by public.orders)
+PRODUCTS_LOCKED=$(held_by public.products)
+export LOCKED
+check "the table orders exists again in the database shop" 'test "$HAS_ORDERS" = t && test -z "$LOCKED"'
 NOT_SEEN=""
 [ "$HAS_ORDERS" = t ] || NOT_SEEN=" (not checked: there is no orders table)"
+[ -z "$LOCKED" ] || NOT_SEEN=" (not checked: a transaction that isn't finished holds orders)"
+HELD=""
+[ -z "$LOCKED" ] || HELD=orders
+[ -z "$PRODUCTS_LOCKED" ] || HELD="${HELD:+$HELD and }products"
+if [ -n "$HELD" ]; then
+  info "a session is in the middle of a transaction that holds $HELD: ${LOCKED:-$PRODUCTS_LOCKED}. Finish it with COMMIT (or ROLLBACK) in that psql, then click Check again"
+fi
 
 # Same "count md5" as setup computed for each dump.
 ORDERS=""
-if [ "$HAS_ORDERS" = t ]; then
+if [ "$HAS_ORDERS" = t ] && [ -z "$LOCKED" ]; then
   ORDERS=$(sql "select count(*) || ' ' || coalesce(md5(string_agg(concat_ws('|', id, product_id,
       quantity, total_cents, extract(epoch from created_at)), E'\n' order by id)), '-') from orders")
 fi
 export ORDERS GOOD_ORDERS
-GOOD_COUNT=${GOOD_ORDERS%% *}
-check "orders has exactly the rows of the newest good dump, $(basename "$GOOD_DUMP") ($GOOD_COUNT orders)$NOT_SEEN" \
+# The line doesn't name the dump or its row count: finding the newest dump that works is the task.
+check "orders has exactly the rows of the newest dump that works$NOT_SEEN" \
   'test -n "$ORDERS" && test "$ORDERS" = "$GOOD_ORDERS"'
 if [ -n "$ORDERS" ] && [ "$ORDERS" != "$GOOD_ORDERS" ]; then
   count=${ORDERS%% *}
@@ -48,29 +77,33 @@ if [ -n "$ORDERS" ] && [ "$ORDERS" != "$GOOD_ORDERS" ]; then
   elif [ "$count" = 0 ]; then
     info "orders is empty. Did its data come from $(basename "$BROKEN_DUMP")? Try restoring each dump into nothing first: pg_restore -f /dev/null FILE"
   else
-    info "orders has $count rows, the good dump has $GOOD_COUNT (or the rows differ); orders placed after that dump can't come back, and nothing else should be added"
+    info "orders has $count rows, but not the rows of the newest dump that works (orders placed after that dump can't come back, and nothing else should be added)"
   fi
 fi
 
 # --- the constraints ----------------------------------------------------------------------------
-# A primary key on (id) and a validated foreign key (product_id) -> products.
+# A primary key on (id) and a validated foreign key (product_id) -> products. Prints
+# "constraints|validated ones".
 constraint_on() {
-  sql "select count(*) from pg_constraint c
+  sql "select count(*) || '|' || count(*) filter (where c.convalidated) from pg_constraint c
          join pg_attribute a on a.attrelid = c.conrelid and a.attname = '$2'
        where c.conrelid = 'public.orders'::regclass and c.contype = '$1'
-         and c.conkey = array[a.attnum] and c.convalidated
+         and c.conkey = array[a.attnum]
          and ('$1' = 'p' or c.confrelid = 'public.products'::regclass)"
 }
 PK=0
 FK=0
-if [ "$HAS_ORDERS" = t ]; then
+if [ "$HAS_ORDERS" = t ] && [ -z "$LOCKED" ]; then
   PK=$(constraint_on p id)
   FK=$(constraint_on f product_id)
 fi
 export PK FK
-check "orders has its primary key on id again$NOT_SEEN" 'test "${PK:-0}" -ge 1'
-check "orders has its foreign key again: product_id must be the id of a product$NOT_SEEN" \
-  'test "${FK:-0}" -ge 1'
+check "orders has its primary key on id again$NOT_SEEN" 'test "${PK##*|}" -ge 1'
+check "orders has its foreign key again (validated): product_id must be the id of a product$NOT_SEEN" \
+  'test "${FK##*|}" -ge 1'
+if [ "${FK%%|*}" -ge 1 ] 2>/dev/null && [ "${FK##*|}" = 0 ]; then
+  info "the foreign key is there but NOT VALID: the rows already in orders were never checked against products (ALTER TABLE orders VALIDATE CONSTRAINT ...)"
+fi
 
 # --- a new order can be stored ------------------------------------------------------------------
 # As the shop does it: as the role shop, without an id (the identity column picks the next one).
@@ -85,7 +118,12 @@ restore_sequence() {
 }
 trap restore_sequence EXIT
 INSERT_ERR=""
-if [ "$HAS_ORDERS" = t ]; then
+# The insert reads products too (the foreign key), so it also needs products free.
+PRODUCTS_NOT_SEEN=""
+[ -z "$PRODUCTS_LOCKED" ] || PRODUCTS_NOT_SEEN=" (not checked: a transaction that isn't finished holds products)"
+INSERT_NOT_SEEN=${NOT_SEEN:-$PRODUCTS_NOT_SEEN}
+export PRODUCTS_LOCKED
+if [ "$HAS_ORDERS" = t ] && [ -z "$LOCKED" ] && [ -z "$PRODUCTS_LOCKED" ]; then
   SEQ=$(sql "select pg_get_serial_sequence('public.orders', 'id')")
   if [ -n "$SEQ" ]; then
     SEQ_WAS=$(sql "select last_value || '|' || is_called from $SEQ")
@@ -98,8 +136,8 @@ if [ "$HAS_ORDERS" = t ]; then
   restore_sequence
 fi
 export INSERT_ERR
-check "the shop can store a new order (as the role shop, with the next id from orders' identity)$NOT_SEEN" \
-  'test "$HAS_ORDERS" = t && test -z "$INSERT_ERR"'
+check "the shop can store a new order (as the role shop, with the next id from orders' identity)$INSERT_NOT_SEEN" \
+  'test "$HAS_ORDERS" = t && test -z "$LOCKED$PRODUCTS_LOCKED" && test -z "$INSERT_ERR"'
 if [ "$HAS_ORDERS" = t ] && [ -n "$INSERT_ERR" ]; then
   max_id=$(sql "select coalesce(max(id), 0) from orders")
   case "$INSERT_ERR" in
@@ -107,6 +145,8 @@ if [ "$HAS_ORDERS" = t ] && [ -n "$INSERT_ERR" ]; then
       info "orders.id gets no value by itself: the column lost its identity (in the dump's list, it is a separate SEQUENCE entry)" ;;
     *duplicate\ key*)
       info "the next id orders' identity hands out is already taken (orders has ids up to $max_id): its sequence starts too low (in the dump's list, its value is a separate SEQUENCE SET entry)" ;;
+    *'lock timeout'*)
+      info "the test order waited too long for a lock: a session is in the middle of a transaction (on orders or products?). Finish it with COMMIT (or ROLLBACK), then click Check again" ;;
     *'permission denied'*)
       info "the role shop may not write to orders (owner: $(sql "select tableowner from pg_tables where schemaname = 'public' and tablename = 'orders'")); the shop's tables belong to shop" ;;
     *)
@@ -115,10 +155,13 @@ if [ "$HAS_ORDERS" = t ] && [ -n "$INSERT_ERR" ]; then
 fi
 
 # --- today's products and the products table itself ---------------------------------------------
-NOW_PRODUCTS=$(sql "select string_agg(id || ':' || name, ',' order by id) from products where id > 5")
+NOW_PRODUCTS=""
+if [ -z "$PRODUCTS_LOCKED" ]; then
+  NOW_PRODUCTS=$(sql "select string_agg(id || ':' || name, ',' order by id) from products where id > 5")
+fi
 export NOW_PRODUCTS NEW_PRODUCTS
 NEW_NAMES=$(echo "$NEW_PRODUCTS" | tr ',' '\n' | cut -d: -f2- | paste -sd ',' | sed 's/,/ and /')
-check "the two products added after the good dump ($NEW_NAMES) are still there" \
+check "the two products added after the good dump ($NEW_NAMES) are still there$PRODUCTS_NOT_SEEN" \
   'test -n "$NOW_PRODUCTS" && test "$NOW_PRODUCTS" = "$NEW_PRODUCTS"'
 NOW_PRODUCTS_OID=$(sql "select to_regclass('public.products')::oid")
 NOW_DB_OID=$(devlab_pg_sql "select oid from pg_database where datname = 'shop'" 2>/dev/null)

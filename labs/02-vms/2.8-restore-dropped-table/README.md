@@ -25,7 +25,8 @@ the order emails.
 ## Done when
 - The table `orders` exists in the database `shop` again.
 - It has exactly the rows of the newest good dump.
-- It has its primary key on `id` and its foreign key from `product_id` to `products`.
+- It has its primary key on `id` and its foreign key from `product_id` to `products`, and the
+  foreign key is validated (not left `NOT VALID`: every row was checked against `products`).
 - The shop can store a new order: as the role `shop`, without giving an `id`. (The check tries
   this in a transaction and rolls it back, so it leaves no order behind.)
 - The two products added after that dump are still there.
