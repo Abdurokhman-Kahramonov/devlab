@@ -136,8 +136,17 @@ exist. Now the rename way:
 ln -s releases/b next && strace -e trace=unlink,unlinkat,rename,renameat,renameat2 mv -T next current
 ```
 
-A rename onto `current`, and no `unlink` of it. The check of this lab watches your deploy script
-the same way.
+A rename onto `current`, and no `unlink` of it. What about `ln -sfn` (`-f` replaces an existing
+name, `-n` treats `current` as a name, not as the folder it points to)?
+
+```run
+strace -e trace=unlink,unlinkat,symlinkat,renameat,renameat2 ln -sfn releases/a current
+```
+
+This version of `ln` first tries to make `current` (it exists), then makes the link under a random
+temporary name and renames it over `current`: the same two steps. Older versions deleted `current`
+first, which is why many deploy scripts do the two steps themselves. The check of this lab watches
+your deploy script the same way.
 
 ## A crashing build
 

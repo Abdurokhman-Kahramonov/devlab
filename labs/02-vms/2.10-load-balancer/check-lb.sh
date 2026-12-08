@@ -43,7 +43,7 @@ ask() {
   fi
   printf '%s %.2f\n' "$who" "${took:-0}"
 }
-# round N LIMIT: N requests in a row; stops early after 3 that failed or took 3 s or more. Sets
+# round N LIMIT: N requests in a row; stops early after 3 that got no answer or took 3 s or more. Sets
 # N_WEB1, N_WEB2, N_OTHER, N_SENT, SLOW (how many took >= 3 s), TIMES and OTHERS (for INFO lines).
 round() {
   local n=$1 limit=$2 i who took bad=0
@@ -64,13 +64,12 @@ round() {
       *)
         N_OTHER=$((N_OTHER + 1))
         OTHERS="$OTHERS $who"
-        bad=$((bad + 1))
         ;;
     esac
-    if awk -v t="$took" 'BEGIN { exit !(t >= 3) }'; then
-      SLOW=$((SLOW + 1))
-      # A slow answer counts towards stopping early too (a failed one was counted above).
-      case "$who" in web1 | web2) bad=$((bad + 1)) ;; esac
+    if awk -v t="$took" 'BEGIN { exit !(t >= 3) }'; then SLOW=$((SLOW + 1)); fi
+    # Only requests that cost time count towards stopping early.
+    if [ "$who" = no-answer ] || awk -v t="$took" 'BEGIN { exit !(t >= 3) }'; then
+      bad=$((bad + 1))
     fi
     [ "$bad" -lt 3 ] || break
   done
@@ -99,13 +98,16 @@ add_block() {
     fi
   done
 }
+# Deletes the check's rules by their number (iptables -L shows the comment as /* TAG */). Not by
+# re-reading `iptables -S`: it prints the comment in quotes, which then don't match on -D.
 remove_blocks() {
-  local line rule
-  while read -r line; do
-    [ -n "$line" ] || continue
-    read -r -a rule <<<"${line/#-A /-D }"
-    iptables -w 5 "${rule[@]}" 2>/dev/null
-  done <<<"$(iptables -w 5 -S OUTPUT 2>/dev/null | grep -- "$TAG")"
+  local num
+  for _ in $(seq 20); do
+    num=$(iptables -w 5 -L OUTPUT -n --line-numbers 2>/dev/null |
+      awk -v tag="/* $TAG */" 'index($0, tag) { print $1; exit }')
+    [ -n "$num" ] || return 0
+    iptables -w 5 -D OUTPUT "$num" || return 1
+  done
 }
 BLOCKED=0
 cleanup() {
@@ -155,6 +157,7 @@ if [ "$N_OTHER" = 0 ] && { [ "$N_WEB1" = 0 ] || [ "$N_WEB2" = 0 ]; }; then
   if direct "$MISSING" && wait_for "$MISSING" 12; then round 20 5; fi
 fi
 SEEN_WEB2=$N_WEB2
+SEEN_ANY=$((N_WEB1 + N_WEB2))
 check "20 requests to lb all get an answer from go-hello, from both web1 and web2" \
   "[ $N_OTHER = 0 ] && [ $N_WEB1 -gt 0 ] && [ $N_WEB2 -gt 0 ]"
 info "requests answered by web1: $N_WEB1, by web2: $N_WEB2, others: $N_OTHER (of $N_SENT)"
@@ -167,13 +170,15 @@ for server in web1 web2; do
   [ "${!count}" = 0 ] || continue
   [[ $OTHERS != *stock* ]] || continue
   if direct "$server"; then
+    # With failed requests (502/504) nginx did try; the lines about them say why.
+    [ "$N_OTHER" = 0 ] || continue
     info "$server answers lb directly on port 8080, but nginx sent it none of the requests (is it in the upstream? ip_hash or hash send one visitor always to the same server)"
   else
     info "$server doesn't answer lb on port 8080 (is go-hello.service on $server running? sudo systemctl status go-hello there)"
   fi
 done
 if [ "$LOADED_AT" -gt 0 ] && [ "$(stat -c %Y /etc/hosts)" -gt $((LOADED_AT + 1)) ] \
-  && { [ "$N_OTHER" -gt 0 ] || [ "$N_WEB1" = 0 ] || [ "$N_WEB2" = 0 ]; }; then
+  && [[ $OTHERS != *stock* ]] && { [ "$N_OTHER" -gt 0 ] || [ "$N_WEB1" = 0 ] || [ "$N_WEB2" = 0 ]; }; then
   info "devlab updated the addresses in /etc/hosts after nginx last read them (machines get new addresses after a restart): sudo systemctl reload nginx"
 fi
 if [[ $OTHERS == *stock* ]]; then
@@ -184,6 +189,7 @@ if [[ $OTHERS == *stock* ]]; then
   round 6 5
   if [ "$N_WEB2" -gt 0 ]; then
     SEEN_WEB2=$N_WEB2
+    SEEN_ANY=$((N_WEB1 + N_WEB2))
     info "with the name lb (Host: lb) your site answers; the tests below use that name"
   else
     ASK_HOST=""
@@ -195,8 +201,12 @@ if ! command -v iptables >/dev/null; then
   NOT_CHECKED=" (not checked: iptables is missing on lb; click Reset)"
 elif [ -z "$WEB1_IPS" ]; then
   NOT_CHECKED=" (not checked: lb can't find web1's address, getent hosts web1)"
-elif [ "$SEEN_WEB2" = 0 ]; then
-  NOT_CHECKED=" (not checked: no request reached web2 through lb)"
+elif [ "$SEEN_ANY" = 0 ]; then
+  NOT_CHECKED=" (not checked: no request reached web1 or web2 through lb)"
+elif [ "$SEEN_WEB2" = 0 ] && ! direct web2; then
+  # web2 must work for the failover tests; it doesn't need to have had requests above (with
+  # ip_hash or `backup` nginx still fails over to it).
+  NOT_CHECKED=" (not checked: web2 doesn't answer lb on port 8080)"
 fi
 
 # 2. web1 refuses connections.

@@ -7,12 +7,13 @@ source /opt/devlab/lib/apt.sh
 
 # Rules the check adds carry this comment; a check killed halfway (timeout, lost SSH) can leave one.
 TAG=devlab-2.10-check
-LEFT=$(iptables -w 5 -S OUTPUT 2>/dev/null | grep -- "$TAG" || true)
-while read -r line; do
-  [ -n "$line" ] || continue
-  read -r -a rule <<<"${line/#-A /-D }"
-  iptables -w 5 "${rule[@]}" || true
-done <<<"$LEFT"
+# Deleted by number: `iptables -S` prints the comment in quotes, which then don't match on -D.
+for _ in $(seq 20); do
+  num=$(iptables -w 5 -L OUTPUT -n --line-numbers 2>/dev/null |
+    awk -v tag="/* $TAG */" 'index($0, tag) { print $1; exit }' || true)
+  [ -n "$num" ] || break
+  iptables -w 5 -D OUTPUT "$num"
+done
 
 # Start/Reset restore the clean snapshot first (no nginx), so the purge only matters when setup
 # runs again on a VM where nginx was already installed and maybe changed.

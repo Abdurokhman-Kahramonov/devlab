@@ -51,8 +51,9 @@ keyboard input), and starts each step from a known release itself:
 - `/var/log/deploy.log` gets at least one new line with `1.1.0`, `1.2.0` and `9.9.9` for those
   three attempts.
 
-After the check, `current` and the running release are put back as they were. The lines your
-script wrote to the log stay.
+After the check, `current` and the running release are put back as they were. The check's four
+deploy runs do write to `/var/log/deploy.log` through your script, and those lines stay there: look
+at them with `tail /var/log/deploy.log` to see what your script did during the check.
 
 ## Commands you'll use
 `ls -l /opt/hello`, `readlink`, `ln -s`, `mv -T`, `systemctl restart hello`, `journalctl -u hello`,

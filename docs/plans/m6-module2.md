@@ -594,70 +594,106 @@ disk has ~14 GB free.
        restored by hand. A test-state artefact, not a lab bug; the VM was deleted and created
        again.)
 10. **Labs 2.9, 2.10** (deploy script; 3-VM load balancer).
-    *Status (2026-12-08):* labs written; `mvnw -B -o verify` and `devlab lint` green (19 labs).
-    **Not yet run on VMs**: the owner's own devlab session had `devlab-web1` running (lab 2.1), and
-    any devlab Start (also `LabCycleVmTest`) stops the other VMs and resets the ones it uses, so the
-    real-VM cycle, the wrong solutions below, the TUTORIAL `run` blocks and the 3-VM memory reading
-    are still to do. Step 10 notes:
+    *Status (2026-12-08):* labs written; local results below (Windows/HCS, Multipass 1.17, lite;
+    the owner's own `web1` (2 GB, standard) was reused with the owner's approval, so the test ran
+    with `-Ddevlab.it.home` set to a folder holding the app's SSH key: the default `~/.devlab-it`
+    key can't log in to a VM the app created). Step 10 notes:
+    - `LabCycleVmTest`: 2.10 green in 299 s including creating `lb` and `web2`; 2.9 green in 101 s;
+      both labs with the final scripts (VMs existed): green in 289 s (2.9 72 s: Start resumed,
+      `web1` was still marked for 2.9 after the manual tests; 2.10 211 s).
+    - **CI failure on PR #39 (2.10 "web1 back within 30 s"), fixed.** The check removed its iptables
+      rules by turning `iptables -S` lines into `-D` commands, but `-S` prints the comment in quotes
+      (`--comment "devlab-2.10-check"`), the quotes stayed part of the word, and `-D` said "Bad
+      rule". The REJECT rule stayed, so web1 never came back (and the trap and setup couldn't remove
+      it either). Now rules are deleted by number (`iptables -L OUTPUT --line-numbers`, matched on
+      `/* devlab-2.10-check */`), in the check and in setup-lb.sh. Tested: a leftover rule is gone
+      after setup; no rule left after any check run.
+    - shellcheck from CI: SC2209 (`ORIG_KIND='link'` etc. quoted), SC2054 (the strace `-e` value
+      quoted as one word).
     - **2.9 releases.** No new download: setup installs go-hello (D22) into
       `/var/lib/devlab/<lab>/build` and copies it to `releases/1.0.0/app` and `1.1.0/app` with
       `hello-release X.Y.Z` appended (an ELF program ignores trailing bytes), so the check reads the
-      release of hello's main process from `/proc/PID/exe`, also for a copied folder or a deleted
-      file. `1.2.0/app` is a bash script that prints a Go-style panic after 2 s and exits 2 (it never
-      listens), so `systemctl is-active` right after a restart says `active` (the naive check is
-      caught). `hello.service`: `ExecStart=/opt/hello/current/app`, `DynamicUser`,
-      `Restart=on-failure`, `RestartSec=2` (a 4 s crash cycle stays under the start limit, so a
-      rollback restart is never refused). Checksums in `/var/lib/devlab/<lab>/releases.sha256` → INFO when a release was changed.
-    - **2.9 check.** Runs deploy with `env -i` + sudo's `PATH`, `</dev/null`, `timeout -k 5 90`
-      (30 for unknown versions), under `strace -f -e trace=unlink,unlinkat,rmdir,rename,renameat,renameat2`.
-      It starts each step from a known release itself (switch + restart + wait for health): 1.0.0
-      before `deploy 1.1.0`, 1.1.0 before `deploy 1.2.0` (when step 1 didn't leave it), so one
-      mistake fails only its own lines. "Runs release X" is judged on the main PID **when deploy
-      returns** (after systemd's fork/executor has exec'd the program, ≤ 2 s): a rollback that
-      switches the link but doesn't restart would otherwise pass a few seconds later, when
-      `Restart=` brings the crashed 1.2.0 back up from the switched link. Added lines (deviations
-      from the row, now in the table): `deploy` without a version (an empty version makes
-      `releases/` a valid folder for a script that only tests `-d`); "never deletes `current`"
-      (strace) for the README's "in one step"; "nothing changed" includes no restart. The trap
-      restores `current` exactly (the link string, or a folder an earlier deploy copied, kept aside
-      in `/var/lib/devlab/<lab>/current-saved`) and the release that ran before (started from its
-      own link, then the link put back, so "switched but not restarted" is restored too). Lines
-      deploy wrote to `deploy.log` stay (the script's own log; they don't change the result).
-    - **2.9 wrong solutions to test** (expected: only the named lines FAIL): no rollback (rollback
-      line); rollback without restart (rollback line, INFO "restart after switching back"); health
-      via `systemctl is-active` (1.2.0 exit line + rollback line: no failure seen, no rollback);
-      a single `curl` right after the restart (1.1.0 exit line, a good release rolled back); no
-      version check (unknown line, INFO restart); `rm current; ln -s …` (one-step line, INFO with the
-      syscall); `rm -rf current; cp -a releases/V current` (symlink + one-step lines); `mv tmp current`
-      without `-T` (link lines: the new link lands inside the old release); rollback to a fixed
-      1.0.0 (rollback line); no log (log line); hard-coded log without the version (log line);
-      1.2.0 "fixed" by copying 1.1.0 over it (1.2.0 lines + INFO "releases changed"). To check on
-      the VM: that `ln -sfn` on coreutils 9.4 replaces atomically (temporary name + rename), as the
-      check would then accept it; the hint only says it "may" delete first.
+      release of hello's main process from `/proc/PID/exe` (also for a copied folder or a deleted
+      file). `1.2.0/app` is a bash script that prints a Go-style panic after 2 s and exits 2 (never
+      listens), so `systemctl is-active` right after a restart says `active`. `hello.service`:
+      `ExecStart=/opt/hello/current/app`, `DynamicUser`, `Restart=on-failure`, `RestartSec=2` (a 4 s
+      crash cycle stays under the start limit). Checksums in `/var/lib/devlab/<lab>/releases.sha256`
+      → INFO when a release was changed. strace 6.8 is in the 24.04 image already (setup's
+      `devlab_apt_install strace` is a no-op).
+    - **2.9 check.** Runs deploy with `env -i` + sudo's `PATH`, `</dev/null`, `timeout -k 5 90` (30
+      for unknown versions), under `strace -f -o … -e 'trace=unlink,unlinkat,rmdir,rename,renameat,renameat2'`.
+      Each step starts from a release the check sets up (switch + restart + health): 1.0.0 before
+      `deploy 1.1.0`; 1.1.0 before `deploy 1.2.0` and again before `deploy 9.9.9` (found in testing:
+      with no rollback, the crash-looping 1.2.0 got new main PIDs from systemd and failed the
+      "nothing changed" line). "Runs release X" is judged on the main PID when deploy returns (after
+      systemd's executor has exec'd the program, ≤ 2 s). The rollback line accepts `current` holding
+      1.1.0 as a copied folder (the symlink line already fails a copy). The trap restores `current`
+      exactly (the link text, or a folder kept aside in `/var/lib/devlab/<lab>/current-saved`) and
+      the release that ran before: tested with a copied folder (same inode and a file of the
+      learner's back) and with "switched to 1.0.0 but 1.1.0 still running" (both back as they
+      were). The check's deploy runs write to `/var/log/deploy.log` through the learner's script;
+      the lines stay, an INFO says how many, and the README says so.
+    - **`ln -sfn` on 24.04 (coreutils 9.4) is atomic**: strace shows `symlinkat(…"cur") = EEXIST`,
+      `symlinkat(…"CuzRS8vr") = 0`, `renameat(…"CuzRS8vr"…"cur") = 0`, so the check accepts it
+      (tested: all PASS). Hint 2 and the TUTORIAL say so and show it with strace; `rm` + `ln -s`
+      shows the `unlinkat` of `current`.
+    - **2.9 wrong solutions** (each on the solved VM, one change to the solution's script): no
+      rollback → rollback line (INFO current → 1.2.0); switch back with neither restart nor health
+      wait → rollback line (INFO "hello ran none … restart after switching back"); health via
+      `systemctl is-active` → 1.2.0 exit + rollback lines (INFO "exited with 0 … never answers");
+      no version check → unknown line (INFO restarted); only `[ -d releases/$v ]` → unknown line
+      (`deploy` with no version switched to `releases/`, INFOs); `rm` + `ln -s` → one-step line
+      (INFO with the `unlinkat`); `rm -rf current; cp -a` → symlink + one-step lines; `mv` without
+      `-T` → 1.1.0 link + runs lines and the 1.2.0 exit line (it never switches; INFO "the switch
+      didn't happen … mv without -T"); rollback to a fixed 1.0.0 → rollback line; no log and a log
+      line without the version → log line; 1.1.0 copied over 1.2.0 → 1.2.0 exit + rollback lines
+      (INFOs "release 1.2.0 was changed"). Accepted (the outcome is right): `ln -sfn` straight onto
+      `current`; a single `curl` right after the restart (go-hello listens before curl asks); a
+      rollback without restart that still waits for health (systemd's `Restart=` starts the crashed
+      app again from the switched link within 4 s).
+    - 2.9 Check twice after solve: same result, 31-33 s each (the 1.2.0 deploy waits 30 s), `current`
+      and the running 1.0.0 back, no work folders. Restart mid-lab (`multipass restart`, hosts synced):
+      `current` → 1.1.0 kept, all PASS. Setup again on the solved VM: 2 s, deploy and log gone,
+      current → 1.0.0, check FAILs from the first line.
     - **2.10 layout.** D14 lists: setup `lb: setup-lb.sh` → `web1: setup-web.sh` → `web2:
       setup-web.sh` (same file, enables the app only on web1); check `check-web.sh` on web1 and web2
       (enabled + active + answers on its own address) then `check-lb.sh`; solve `solve.sh` (lb) +
-      `solve-web2.sh`. go-hello answers `Hello from go-hello on <hostname>` (no app change needed).
-    - **2.10 check.** All requests go to lb's own address (`ip -4 addr`), like the Open-site button;
-      the answer's text says who served it. iptables rules (`-I OUTPUT -d <web1 from getent> -p tcp`,
-      comment `devlab-2.10-check`) are removed by the trap and at the start (a killed check), and
-      setup removes them too. Between REJECT and DROP the check waits until web1 answers again
-      (new line, ≤ 30 s), because after the REJECT phase nginx avoids web1 for `fail_timeout`, and a
-      DROP test in that window would pass with the default 60 s connect timeout. The trap waits the
-      same way, so a second Check starts with both servers in use. DROP requests use `curl -m 4`, and
-      a round stops after 3 failed or slow requests (worst case ~150 s, timeout 240). INFO lines:
-      files in `/etc/nginx` or `/etc/hosts` newer than nginx's youngest worker (not reloaded; new
-      addresses after a restart), stock page shown, a backend that answers directly but gets no
-      requests (`ip_hash`/missing from the upstream), web1 still answering while blocked (nginx uses
-      another address). A site that answers only to `Host: lb` with the stock site still default
-      fails only the 20-requests line (the failover tests then use `Host: lb`).
-    - **2.10 wrong solutions to test:** web2 started but not enabled (web2 enabled line + INFO);
-      web2 not started (web2 lines, 20-requests line, failover lines "not checked"); stock site
-      still default (20-requests line only); default `proxy_connect_timeout` and `5s` (DROP line,
-      INFO); `proxy_next_upstream off` (REJECT + DROP lines); `fail_timeout=60s` (back-in-use line,
-      DROP "not checked"); `ip_hash` (20-requests line; the rest depends on which server the hash
-      picks); `web2 … backup` (20-requests line); config edited but not reloaded (INFO + lines).
-    - Memory for the first 3-VM lab (lite): to measure with the real-VM run.
+      `solve-web2.sh`. go-hello already answers `Hello from go-hello on <hostname>`.
+    - **2.10 check.** Requests go to lb's own address (`ip -4 addr`), as the Open-site button does.
+      Order: 20 requests (both servers) → REJECT on web1 (10/10) → web1 answers again within 30 s
+      (needed: after REJECT nginx avoids web1 for `fail_timeout`, and a DROP test in that window
+      would pass with the default 60 s connect timeout) → DROP (10/10, each < 3 s; `curl -m 4`). A
+      round stops after 3 unanswered or slow requests. The trap removes the rules and waits until web1
+      is used again, so a second Check starts the same way. The failover lines run when web2
+      answers lb directly (not only when it got requests: with `ip_hash` or `backup` nginx still
+      fails over to it) and when some request reached web1 or web2 through lb.
+    - **2.10 wrong solutions** (lb solved, one change): default `proxy_connect_timeout` and `5s` →
+      DROP line (times `0.00 4.00 0.00 4.00 …`, INFO); `proxy_next_upstream off` → REJECT (one 502)
+      and DROP (one 504) lines; `fail_timeout=60s` → back-in-use line, DROP "not checked" (check
+      60 s); `ip_hash` and `web2 … backup` → 20-requests line only (INFO "web2 answers lb directly,
+      but nginx sent it none"); stock site still default + site `server_name lb` → 20-requests line
+      only (INFO; the failover tests then use `Host: lb`); edited but not reloaded → 20-requests
+      line + failover "not checked" (INFO naming the changed file); web2 running but not enabled →
+      web2's enabled line only (INFO); web2 stopped → web2 lines, 20-requests line, failover "not
+      checked: web2 doesn't answer lb" (nginx served all 20 from web1).
+    - 2.10 Check twice after solve: same result, 25 s each (`0.00 1.00 0.00 …`: one request waits
+      the 1 s connect timeout), no rules left. Restart mid-lab: all three VMs got new addresses
+      (lb .118 → .140, web1 .90 → .108, web2 .19 → .80); after the hosts sync the web lines PASS, lb
+      FAILs with 502/504 and the INFO "devlab updated the addresses in /etc/hosts after nginx last
+      read them … reload nginx"; after `systemctl reload nginx` all PASS. Setup again on the solved
+      VMs (plus a leftover tagged rule): lb 8 s (rule gone, stock nginx), web1 1 s, web2 0 s (app
+      disabled and stopped); the starting state's lines.
+    - Every TUTORIAL `run` block ran as `learner` in one shell (2 s pace): 2.9 29 blocks in 70 s on
+      web1 from the starting state; 2.10 21 blocks in 54 s on lb. Non-zero only where the text
+      expects it (curl to web2 refused; curl giving up after 5 s in the DROP demo). Output matched
+      the text (A/B alternation; `000 5.00` every other request with DROP; all `200` with REJECT;
+      `active`/`activating` for the crashing build; `mv -T` and `ln -sfn` renames). The 2.10 text
+      had said "Connection refused", but curl 8.5 says "Couldn't connect to server" (reworded).
+    - **Memory, 3 VMs** (lb + web2 lite, the owner's web1 standard): `vmmem` private 1026 MB per lite
+      VM and 2052 MB for web1; host free 12.07 GB with web1 alone, 9.4-9.5 GB with all three running
+      the lab (32 GB host), so ~1.3 GB per lite VM including Multipass. Inside: lb 303 MB used /
+      592 MB available (of 896), web2 279 / 616, web1 352 used. Three lite VMs ≈ 3.8 GB on the host,
+      as in the step 4 spike.
 11. **Labs 2.11, 2.12** (hardening on 3 VMs; boss incident).
     *Done when (steps 6–11, each):* every lab of the PR passes the real-VM cycle locally and in
     the Module 2 CI job; lint + shellcheck green; TUTORIAL `run` blocks run on a real VM as
@@ -810,9 +846,13 @@ change state only if it restores it in a `trap`.
   be an engine special case; not proposed.)
 - **2.8 `pg_restore` details on PostgreSQL 16** (which TOC entries carry the identity sequence and
   constraints): the lab-author verifies before fixing the check's exact requirements.
-- **2.10 timing**: the DROP phase must be deterministic: `curl -m 3` per request and a check
-  timeout of ~180 s; nginx's `max_fails` window must not leak into the next check run (the trap
-  removes the rule; the next run starts after `fail_timeout`, or the check waits it out).
+- **2.10 timing**: done in step 10: `curl -m 4` per DROP request, check timeout 240 s; the check
+  waits until web1 is used again between REJECT and DROP and in its trap, so `max_fails` state
+  doesn't leak into the next run.
+- **2.10 after a computer restart**: nginx on lb resolves `web1`/`web2` from `/etc/hosts` when it
+  starts (at boot, before devlab's hosts sync), so after new addresses the lab fails until
+  `systemctl reload nginx`. README + an INFO line say so. Possible engine follow-up (not now): a
+  per-lab "after hosts sync" hook, or reloading nginx on lb after the sync.
 - **CI disk and time** on hosted runners: measured in step 3/4; self-hosted stays the D17 fallback.
 - **First start of a 3-VM lab** creates VMs one after another (~3 min each on Windows). Most labs
   add at most one new VM (2.1 web1, 2.3 lb, 2.7 db, 2.10 web2), so the cost is spread out. Parallel

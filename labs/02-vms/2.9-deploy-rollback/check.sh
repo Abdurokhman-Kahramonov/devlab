@@ -61,6 +61,13 @@ describe_current() {
   fi
 }
 points_to() { [ -L "$CURRENT" ] && [ "$(readlink -f "$CURRENT")" = "$APP/releases/$1" ]; }
+# current is release VERSION: a link to it, or a copied folder with its program (the symlink line
+# already fails a copy; the rollback line judges only where it went back to).
+holds() {
+  points_to "$1" && return 0
+  [ -d "$CURRENT" ] && [ ! -L "$CURRENT" ] \
+    && tail -c 64 "$CURRENT/app" 2>/dev/null | grep -aq "hello-release $1"
+}
 healthy_within() {
   local deadline=$((SECONDS + $1))
   while true; do
@@ -74,13 +81,13 @@ healthy_within() {
 ORIG_ACTIVE=0
 systemctl is-active --quiet hello.service && ORIG_ACTIVE=1
 ORIG_RUNNING=$(running)
-ORIG_KIND=none
+ORIG_KIND='none'
 ORIG_LINK=""
 if [ -L "$CURRENT" ]; then
-  ORIG_KIND=link
+  ORIG_KIND='link'
   ORIG_LINK=$(readlink "$CURRENT")
 elif [ -e "$CURRENT" ]; then
-  ORIG_KIND=moved # a folder or file (an earlier deploy copied it): kept aside, put back at the end
+  ORIG_KIND='moved' # a folder or file (an earlier deploy copied it): kept aside, put back at the end
 fi
 SAVED=$STATE/current-saved
 TOUCHED=0
@@ -157,7 +164,7 @@ trap 'exit 1' TERM HUP INT
 # --- running deploy ------------------------------------------------------------------------------
 TRACE=()
 if command -v strace >/dev/null; then
-  TRACE=(strace -f -qq -s 256 -e trace=unlink,unlinkat,rmdir,rename,renameat,renameat2)
+  TRACE=(strace -f -qq -s 256 -e 'trace=unlink,unlinkat,rmdir,rename,renameat,renameat2')
 fi
 # run_deploy NAME LIMIT [ARGS…]: sets RC (exit code), TOOK (seconds), PID_AFTER (hello's main
 # process right when deploy returned); deploy's output in $WORK/NAME.out, the system calls that
@@ -206,6 +213,12 @@ fi
 check "/usr/local/bin/deploy exists and can be run" 'true'
 TOUCHED=1
 
+# Releases changed since setup (for example 1.2.0 "fixed"): explained at the end.
+CHANGED=""
+if [ -f "$STATE/releases.sha256" ]; then
+  CHANGED=$(cd / && sha256sum --quiet -c "$STATE/releases.sha256" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')
+fi
+
 # 1. A good release, starting from 1.0.0.
 if ! start_release 1.0.0; then
   info "devlab could not start release 1.0.0 to begin the test (hello.service is $(systemctl is-active hello.service)); was hello.service or /opt/hello/releases changed?"
@@ -245,13 +258,17 @@ BAD_TOOK=$TOOK
 BAD_VERSION=$(settled_version "$PID_AFTER")
 check "deploy 1.2.0 exits with an error within 90 seconds" \
   "[ $BAD_RC != 0 ] && [ $BAD_RC != 124 ] && [ $BAD_RC != 137 ] && [ $BAD_TOOK -lt 90 ]"
-if [ "$BAD_RC" = 0 ]; then
+if [ "$BAD_RC" = 0 ] && [ -n "$CHANGED" ]; then
+  info "deploy 1.2.0 exited with 0 after $BAD_TOOK s: the release 1.2.0 was changed (see the last line)"
+elif [ "$BAD_RC" = 0 ] && points_to 1.1.0; then
+  info "deploy 1.2.0 exited with 0 after $BAD_TOOK s, but current still points to 1.1.0: the switch didn't happen (mv without -T moves the new link into the folder current points to)"
+elif [ "$BAD_RC" = 0 ]; then
   info "deploy 1.2.0 exited with 0 after $BAD_TOOK s, but 1.2.0 never answers /health (it crashes 2 s after it starts: journalctl -u hello)"
 elif [ "$BAD_RC" = 124 ] || [ "$BAD_RC" = 137 ] || [ "$BAD_TOOK" -ge 90 ]; then
   info "deploy 1.2.0 was still running after 90 s and was stopped; wait for /health at most 30 s"
 fi
 BAD_LINK=0
-points_to 1.1.0 && BAD_LINK=1
+holds 1.1.0 && BAD_LINK=1
 BAD_UP=0
 healthy_within 3 && BAD_UP=1
 check "after deploy 1.2.0, current points back to releases/1.1.0 and 1.1.0 runs and answers" \
@@ -264,7 +281,11 @@ elif [ "$BAD_UP" = 0 ]; then
   info "1.1.0 runs again, but /health doesn't answer"
 fi
 
-# 3. Unknown versions: nothing may change, not even a restart.
+# 3. Unknown versions: nothing may change, not even a restart. From a healthy 1.1.0 again: a
+# crash-looping 1.2.0 (no rollback above) gets a new main PID from systemd every few seconds.
+if ! points_to 1.1.0 || [ "$(running)" != 1.1.0 ] || ! healthy; then
+  start_release 1.1.0 || info "devlab could not start release 1.1.0 before deploy 9.9.9 (hello.service is $(systemctl is-active hello.service))"
+fi
 before_link=$(describe_current)
 before_pid=$(main_pid)
 run_deploy unknown 30 9.9.9
@@ -319,9 +340,10 @@ LOGGED=1
 [ -z "$MISSING" ] || LOGGED=0
 check "deploy writes a line to /var/log/deploy.log for every attempt" "[ $LOGGED = 1 ]"
 [ -z "$MISSING" ] || info "no new line in /var/log/deploy.log that names:$MISSING"
+ADDED=$(cat "$WORK"/good.log "$WORK"/bad.log "$WORK"/unknown.log "$WORK"/noarg.log 2>/dev/null | wc -l)
+info "the check's deploy runs added $ADDED line(s) to /var/log/deploy.log (they stay there: tail /var/log/deploy.log)"
 
-if [ -f "$STATE/releases.sha256" ]; then
-  CHANGED=$(cd / && sha256sum --quiet -c "$STATE/releases.sha256" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')
-  [ -z "$CHANGED" ] || info "files in /opt/hello/releases changed since the lab started: $CHANGED(the check expects them as they were; Reset puts them back)"
+if [ -n "$CHANGED" ]; then
+  info "files in /opt/hello/releases changed since the lab started: $CHANGED(the check expects them as they were; Reset puts them back)"
 fi
 finish
