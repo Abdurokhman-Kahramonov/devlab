@@ -37,16 +37,16 @@ other systems it is only `/usr/bin:/bin`.) `backup.sh` must bring everything it 
 - `/backup/restic` is a restic repository that opens with the password in `/root/.restic-password`.
 - `/root/.restic-password` belongs to root, and nobody else can read it (mode `600`).
 - cron runs `/usr/local/bin/backup.sh` as root every day at 02:30 (root's crontab, `/etc/crontab`
-  or a file in `/etc/cron.d`).
+  or a file in `/etc/cron.d`). Only the last two have a user field before the command.
 - Run like a cron job with the smallest environment a cron gives
   (`env -i HOME=/root LOGNAME=root SHELL=/bin/sh PATH=/usr/bin:/bin`, no input), `backup.sh` exits
   with 0 and adds a new snapshot to `/backup/restic`. To test this, the check puts a small file in
   `/srv/appdata`, runs your script on a **copy** of the repository, restores the file from the new
   snapshot and compares the bytes. Your real repository and its snapshots are not changed by the
   check.
-- During that run, `backup.sh` runs `restic forget` with `--keep-daily 7 --keep-weekly 4`, and the
-  repository is pruned (`--prune`, or a separate `restic prune`). The check records the restic
-  commands your script really runs.
+- During that run, `backup.sh` runs `restic forget` with `--keep-daily 7 --keep-weekly 4` (not a
+  `--dry-run`), and the repository is pruned (`--prune`, or a separate `restic prune`), each with
+  exit code 0. The check records the restic commands your script really runs and their exit codes.
 - When the repository can't be used (the check hides it from the script for one more run),
   `backup.sh` exits with a code other than 0.
 - `/srv/appdata/contracts/2025-annual.pdf` is the newest version from the old backups (the check

@@ -20,7 +20,11 @@ echo dm-snapshot >/etc/modules-load.d/devlab-dm-snapshot.conf
 # where the learner already worked: unmount everything that comes from vgdata (the app, a snapshot
 # or a practice volume mounted somewhere), remove the volume group and its loop device.
 awk '$1 ~ "^/dev/mapper/vgdata-" {print $2}' /proc/mounts | sort -r | while read -r m; do
-  umount "$m"
+  if ! umount "$m"; then
+    echo "Can't unmount $m: something still uses it (a shell whose folder is inside it?)." >&2
+    echo "Leave that folder (cd ~), or see who uses it with: sudo fuser -vm $m; then run setup again." >&2
+    exit 1
+  fi
 done
 if vgs vgdata >/dev/null 2>&1; then
   vgchange -an vgdata

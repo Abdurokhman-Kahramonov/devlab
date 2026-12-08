@@ -13,11 +13,16 @@ MNT=/srv/app
 export ANSWERS LOG MNT
 
 # --- upgrade-app ran while a snapshot of vgdata/app existed --------------------------------------
-# upgrade-app writes "RUN|time|source" and then one "LV|name|attr|origin" line per logical volume
-# (from lvs) before it touches the data. A snapshot has an attr starting with s (S while merging)
-# and its origin is the volume it was taken from.
+# upgrade-app writes "RUN|time|source" (the device mounted on /srv/app) and then one
+# "LV|name|attr|origin" line per logical volume (from lvs) before it touches the data. A run counts
+# when it upgraded vgdata/app itself (not the snapshot mounted in its place) and its own lvs lines
+# show a snapshot (attr starting with s, S while merging) whose origin is app.
 upgrade_with_snapshot() {
-  awk -F'|' '$1 == "LV" && $3 ~ /^[sS]/ && $4 == "app" {found = 1} END {exit !found}' "$LOG"
+  awk -F'|' '
+    function flush() { if (src == "/dev/mapper/vgdata-app" && snap) found = 1 }
+    $1 == "RUN" { flush(); src = $3; snap = 0; next }
+    $1 == "LV" && $3 ~ /^[sS]/ && $4 == "app" { snap = 1 }
+    END { flush(); exit !found }' "$LOG"
 }
 export -f upgrade_with_snapshot
 check "upgrade-app ran while a snapshot of vgdata/app existed (its log shows lvs at that moment)" \
@@ -26,8 +31,13 @@ if [ ! -f "$LOG" ]; then
   info "upgrade-app hasn't run yet (sudo upgrade-app)"
 elif ! upgrade_with_snapshot; then
   last=$(awk -F'|' '$1 == "RUN" {t = $2} END {print t}' "$LOG")
+  last_src=$(awk -F'|' '$1 == "RUN" {s = $3} END {print s}' "$LOG")
   lvs_then=$(awk -F'|' '$1 == "RUN" {l = ""} $1 == "LV" {l = l " " $2} END {print l}' "$LOG")
-  info "upgrade-app last ran at $last; vgdata then had only:${lvs_then:- nothing}. Take the snapshot first, then run the upgrade"
+  if [ "$last_src" != /dev/mapper/vgdata-app ]; then
+    info "upgrade-app last ran at $last on ${last_src:-an unknown device} mounted at /srv/app, not on vgdata/app: the upgrade has to run on the app's own volume, with the snapshot taken of it first"
+  else
+    info "upgrade-app last ran at $last; vgdata then had only:${lvs_then:- nothing}. Take the snapshot first, then run the upgrade"
+  fi
 fi
 
 # --- /srv/app is vgdata/app again ---------------------------------------------------------------
@@ -95,7 +105,7 @@ same_files() {
 export -f same_files
 check "the files in /srv/app are the originals the merge brought back, not copies made later$NOT_SEEN" \
   'test "$MOUNTED" = 1 && same_files'
-if [ "$MOUNTED" = 1 ] && ! same_files && (cd "$MNT" && sha256sum --quiet -c "$ANSWERS/files.sha256") >/dev/null 2>&1; then
+if [ "$MOUNTED" = 1 ] && ! (same_files) && (cd "$MNT" && sha256sum --quiet -c "$ANSWERS/files.sha256") >/dev/null 2>&1; then
   info "the content is right, but the files were written after the upgrade (copied back?). Roll back with the snapshot: lvconvert --merge"
 fi
 finish

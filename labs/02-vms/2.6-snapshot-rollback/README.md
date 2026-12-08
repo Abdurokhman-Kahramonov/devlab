@@ -32,8 +32,9 @@ restart.)
 Don't copy files back by hand: the point is the snapshot.
 
 ## Done when
-- `upgrade-app` ran while a snapshot of `vgdata/app` existed. (Each time `upgrade-app` starts, it
-  writes the output of `lvs` into a log that devlab reads.)
+- `upgrade-app` ran on `vgdata/app` (mounted at `/srv/app`) while a snapshot of it existed. (Each
+  time `upgrade-app` starts, it writes the mounted device and the output of `lvs` into a log that
+  devlab reads.)
 - `/srv/app` is mounted from `vgdata/app`.
 - Every file in `/srv/app` has its content from before the upgrade, and nothing the upgrade added
   is left.
