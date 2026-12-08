@@ -1,0 +1,24 @@
+id: 2.3-dns-dnsmasq
+module: 2
+order: 3
+title:
+  en: A DNS server for the lab network with dnsmasq
+  uz: dnsmasq bilan laboratoriya tarmog'i uchun DNS server
+difficulty: medium
+minutes: 35
+requires: [1.9-two-machines-talk]
+profile: lite
+vms: [lb, web1]
+setup:
+  - { on: lb, script: setup-lb.sh, timeoutSeconds: 300 }
+  - { on: web1, script: setup-web1.sh, timeoutSeconds: 120 }
+check:
+  - { on: lb, script: check-lb.sh, timeoutSeconds: 90 }
+  - { on: web1, script: check-web1.sh, timeoutSeconds: 90 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open lb's page
+    vm: lb
+    port: 80
+    path: /
+tags: [dns, dnsmasq, systemd-resolved, split-dns]
