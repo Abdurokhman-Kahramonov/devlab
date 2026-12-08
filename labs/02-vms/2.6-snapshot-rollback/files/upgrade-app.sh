@@ -4,7 +4,8 @@
 set -uo pipefail
 
 APP=/srv/app
-# For devlab's check (lab 2.6): the logical volumes that existed when an upgrade started.
+# For devlab's check (lab 2.6): the device mounted on /srv/app and the logical volumes that existed
+# when an upgrade started.
 LOG_DIR=/var/lib/devlab/2.6-snapshot-rollback
 LOG=$LOG_DIR/upgrade.log
 
@@ -24,8 +25,13 @@ fi
 
 install -d -m 700 "$LOG_DIR"
 [ -e "$LOG" ] || install -m 600 /dev/null "$LOG"
+# RUN|time|source|mounted|app: the device mounted on /srv/app by name and by device numbers
+# (major:minor), and the device numbers of /dev/vgdata/app at this moment (empty when not there).
+mounted_dev=
+mountpoint -q "$APP" && mounted_dev=$(mountpoint -d "$APP")
+app_dev=$(stat -L -c '%Hr:%Lr' /dev/vgdata/app 2>/dev/null)
 {
-  echo "RUN|$(date -u +%FT%TZ)|$(findmnt -n -o SOURCE -M "$APP" | tail -n 1)"
+  echo "RUN|$(date -u +%FT%TZ)|$(findmnt -n -o SOURCE -M "$APP" | tail -n 1)|$mounted_dev|$app_dev"
   lvs --noheadings --separator '|' -o lv_name,lv_attr,origin vgdata 2>&1 | sed 's/^ *//; s/^/LV|/'
 } >>"$LOG"
 
