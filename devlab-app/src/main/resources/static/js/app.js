@@ -435,6 +435,21 @@
     });
   }
 
+  // Course modules open and close (details/summary). The server opens the module of the lab to do
+  // now; once the learner opens or closes a module themselves, that choice wins in this browser.
+  function initModules() {
+    document.querySelectorAll("details.track[data-module]").forEach(function (track) {
+      var key = "devlab:module:" + track.dataset.module;
+      var saved = recall(key);
+      if (saved === "open") track.open = true;
+      if (saved === "closed") track.open = false;
+      // Restoring a saved state also fires "toggle"; that only writes the same value back.
+      track.addEventListener("toggle", function () {
+        remember(key, track.open ? "open" : "closed");
+      });
+    });
+  }
+
   // Long tracks show their first five labs and a "{n} more labs" button. The list stays whole
   // when the current lab is further down, so it is never hidden.
   function initMoreLabs() {
@@ -559,6 +574,7 @@
     initSettingsAutosave();
     initHero();
     initHeroShortcut();
+    initModules();
     initMoreLabs();
     document.body.addEventListener("htmx:afterSwap", function (e) { scanPanels(e.target); });
     // A 409 (another job running) still carries a useful fragment: show it.

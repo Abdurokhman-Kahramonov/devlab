@@ -81,6 +81,17 @@ class PagesTest {
   }
 
   @Test
+  void courseMap_modulesOpenAndClose_withTheNextLabsModuleOpen() throws Exception {
+    String body = get("/?skipSetup=true").body();
+
+    // A details/summary per module (works without JS); the module of the lab to do now is open.
+    assertThat(body)
+        .contains("<details class=\"track\" data-module=\"1\" open=\"open\">")
+        .contains("<summary class=\"track-head\">")
+        .doesNotContain("<section class=\"track\"");
+  }
+
+  @Test
   void header_isAWordmark_andMarksTheCurrentPage() throws Exception {
     assertThat(get("/?skipSetup=true").body())
         .contains("<a class=\"brand\" href=\"/\">devlab</a>")
