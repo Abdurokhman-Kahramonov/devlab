@@ -41,7 +41,7 @@ so it never clashes with a real domain).
 | 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran on `vgdata/app` itself and its log shows a snapshot of it existed at that moment; `/srv/app` data matches the original checksums and nothing the upgrade added is left; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; no snapshot of `app` is left and no merge is waiting; the files are the originals (inode numbers + change times from setup), not copies |
 | 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), failing at start and giving up after 5 tries (`RestartSec=30`, `StartLimitBurst=5` in 600 s); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`); restart the shop | web1 (checked first): `psql -h db -U shop shop` works, also with `require_auth=scram-sha-256`, a wrong password is refused; shop readiness UP (includes `db`) within 120 s; its connections go to db:5432; `/api/products` lists the seed data. db: service enabled + active, listens on its network address; role `shop` can log in with a SCRAM password; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `::/0` / `all` / `samenet` rule or mask wider than `/32` for `shop`, and logins from db's own address with and without SSL get "no pg_hba.conf entry"; `products` filled by Flyway |
 | 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died; its list still reads), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -f /dev/null`), restore only `orders` with its identity, sequence value and constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; the role `shop` can insert a new order (identity OK; rolled back, sequence put back); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` and database OIDs unchanged) |
-| 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (crashes at start) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root (sudo's `PATH`, no stdin, under `strace`), starting each step from a release it sets up itself: from 1.0.0, `deploy 1.1.0` → 0, `current` a symlink to 1.1.0, hello's main process runs the 1.1.0 program when deploy returns (`/proc/PID/exe`), health OK; from 1.1.0, `deploy 1.2.0` → non-zero within 90 s, `current` back to 1.1.0, the 1.1.0 program runs when deploy returns, health OK; `deploy 9.9.9` and `deploy` without a version → non-zero, `current` and hello's main PID unchanged; `current` never deleted (no successful `unlink`/`rmdir` of it in the trace); a new log line naming 1.1.0, 1.2.0, 9.9.9 |
+| 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (keeps running, systemd says `active`, but `/health` answers 503: a failed migration) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root (sudo's `PATH` and `SUDO_*` variables, no stdin, under `strace -ff`), starting each step from a release it sets up itself: from 1.0.0, `deploy 1.1.0` → 0, `current` a symlink to 1.1.0, hello's main process runs the 1.1.0 program when deploy returns (`/proc/PID/exe`), health OK; from 1.1.0, `deploy 1.2.0` → non-zero within 90 s, `current` a symlink to 1.1.0 again, the 1.1.0 program runs when deploy returns, health OK; from 1.0.0, `deploy 1.2.0` → back to 1.0.0 the same way; `deploy 9.9.9` and `deploy` without a version → non-zero, `current` and hello's main PID unchanged; `current` never missing (no successful `unlink`/`rmdir` of it, nor a rename with it as the source, in any process's trace); a new log line naming 1.1.0, 1.2.0 (both runs), 9.9.9 |
 | 2.10-load-balancer | lb, web1, web2 | hard / 40 | 2.2 | go-hello on web1 and web2 (:8080, answers with its hostname); web2's service installed but disabled; lb: nginx with the stock site | Enable web2's app; nginx upstream on lb with both servers; fail over fast: a server that **goes silent** (not just refuses) must not make users wait more than 3 s (`proxy_connect_timeout`, `max_fails`/`fail_timeout`) | web1/web2: `go-hello.service` enabled + active, answers on the VM's address :8080. lb (requests to lb's own address): `nginx -t` OK; 20 requests all answered by go-hello, by both web1 and web2; check blocks web1 on lb with `iptables … REJECT`: 10/10 answered (web2); block lifted: web1 answers again within 30 s; then `DROP`: 10/10 answered, each in < 3 s; rules removed by `trap`, which also waits until web1 is used again |
 | 2.11-harden-ssh-firewall | lb, web1, web2 | medium / 40 | 1.8, 2.10 | The 2.10 setup, solved (lb balances web1 + web2); on every VM a "legacy" drop-in `10-legacy.conf` turns on password login, root password login, X11 forwarding, `MaxAuthTries 10` (and wins, because sshd takes the first value it reads); ufw off | On all three VMs: effective sshd settings hardened (D24: root stays key-only, not off); ufw on with default deny; lb allows 22 + 80; web1/web2 allow 22, and 8080 only from lb | per VM: `sshd -T` shows `passwordauthentication no`, `permitrootlogin without-password`, `x11forwarding no`, `maxauthtries` ≤ 3, `kbdinteractiveauthentication no`; ufw active, default deny incoming. Behaviour: from lb `web1:8080` and `web2:8080` answer; from web1 `web2:8080` is blocked and the other way round; `lb:80` still balances |
 | 2.12-site-down-3am (B) | lb, web1, db | boss / 60 | 2.2, 2.7 | Working stack (lb nginx → shop on web1 → PostgreSQL on db), then three faults: lb has a half-done edit (syntax error) and the upstream on the wrong port; web1's unit got `MemoryMax=64M` ("cost saving"), so the JVM is OOM-killed in a loop; db's `listen_addresses` went back to `localhost` | Find and fix all three using `systemctl status`, `journalctl`, `nginx -t`, `ss`, `psql`; write a short note `~/postmortem.md` | lb: nginx active, `nginx -t` OK, `/api/products` via lb returns the data; web1: shop active, readiness UP, no restarts during 20 s, memory limit ≥ 256 MB or none; db: listens on the network, `pg_hba` not opened to everyone, data intact (product count + checksum); INFO line if `postmortem.md` is missing (not a FAIL) |
@@ -614,8 +614,8 @@ disk has ~14 GB free.
       `/var/lib/devlab/<lab>/build` and copies it to `releases/1.0.0/app` and `1.1.0/app` with
       `hello-release X.Y.Z` appended (an ELF program ignores trailing bytes), so the check reads the
       release of hello's main process from `/proc/PID/exe` (also for a copied folder or a deleted
-      file). `1.2.0/app` is a bash script that prints a Go-style panic after 2 s and exits 2 (never
-      listens), so `systemctl is-active` right after a restart says `active`. `hello.service`:
+      file). `1.2.0/app` was first a bash script that crashed after 2 s; since the review it keeps
+      running and only `/health` fails (see the review fixes below). `hello.service`:
       `ExecStart=/opt/hello/current/app`, `DynamicUser`, `Restart=on-failure`, `RestartSec=2` (a 4 s
       crash cycle stays under the start limit). Checksums in `/var/lib/devlab/<lab>/releases.sha256`
       → INFO when a release was changed. strace 6.8 is in the 24.04 image already (setup's
@@ -626,8 +626,8 @@ disk has ~14 GB free.
       `deploy 1.1.0`; 1.1.0 before `deploy 1.2.0` and again before `deploy 9.9.9` (found in testing:
       with no rollback, the crash-looping 1.2.0 got new main PIDs from systemd and failed the
       "nothing changed" line). "Runs release X" is judged on the main PID when deploy returns (after
-      systemd's executor has exec'd the program, ≤ 2 s). The rollback line accepts `current` holding
-      1.1.0 as a copied folder (the symlink line already fails a copy). The trap restores `current`
+      systemd's executor has exec'd the program, ≤ 2 s). (The rollback line first accepted a copied
+      folder; since the review it needs a symlink.) The trap restores `current`
       exactly (the link text, or a folder kept aside in `/var/lib/devlab/<lab>/current-saved`) and
       the release that ran before: tested with a copied folder (same inode and a file of the
       learner's back) and with "switched to 1.0.0 but 1.1.0 still running" (both back as they
@@ -694,6 +694,88 @@ disk has ~14 GB free.
       the lab (32 GB host), so ~1.3 GB per lite VM including Multipass. Inside: lb 303 MB used /
       592 MB available (of 896), web2 279 / 616, web1 352 used. Three lite VMs ≈ 3.8 GB on the host,
       as in the step 4 spike.
+    - **Fixes from PR #39's code review** (all re-tested on the VMs, same setup as above):
+      - *"current is never missing" (blocker).* The old pattern flagged only an unlink/rmdir of any
+        `*/current`; `mv current previous && ln -s … current` passed. Now strace writes one file per
+        process (`-ff -o`, so no `<unfinished …>` split hides a call) and the line fails on a
+        successful `unlink`/`unlinkat`/`rmdir` of `/opt/hello/current` (or a bare `current`/`./current`)
+        and on a successful `rename`/`renameat`/`renameat2` whose *source* is it (except
+        `RENAME_EXCHANGE`). Tested: mv-away → FAIL with `renameat2(… "/opt/hello/current", …
+        "/opt/hello/previous", RENAME_NOREPLACE) = 0` in the INFO; `rm` + `ln -s` → FAIL
+        (`unlinkat`); `ln -sfn` straight onto `current` and the solution → PASS.
+      - *sudo's environment.* `env -i` now also passes `SUDO_USER=learner`, `SUDO_UID`, `SUDO_GID`,
+        `SUDO_COMMAND`, `MAIL`, `TERM=dumb` (what `sudo` sets), so a `log "… by $SUDO_USER"` under
+        `set -u` works: tested, all PASS. README says "only the variables sudo sets".
+      - *Exit 124/137.* "The check stopped it" is decided from the elapsed time measured around the
+        run (≥ limit − 0.3 s), not the exit code. Tested: a deploy that rolls back correctly and
+        ends with `exit 124` → all PASS; a deploy that sleeps 200 s in its health wait → "still
+        running after 90 s and the check stopped it" (check 188 s).
+      - *Rollback must be a symlink.* The copied-folder exception (`holds`) is gone: both rollback
+        lines need `current` to be a symlink to the old release. Tested: rollback by
+        `rm current; cp -a "$previous" current` → both rollback lines + the one-step line FAIL (INFO
+        "current is a folder, not a symlink").
+      - *Rollback target (new step).* From 1.0.0, `deploy 1.2.0` must go back to 1.0.0. Tested:
+        "previous = newest release below the new one" (`sort -V`) → only the new line FAILs, INFO
+        "go back to the release current pointed to before the switch, not to the newest one below
+        1.2.0"; a hard-coded 1.0.0 → only the from-1.1.0 line FAILs.
+      - *1.2.0 now only fails its health check.* `files/app-1.2.0.py`: Python 3 from the image
+        (`http.server`, no download), logs a failed migration to the journal, keeps running
+        (systemd `active`), answers `503` with `{"status":"DOWN",…}` on `/health` and on `/`.
+        ~20 MB RSS. Tested: `systemctl is-active` loop, `sleep 3; is-active` and `curl` without
+        `-f` → "deploy 1.2.0 exits with an error" + both rollback lines FAIL (INFO "exited with 0
+        … 1.2.0's /health answers 503 (the service is active: only /health shows it is broken)").
+        A rollback that switches back and waits for health without a restart now FAILs both rollback
+        lines (1.2.0 doesn't crash, so systemd never restarts it; it was accepted before). A single
+        `curl -f` right after the restart (no loop) passes: go-hello 1.1.0 listens before curl asks,
+        and 1.2.0 (Python) isn't listening yet, so curl fails and the script rolls back, the
+        right outcome for these releases. It would be fragile with a slower app; the README asks
+        to wait up to 30 s and the TUTORIAL teaches the loop, but the check can't tell the two
+        apart without a slow-starting good release. README, TUTORIAL ("A build that runs but
+        doesn't work": `systemd-run` on port 8097, `is-active` stays `active`, `curl -w
+        '%{http_code}'` shows 503, `curl -f` exits 22, the journal shows the migration error),
+        hints 1-2, project.md §13 and this plan's table say so.
+      - *Timeout.* Five deploy runs (90 + 90 + 90 + 30 + 30 s, each + 5 s to kill) plus five
+        `start_release` waits of ≤ 30 s: 505 s worst case, so `timeoutSeconds: 600` (was 360); a
+        working script takes ~62 s.
+      - *Trap and the starting state.* If hello was `active` or `activating` (crash-looping) before
+        the check, the trap starts it again (a numbered release from its own link first, anything
+        else with a plain restart), so a crash loop goes on as before; stopped or failed stays
+        stopped. Tested with `current` → a release that exits after 2 s: before and after the check
+        `active`/`activating` alternating, `current` unchanged; with hello stopped: still stopped.
+      - *Stale `current-saved`.* Setup deletes `current-saved*` and old `check.*` work folders. The
+        check renames a leftover `current-saved` to `current-saved.stale-<time>` with an INFO and
+        never puts it over today's `current`; old `check.*` folders are deleted. Tested: a check
+        SIGKILLed after 20 s while `current` was the learner's copied folder → the next check
+        said so, kept today's `current` (a symlink the deploy made) and the learner's folder was in
+        the stale copy (same inode, the learner's file inside).
+      - 2.9 wrong solutions re-run (each ~60 s): mv-away, copy-rollback, `sort -V` previous,
+        fixed 1.0.0, `is-active`, `sleep 3; is-active`, `curl` without `-f`, no rollback, rollback
+        without restart, no version check, `-d`-only check (with `version=${1:-}`: `deploy` with no
+        version switched to `releases/` and ran > 30 s), `rm` + `ln -s`, `mv` without `-T`, no log, log
+        without the version, 1.1.0 copied over 1.2.0, hang → each fails only its own lines with the
+        INFOs above. Accepted: `ln -sfn` straight, single `curl`, `$SUDO_USER` in the log, exit 124
+        after a correct rollback. Solved: all PASS, 62 s, twice in a row the same.
+      - TUTORIAL as `learner` from the starting state: 31 blocks, all exit 0, 71 s.
+      - *2.10 keepalive (should fix 4).* With `keepalive 8` in the upstream (HTTP/1.1, `Connection
+        ""`) and the default `proxy_read_timeout`, a request sent on a connection to web1 that was
+        already open waited past curl's 4 s under DROP: DROP line FAILs, times `0.00 4.00 0.00 1.00
+        …`; the INFO now names `proxy_read_timeout`/keepalive next to `proxy_connect_timeout`, and
+        hint 2 says it in one sentence. With `proxy_read_timeout 1s` added: all PASS.
+      - *2.10 the learner's own rules (nit 11).* Untagged `DROP`/`REJECT` rules in `OUTPUT` with
+        web1's address get one INFO each with the matching `sudo iptables -D …` command; the check
+        never removes them. Then "web1 doesn't answer lb" names that rule (not go-hello) and the
+        three failover lines say "not checked: your own firewall rule blocks web1". Tested with
+        `iptables -I OUTPUT -d <web1> -p tcp --dport 8080 -j DROP`: 20-requests line FAIL (web1 0,
+        web2 20) + those INFOs, 8 s.
+      - 2.10 solved: 25 s, twice in a row the same (`0.00 1.00 0.00 …`), no rules left.
+      - `LabCycleVmTest` (both labs, `lb` and `web2` created again, `web1` reset from `clean`): green
+        in 508 s (2.9 122 s, 2.10 372 s); both again after the last check-lb change: green in
+        366 s (2.9 139 s, 2.10 213 s, VMs existed). (A 2.10-only run right after the manual tests
+        failed "check must FAIL before solving": Start resumed the solved lab because the VMs were
+        still marked for 2.10, the same test-state artefact as in step 9; not a lab bug.)
+      - Memory with lb + web2 (lite) and the owner's web1 (standard) running 2.10: `vmmem` 1026 /
+        1026 / 2052 MB, host free 9.60 GB of 31.68; inside lb 297 MB used / 598 available, web2
+        281 / 614, web1 323 used, as before.
 11. **Labs 2.11, 2.12** (hardening on 3 VMs; boss incident).
     *Done when (steps 6–11, each):* every lab of the PR passes the real-VM cycle locally and in
     the Module 2 CI job; lint + shellcheck green; TUTORIAL `run` blocks run on a real VM as

@@ -6,7 +6,8 @@
 # Releases 1.0.0 and 1.1.0 are the go-hello binary (D22) with "hello-release X.Y.Z" appended (an ELF
 # program ignores bytes after its end), so each release is a different file and the check can tell
 # from /proc/PID/exe which release a process was started from, even for a copied folder. 1.2.0
-# crashes two seconds after it starts, like a build with a fatal bug.
+# (a small Python 3 program) starts and keeps running, but its /health answers 503 because a
+# migration failed: systemd says "active", only a health check shows the release is broken.
 set -euo pipefail
 # shellcheck source=/dev/null
 source /opt/devlab/lib/apps.sh
@@ -21,6 +22,8 @@ rm -rf /etc/systemd/system/hello.service.d
 systemctl reset-failed hello.service >/dev/null 2>&1 || true
 rm -rf /opt/hello
 rm -f /usr/local/bin/deploy /var/log/deploy.log /var/log/deploy.log.*
+# A folder an earlier check kept aside (current-saved*) belongs to the old attempt; start clean.
+rm -rf "$STATE"/current-saved* "$STATE"/check.*
 
 # The check watches with strace how deploy replaces `current` (is it ever missing?). Usually part
 # of the Ubuntu image already; then this is a no-op.
@@ -40,7 +43,7 @@ for version in 1.0.0 1.1.0; do
   echo "$version" >"$dir/VERSION"
 done
 install -d -m 755 /opt/hello/releases/1.2.0
-install -m 755 files/app-1.2.0.sh /opt/hello/releases/1.2.0/app
+install -m 755 files/app-1.2.0.py /opt/hello/releases/1.2.0/app
 echo 1.2.0 >/opt/hello/releases/1.2.0/VERSION
 # The checksums let the check say so when a release was changed (for example 1.2.0 "fixed").
 sha256sum /opt/hello/releases/*/app >"$STATE/releases.sha256"

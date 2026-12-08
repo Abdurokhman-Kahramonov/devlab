@@ -1,7 +1,7 @@
 Many teams deploy the same way: every build goes into its own folder, and one symlink says which
 folder is live. Switching the link deploys; switching it back rolls back. In this lesson you look at
 how hello is laid out, see which program really runs, switch symlinks safely in a practice folder,
-watch a crashing build, and try the pieces a deploy script needs: refusing bad input, waiting for a
+watch a build that runs but doesn't work, and try the pieces a deploy script needs: refusing bad input, waiting for a
 health check, and writing a log.
 
 Press **Run it** to try each command in the terminal on the right.
@@ -148,35 +148,48 @@ temporary name and renames it over `current`: the same two steps. Older versions
 first, which is why many deploy scripts do the two steps themselves. The check of this lab watches
 your deploy script the same way.
 
-## A crashing build
+## A build that runs but doesn't work
 
 `systemctl is-active` says whether systemd thinks a service runs. That's not the same as "it
 works". Start the broken 1.2.0 program as a temporary service with `systemd-run` (as in lab 2.4),
-restarted 2 seconds after each crash, like `hello.service`:
+on port 8097 so it doesn't get in hello's way:
 
 ```run
-sudo systemd-run --unit=crashy -p DynamicUser=yes -p Restart=on-failure -p RestartSec=2 /opt/hello/releases/1.2.0/app && systemctl is-active crashy
+sudo systemd-run --unit=broken -p DynamicUser=yes -p Environment=PORT=8097 /opt/hello/releases/1.2.0/app && systemctl is-active broken
 ```
 
-`active`, right after the start. Now ask once a second for six seconds:
+`active`. Ask a few more times, once a second:
 
 ```run
-for i in 1 2 3 4 5 6; do echo "$(systemctl is-active crashy)"; sleep 1; done
+for i in 1 2 3 4; do echo "$(systemctl is-active broken)"; sleep 1; done
 ```
 
-Sometimes `active`, sometimes `activating`: it runs for 2 seconds, crashes, and systemd starts it
-again 2 seconds later, over and over. Its log shows why:
+Still `active`: the process runs and doesn't crash. Now ask the app itself. `-w '%{http_code}'`
+prints the HTTP status code (200 means OK, 5xx means a server error):
 
 ```run
-journalctl -u crashy -n 8 --no-pager
+curl -s -m 2 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8097/health; curl -s -m 2 http://127.0.0.1:8097/health; echo
+```
+
+`503 Service Unavailable`: the app is up, but says it can't serve. `curl -f` turns such an answer
+into an error, so its exit code tells a script the same thing:
+
+```run
+curl -fs -m 2 http://127.0.0.1:8097/health; echo "exit code $?"
+```
+
+The service log says why:
+
+```run
+journalctl -u broken -n 6 --no-pager
 ```
 
 ```run
-sudo systemctl stop crashy
+sudo systemctl stop broken
 ```
 
-A script that checked `is-active` right after the restart would have called 1.2.0 a success. Ask
-the app itself: its `/health` page.
+A script that trusted `is-active` would have called 1.2.0 a success. Ask the app itself: its
+`/health` page.
 
 ```quiz
 How does a deploy script know the new release works?

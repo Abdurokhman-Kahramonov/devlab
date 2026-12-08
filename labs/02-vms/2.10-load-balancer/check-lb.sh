@@ -121,6 +121,19 @@ trap cleanup EXIT
 trap 'exit 1' TERM HUP INT
 remove_blocks # left by a check that was killed halfway
 
+# Rules of the learner's own (from trying the TUTORIAL's iptables commands on web1's address) are
+# not touched, but they change what the requests below see: say so.
+OWN_RULES=""
+if command -v iptables >/dev/null && [ -n "$WEB1_IPS" ]; then
+  for ip in $WEB1_IPS; do
+    OWN_RULES+=$(iptables -w 5 -S OUTPUT 2>/dev/null | grep -F -- "-d $ip/32" |
+      grep -E -- '-j (DROP|REJECT)' | grep -vF -- "$TAG" | sed 's/^-A /-D /')
+  done
+fi
+while IFS= read -r rule; do
+  [ -z "$rule" ] || info "lb's firewall has a rule of your own that blocks web1; the check leaves it, so lb can't reach web1 (remove it: sudo iptables $rule)"
+done <<<"$OWN_RULES"
+
 # When nginx last read its configuration (its newest worker process started then): files changed
 # after that, and devlab's address list (/etc/hosts) written after that, are not in use yet.
 LOADED_AT=0
@@ -173,6 +186,8 @@ for server in web1 web2; do
     # With failed requests (502/504) nginx did try; the lines about them say why.
     [ "$N_OTHER" = 0 ] || continue
     info "$server answers lb directly on port 8080, but nginx sent it none of the requests (is it in the upstream? ip_hash or hash send one visitor always to the same server)"
+  elif [ "$server" = web1 ] && [ -n "$OWN_RULES" ]; then
+    info "web1 doesn't answer lb on port 8080: your own firewall rule above blocks it"
   else
     info "$server doesn't answer lb on port 8080 (is go-hello.service on $server running? sudo systemctl status go-hello there)"
   fi
@@ -201,6 +216,8 @@ if ! command -v iptables >/dev/null; then
   NOT_CHECKED=" (not checked: iptables is missing on lb; click Reset)"
 elif [ -z "$WEB1_IPS" ]; then
   NOT_CHECKED=" (not checked: lb can't find web1's address, getent hosts web1)"
+elif [ -n "$OWN_RULES" ]; then
+  NOT_CHECKED=" (not checked: your own firewall rule blocks web1, see above)"
 elif [ "$SEEN_ANY" = 0 ]; then
   NOT_CHECKED=" (not checked: no request reached web1 or web2 through lb)"
 elif [ "$SEEN_WEB2" = 0 ] && ! direct web2; then
@@ -239,7 +256,7 @@ if [ -z "$NOT_CHECKED" ]; then
       "[ $N_WEB2 = 10 ] && [ $SLOW = 0 ]"
     info "request times in seconds:$TIMES"
     if [ "$SLOW" -gt 0 ]; then
-      info "a request waited 3 s or more: nginx waits for a silent server's connection for proxy_connect_timeout (60 s unless you set it) before it tries the next one"
+      info "a request waited 3 s or more: nginx waits for a silent server's connection for proxy_connect_timeout (60 s unless you set it) before it tries the next one; with keepalive connections to the upstream, a request sent on a connection that was already open waits proxy_read_timeout (also 60 s) instead"
     fi
     if [ "$N_OTHER" -gt 0 ]; then
       info "$N_OTHER of $N_SENT requests got no proper answer:$OTHERS"
