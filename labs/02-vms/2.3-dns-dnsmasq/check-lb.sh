@@ -44,12 +44,24 @@ if [ -z "$LB_IP" ]; then
   finish
 fi
 if [ -n "$WEB1_IP" ]; then
+  # Only an address counts (dig prints its errors on stdout).
+  WEB1_ANSWER=$(dig +short +time=2 +tries=1 @"$LB_IP" web1.lab.internal A 2>/dev/null |
+    grep -E '^[0-9.]+$' | tail -n 1)
+  export WEB1_ANSWER
+  # dnsmasq reads /etc/hosts when it starts; devlab rewrites the file when addresses change.
+  case "$WEB1_ANSWER" in
+    "" | "$WEB1_IP") ;;
+    *) info "dnsmasq answered web1.lab.internal with $WEB1_ANSWER, but web1 is now $WEB1_IP: the machines got new addresses; restart dnsmasq so it reads /etc/hosts again (see the README)" ;;
+  esac
   check "dnsmasq on lb's address ($LB_IP) answers web1.lab.internal with web1's address ($WEB1_IP)" \
-    'test "$(dig +short +time=2 +tries=1 @"$LB_IP" web1.lab.internal A)" = "$WEB1_IP"'
+    'test "$WEB1_ANSWER" = "$WEB1_IP"'
 else
   check "dnsmasq answers web1.lab.internal (devlab could not find web1 in lb's /etc/hosts block)" \
     'false'
 fi
+# The alias, asked on lb itself; with a CNAME the address is the last line.
+check "dnsmasq on lb's address answers shop.lab.internal with lb's address ($LB_IP)" \
+  'test "$(dig +short +time=2 +tries=1 @"$LB_IP" shop.lab.internal A | tail -n 1)" = "$LB_IP"'
 
 # While lb answers the unknown name, tcpdump records every DNS question lb sends to any other
 # server (dnsmasq's upstream is usually systemd-resolved on 127.0.0.53). The name must not be among
@@ -70,7 +82,7 @@ check "lb answers an unknown name (nope.lab.internal) with NXDOMAIN (\"no such n
   'grep -q "status: NXDOMAIN" "$WORK/dig.txt"'
 check "lb doesn't pass lab.internal questions on to another DNS server" \
   'grep -q "status: " "$WORK/dig.txt" && grep -q "listening on" "$WORK/tcpdump.err" \
-    && ! grep -aq "${NOPE%%.*}" "$WORK/forwarded.txt"'
+    && ! grep -aqi "${NOPE%%.*}" "$WORK/forwarded.txt"'
 trap - EXIT
 cleanup
 finish

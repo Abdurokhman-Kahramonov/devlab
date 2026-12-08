@@ -33,13 +33,15 @@ loopback_only() {
   pid=$(grep -o 'pid=[0-9]*' <<<"$lines" | head -n 1 | cut -d= -f2)
   if [ -z "$pid" ] || ! grep -q "/$unit\.service$" "/proc/$pid/cgroup"; then return 1; fi
   curl -fs -m 5 "http://127.0.0.1:$port/health" >/dev/null || return 1
-  if [ -n "$WEB1_IP" ]; then
-    ! curl -s -m 5 -o /dev/null "http://$WEB1_IP:$port/"
-  fi
+  ! curl -s -m 5 -o /dev/null "http://$WEB1_IP:$port/"
 }
 # GET PATH through nginx on port 80 with the given Host header.
 via_nginx() { curl -fs -m 5 -H "Host: $1" "http://127.0.0.1$2"; }
 export -f unit_pids not_root loopback_only via_nginx
+# A name no server block claims. nginx gives it to the port's default_server, or else to the first
+# block it read (files in name order): without the stock site or a catch-all, that is go's block.
+OTHER_HOST=other-$RANDOM.lab.internal
+export OTHER_HOST
 
 # Units whose main process the check killed; the EXIT trap starts any that didn't come back, so
 # the learner's apps keep running and Check can be clicked again.
@@ -87,13 +89,15 @@ for unit in go-hello py-hello; do
       && systemctl is-active --quiet $unit.service"
   check "$unit.service doesn't run as root" "not_root $unit"
 done
-if [ -z "$WEB1_IP" ]; then
-  info "devlab could not find web1's network address, so it only checked the listening sockets"
+if [ -n "$WEB1_IP" ]; then
+  check "go-hello listens on 127.0.0.1:9001 only (not on web1's address, $WEB1_IP)" \
+    'loopback_only go-hello 9001'
+  check "py-hello listens on 127.0.0.1:9002 only (not on web1's address, $WEB1_IP)" \
+    'loopback_only py-hello 9002'
+else
+  check "go-hello and py-hello listen on 127.0.0.1 only (devlab could not find web1's address)" \
+    'false'
 fi
-check "go-hello listens on 127.0.0.1:9001 only (not on web1's network address)" \
-  'loopback_only go-hello 9001'
-check "py-hello listens on 127.0.0.1:9002 only (not on web1's network address)" \
-  'loopback_only py-hello 9002'
 check "the nginx configuration has no errors (nginx -t)" 'nginx -t'
 check "port 80 with Host go.lab.internal answers from go-hello" \
   'via_nginx go.lab.internal / | grep -q "^Hello from go-hello"'
@@ -102,6 +106,10 @@ check "port 80 with Host py.lab.internal answers from py-hello" \
 check "go.lab.internal/health and py.lab.internal/health answer UP through nginx" \
   'via_nginx go.lab.internal /health | jq -e ".status == \"UP\"" \
     && via_nginx py.lab.internal /health | jq -e ".status == \"UP\""'
+# Any answer is fine (the stock page, a 404, a closed connection), as long as no app gives it.
+check "port 80 with any other name (Host: $OTHER_HOST) reaches neither app" \
+  'systemctl is-active --quiet nginx \
+    && ! curl -s -m 5 -H "Host: $OTHER_HOST" http://127.0.0.1/ | grep -qE "^Hello from (go|py)-hello"'
 
 # Last, because they kill the apps (the trap restarts any that stay down).
 restart_test go-hello 9001

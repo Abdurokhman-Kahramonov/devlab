@@ -13,8 +13,10 @@ source files/reset-resolver.sh
 if dpkg -s dnsmasq >/dev/null 2>&1 || test -e /etc/dnsmasq.d; then
   echo "Removing dnsmasq left from an earlier attempt..."
   systemctl disable --now dnsmasq >/dev/null 2>&1 || true
+  # set -e stops setup here if the purge fails, so the files below are only removed once the
+  # package is gone (as for nginx below).
   DEBIAN_FRONTEND=noninteractive apt-get purge -y -q -o DPkg::Lock::Timeout=300 --autoremove \
-    dnsmasq || true
+    dnsmasq
   rm -rf /etc/dnsmasq.d /etc/dnsmasq.conf /etc/default/dnsmasq
 fi
 # A dnsmasq started by hand (outside systemd) would still hold port 53.

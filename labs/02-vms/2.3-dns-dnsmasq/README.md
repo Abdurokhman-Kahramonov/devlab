@@ -18,8 +18,7 @@ small page. dnsmasq, a small DNS server, isn't installed yet.
    and nobody outside knows them.
 5. Don't fight **systemd-resolved** over port 53. systemd-resolved is Ubuntu's own resolver: it
    listens on `127.0.0.53` port 53 and answers every lookup lb itself makes. It keeps running and
-   keeps answering. (Right after the install, dnsmasq fails to start. Find out why; that is part of
-   the lesson.)
+   keeps answering. (Right after the install, dnsmasq fails to start; the tutorial shows why.)
 6. On **web1**, send questions about `lab.internal` names to lb's dnsmasq with a **drop-in** for
    systemd-resolved (a small extra file in `/etc/systemd/resolved.conf.d/`). Don't add the names to
    web1's `/etc/hosts`: the point of DNS is that only lb knows them.
@@ -29,14 +28,15 @@ On **lb**:
 - dnsmasq is enabled (starts at boot) and running.
 - systemd-resolved still runs and answers on `127.0.0.53`.
 - `dig @LB_ADDRESS web1.lab.internal` (lb's network address, not `127.0.0.1`) answers with web1's
-  address.
+  address, and `dig @LB_ADDRESS shop.lab.internal` ends with lb's address.
 - An unknown name like `nope.lab.internal` gets the status `NXDOMAIN` ("no such name"), and lb
   doesn't pass the question on to another DNS server. To see this, the check watches lb's DNS
   traffic with `tcpdump` while it asks.
 
 On **web1**:
 - `web1.lab.internal` resolves to web1's address and `shop.lab.internal` to lb's address
-  (`getent hosts NAME`), through lb's DNS, not through web1's `/etc/hosts`.
+  (`getent hosts NAME`), through lb's DNS, not through web1's `/etc/hosts`. The check watches with
+  `tcpdump` that web1 really sends these questions to lb (not to a DNS server of its own).
 - `curl http://shop.lab.internal/` on web1 shows lb's page.
 
 devlab writes the lab machines' names and addresses into each machine's `/etc/hosts` at every

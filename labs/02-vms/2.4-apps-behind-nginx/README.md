@@ -24,6 +24,7 @@ Both answer `/` with `Hello from … on web1` and `/health` with `{"status":"UP"
 4. nginx on port 80 sends requests for the name `go.lab.internal` to go-hello and for
    `py.lab.internal` to py-hello. Each name gets its own **server block** (nginx picks the block
    whose `server_name` matches the `Host` header of the request; this is called a **virtual host**).
+   A request for any other name must reach neither app.
 
 Put `HOST` into the unit itself: a service doesn't get the variables of your shell, and without
 `HOST` go-hello listens on every address.
@@ -35,12 +36,14 @@ send: `curl -H 'Host: go.lab.internal' http://127.0.0.1/`.
 - `go-hello.service` and `py-hello.service` are enabled (start at boot) and running.
 - No process of either service runs as root.
 - go-hello listens on `127.0.0.1:9001` only and py-hello on `127.0.0.1:9002` only. The check reads
-  the listening sockets (`ss`) and tries both ports on web1's network address (`hostname -I`),
-  where they must not answer.
+  the listening sockets (`ss`) and tries both ports on web1's network address (the `inet` address
+  of `eth0` or `ens3` in `ip -4 addr`), where they must not answer.
 - `sudo nginx -t` finds no errors.
 - Port 80 with `Host: go.lab.internal` answers `Hello from go-hello …`, and with
   `Host: py.lab.internal` answers `Hello from py-hello …`; `/health` answers `UP` through nginx for
   both names.
+- Port 80 with any other name (the check makes one up, like `Host: other-123.lab.internal`) answers
+  without reaching either app: no `Hello from go-hello` or `Hello from py-hello`.
 - After `kill -9` of its main process, each app answers again within 15 seconds. The check does
   this to both apps; if one doesn't come back, the check starts it again afterwards.
 

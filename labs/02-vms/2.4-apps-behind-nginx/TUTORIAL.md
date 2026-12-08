@@ -221,6 +221,9 @@ curl -s -H 'Host: blu.practice.test' http://127.0.0.1:8081/
 
 `red site`: no block claimed `blu.practice.test`, so the default one answered. A typo in a
 `server_name` looks the same from outside: the request lands on the wrong site, without any error.
+And if no block is marked `default_server`, the first one nginx read gets every unknown name. On
+port 80 the stock site is the default; remove it without adding a catch-all of your own (a
+`default_server` block that answers `return 404;`), and the first app's site answers for any name.
 
 ```quiz
 Port 80 has the stock site (`default_server`) and a block with `server_name go.lab.intenral;`. A request asks for `go.lab.internal`. What answers?

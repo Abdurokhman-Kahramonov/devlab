@@ -13,8 +13,9 @@ local=/lab.internal/
 # The alias.
 cname=shop.lab.internal,lb.lab.internal
 # Listen on each of lb's addresses separately instead of "every address": systemd-resolved keeps
-# 127.0.0.53:53 and dnsmasq takes 127.0.0.1:53 and lb's network address.
-bind-interfaces
+# 127.0.0.53:53 and dnsmasq takes 127.0.0.1:53 and lb's network address. bind-dynamic (not
+# bind-interfaces) also picks up an address that appears after dnsmasq started, as after a boot.
+bind-dynamic
 CONF
 
 systemctl enable dnsmasq

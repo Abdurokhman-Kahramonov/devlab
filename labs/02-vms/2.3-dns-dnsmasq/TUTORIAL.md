@@ -103,12 +103,15 @@ There are two ways out. You could switch systemd-resolved's listener off, but Ub
 there: lb's own lookups would then go around it, and anything set up to ask `127.0.0.53` gets no
 answer. That is fighting it. Or tell dnsmasq to listen on each of the machine's addresses **one by
 one**: `bind-interfaces`. lb's own addresses are `127.0.0.1` and its network address; `127.0.0.53`
-isn't one of them, so both programs fit. (`listen-address=` picks the addresses yourself;
-`bind-dynamic` works like `bind-interfaces` and also picks up addresses that appear later.)
+isn't one of them, so both programs fit. One catch: `bind-interfaces` takes only the addresses the
+machine has when dnsmasq starts. Right after a boot the network address may come a moment later,
+and dnsmasq would never listen on it. `bind-dynamic` works the same way and also picks up
+addresses that appear later, so a service should use that one. (`listen-address=` picks the
+addresses, together with one of these two; on its own it still opens the wildcard socket.)
 
 ```quiz
 dnsmasq fails with "Address already in use" next to systemd-resolved. Which fix lets both run side by side?
-- [x] Make dnsmasq listen on lb's addresses one by one (`bind-interfaces`)
+- [x] Make dnsmasq listen on lb's addresses one by one (`bind-dynamic` or `bind-interfaces`)
 - [ ] Stop systemd-resolved
 - [ ] Reinstall dnsmasq
 ```
@@ -300,7 +303,7 @@ sudo rm /etc/practice-hosts /var/log/practice-dns.log
 | `domain=` + `expand-hosts` | Names from `/etc/hosts` also answer with the domain |
 | `local=/DOMAIN/` | Answer this domain locally, never pass it on |
 | `cname=ALIAS,TARGET` | An alias |
-| `bind-interfaces` | Listen on each address one by one |
+| `bind-dynamic` | Listen on each address one by one, also on addresses that appear later |
 | `resolvectl status` / `resolvectl query NAME` | What systemd-resolved uses, and a test lookup |
 
 Press **Go to practice**.
