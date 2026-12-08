@@ -122,13 +122,18 @@ trap 'exit 1' TERM HUP INT
 remove_blocks # left by a check that was killed halfway
 
 # Rules of the learner's own (from trying the TUTORIAL's iptables commands on web1's address) are
-# not touched, but they change what the requests below see: say so.
+# not touched, but they change what the requests below see: say so. Only rules that hit go-hello's
+# port: no port given, or 8080 (also in a --dports list); a rule for port 22 doesn't matter here.
 OWN_RULES=""
 if command -v iptables >/dev/null && [ -n "$WEB1_IPS" ]; then
   for ip in $WEB1_IPS; do
     OWN_RULES+=$(iptables -w 5 -S OUTPUT 2>/dev/null | grep -F -- "-d $ip/32" |
-      grep -E -- '-j (DROP|REJECT)' | grep -vF -- "$TAG" | sed 's/^-A /-D /')
+      grep -E -- '-j (DROP|REJECT)' | grep -vF -- "$TAG" |
+      awk '!/--dport/ || /--dports? ([0-9]+,)*8080(,| |$)/' |
+      sed 's/^-A /-D /')$'\n'
   done
+  # Drop the empty lines: with no rule of the learner's own, OWN_RULES must be empty.
+  OWN_RULES=$(grep -v '^$' <<<"$OWN_RULES")
 fi
 while IFS= read -r rule; do
   [ -z "$rule" ] || info "lb's firewall has a rule of your own that blocks web1; the check leaves it, so lb can't reach web1 (remove it: sudo iptables $rule)"

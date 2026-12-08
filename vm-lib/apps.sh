@@ -4,7 +4,9 @@
 #
 # Both come from the pinned apps-v0.2.0 GitHub Release, checked against SHA-256 (D4). The helpers
 # only put the files in place (owned by root, readable by all); creating the user, the systemd unit
-# and the nginx site is the learner's job in the labs. A download that already verifies is kept.
+# and the nginx site is the learner's job in the labs that teach it. Labs that start where an
+# earlier one ended use the finished pieces below (2.10's go-hello unit and lb site, for 2.11).
+# A download that already verifies is kept.
 # Every step returns on failure by itself, so the helpers are safe even in `if` / `||`, where
 # bash ignores `set -e`. The target dir must be root-owned (it is, by default): curl and chmod
 # run as root there.
@@ -66,4 +68,56 @@ devlab_install_py_hello() {
   tar -xzf "$tarball" -C "$dir" --no-same-owner app.py requirements.txt || return 1
   chown root:root "$dir/app.py" "$dir/requirements.txt" &&
     chmod 644 "$dir/app.py" "$dir/requirements.txt"
+}
+
+# devlab_go_hello_unit: go-hello.service for /opt/go-hello/go-hello on port 8080, every interface
+# (lab 2.10's web servers). Writes the unit and reloads systemd; doesn't enable or start it.
+devlab_go_hello_unit() {
+  cat >/etc/systemd/system/go-hello.service <<'UNIT' || return 1
+[Unit]
+Description=go-hello demo app (answers with this machine's name)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=PORT=8080
+ExecStart=/opt/go-hello/go-hello
+DynamicUser=yes
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chmod 644 /etc/systemd/system/go-hello.service && systemctl daemon-reload
+}
+
+# devlab_hello_lb_site: lab 2.10's finished nginx site on lb (nginx installed): an upstream with
+# web1 and web2 as the default site for port 80, failing over within about a second. Replaces the
+# stock site, checks the configuration and restarts nginx.
+devlab_hello_lb_site() {
+  cat >/etc/nginx/sites-available/hello-lb <<'SITE' || return 1
+upstream hello_backends {
+    server web1:8080 max_fails=1 fail_timeout=10s;
+    server web2:8080 max_fails=1 fail_timeout=10s;
+}
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    location / {
+        proxy_pass http://hello_backends;
+        proxy_connect_timeout 1s;
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        include proxy_params;
+    }
+}
+SITE
+  rm -f /etc/nginx/sites-enabled/default
+  ln -sfn /etc/nginx/sites-available/hello-lb /etc/nginx/sites-enabled/hello-lb || return 1
+  nginx -t || return 1
+  # A restart, not a reload: on one vCPU the new workers of a reload need a moment to take over.
+  systemctl restart nginx
 }
