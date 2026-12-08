@@ -20,7 +20,10 @@ export ANSWERS LOG MNT
 # to mount it; not the snapshot mounted in its place) and its own lvs lines show a snapshot (attr
 # starting with s, S while merging) whose origin is app. A log from an older upgrade-app has only
 # "RUN|time|source": then the source name must be vgdata/app's.
+# ON_APP is awk source text, always expanded quoted; exported for check's bash -c.
+# shellcheck disable=SC2089
 ON_APP='function on_app_run() { return NF >= 5 ? ($4 != "" && $4 == $5) : ($3 == "/dev/mapper/vgdata-app") }'
+# shellcheck disable=SC2090
 export ON_APP
 upgrade_with_snapshot() {
   awk -F'|' "$ON_APP"'
