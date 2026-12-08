@@ -1,0 +1,29 @@
+id: 2.9-deploy-rollback
+module: 2
+order: 9
+title:
+  en: A deploy script that rolls back by itself
+  uz: O'zi orqaga qaytaradigan deploy skripti
+difficulty: hard
+minutes: 45
+requires: [1.5-bash-backup-script, 2.4-apps-behind-nginx]
+profile: lite
+vms: [web1]
+setup:
+  on: web1
+  script: setup.sh
+  timeoutSeconds: 600
+# The check runs deploy five times (at most 90 + 90 + 90 + 30 + 30 s, each + 5 s to kill it) and
+# starts a release itself before each step and in its trap (at most 30 s each, five times): 505 s
+# when everything hangs. About 70 s for a working script (each deploy 1.2.0 waits 30 s).
+check:
+  on: web1
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the app
+    vm: web1
+    port: 8080
+    path: /
+tags: [bash, deploy, symlink, rollback, systemd, health-check]
