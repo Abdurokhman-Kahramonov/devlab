@@ -37,8 +37,8 @@ so it never clashes with a real domain).
 | 2.2-reverse-proxy-shop | web1 | medium / 30 | 2.1, 1.6 | shop installed as `shop.service`, listening on all interfaces :8080; nginx installed with the stock site | Proxy `:80` → shop; pass `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`; make shop listen on 127.0.0.1 only (`SERVER_ADDRESS` in a unit drop-in); friendly maintenance page for 502/503/504 | `/api/products` via :80 returns the product JSON; :8080 answers on 127.0.0.1 but not on web1's address; `nginx -t` OK; the request nginx passes to shop (one request captured on `lo` with tcpdump) carries the visitor's `Host`, `X-Real-IP`/`X-Forwarded-For` = the client address and `X-Forwarded-Proto: http`; with shop stopped (by the check), :80 returns 502/503 with the maintenance page text, then shop is started again |
 | 2.3-dns-dnsmasq | lb, web1 | medium / 35 | 1.9 | lb runs nginx with a small "lb" page; dnsmasq not installed | On lb: install dnsmasq, serve `lab.internal` from `/etc/hosts` (`domain`, `expand-hosts`, `local=`), alias `shop.lab.internal` → lb, without fighting systemd-resolved over port 53. On web1: send `~lab.internal` queries to lb (resolved drop-in) | lb: dnsmasq enabled + active; systemd-resolved still owns `127.0.0.53:53` and answers; `dig @lb web1.lab.internal` = web1's IP; `dig @lb shop.lab.internal` ends with lb's IP; an unknown `nope-N.lab.internal` is NXDOMAIN and not forwarded (tcpdump sees no question for it leave lb). web1: `getent hosts web1.lab.internal` and `shop.lab.internal` resolve to the right IPs through DNS (no `lab.internal` names in web1's `/etc/hosts`), and tcpdump sees web1 send those questions to lb; `curl http://shop.lab.internal/` shows the lb page; INFO lines for stale addresses and for a setting made only with `resolvectl` |
 | 2.4-apps-behind-nginx | web1 | medium / 40 | 2.2 | go-hello binary in `/opt/go-hello`, py-hello in `/opt/py-hello` (Flask + gunicorn from apt), nginx installed (D22) | Write `go-hello.service` (127.0.0.1:9001) and `py-hello.service` (gunicorn, 127.0.0.1:9002), not as root, restart on failure; two nginx server blocks `go.lab.internal` / `py.lab.internal` | both units enabled + active, not root, listening on 127.0.0.1 only; `curl -H 'Host: go.lab.internal' localhost/` answers "go-hello", same for py; `/health` UP through nginx; any other name (`Host: other-N.lab.internal`) reaches neither app; go-hello and py-hello are each back within 15 s after `kill -9` (the trap starts one that stays down) |
-| 2.5-backups-restic | web1 | medium / 35 | 1.5 | App data in `/srv/appdata`; a separate 500 MB "backup disk" at `/backup` (loop, like 1.2); an old restic repo `/backup/old-repo` (password given) whose snapshot holds `contracts/2025-annual.pdf`, which is missing on disk | `restic init` a repo at `/backup/restic` (password file `/root/.restic-password`, mode 600); write `/usr/local/bin/backup.sh` (backup `/srv/appdata`, then `forget --keep-daily 7 --keep-weekly 4 --prune`, non-zero exit on failure); cron daily 02:30; restore the lost contract from the old repo | repo valid with the password file (mode 600, root); cron entry runs `backup.sh` at 02:30; the check runs `backup.sh` with cron's bare environment (`env -i PATH=/usr/bin:/bin`): exit 0, a new snapshot appears that contains a marker file the check just created, and restoring it gives the same bytes; script has a `forget` policy; restored contract matches its SHA-256 |
-| 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran and its log shows `before-upgrade` existed at that moment; `/srv/app` data matches the original checksums; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; the snapshot is gone (merged) |
+| 2.5-backups-restic | web1 | medium / 35 | 1.5 | App data in `/srv/appdata`; a separate 500 MB "backup disk" at `/backup` (loop, like 1.2); an old restic repo `/backup/old-repo` (password given) whose snapshot holds `contracts/2025-annual.pdf`, which is missing on disk | `restic init` a repo at `/backup/restic` (password file `/root/.restic-password`, mode 600); write `/usr/local/bin/backup.sh` (backup `/srv/appdata`, then `forget --keep-daily 7 --keep-weekly 4 --prune`, non-zero exit on failure); cron daily 02:30; restore the lost contract from the old repo | repo valid with the password file (root, no group/other bits); cron (root's crontab, `/etc/crontab` or a `/etc/cron.d` file cron accepts) runs `backup.sh` as root at 02:30; the check runs `backup.sh` with a bare cron environment (`env -i HOME=/root LOGNAME=root SHELL=/bin/sh PATH=/usr/bin:/bin`, no stdin) in a private mount namespace, on a copy of the repo: exit 0, a new snapshot appears that contains a marker file the check just created, and restoring it gives the same bytes; the restic commands it really runs (a wrapper over the binary) include `forget --keep-daily 7 --keep-weekly 4` and a prune; a second run with the repo hidden exits non-zero; restored contract matches the signed version's SHA-256 |
+| 2.6-snapshot-rollback | web1 | hard / 35 | 1.2 | A loop-backed LVM volume group `vgdata`, LV `app` mounted at `/srv/app` (app files + checksums), free space for a snapshot; `/usr/local/bin/upgrade-app` (a "migration" that ruins the data; it logs `lvs` at run time) and `app-selfcheck` (D20) | Take an LVM snapshot `before-upgrade`, run `upgrade-app`, see `app-selfcheck` fail, roll back with `lvconvert --merge` (unmount, merge, remount) | `upgrade-app` ran on `vgdata/app` itself and its log shows a snapshot of it existed at that moment; `/srv/app` data matches the original checksums and nothing the upgrade added is left; `app-selfcheck` passes; `/srv/app` is mounted from `vgdata/app`; no snapshot of `app` is left and no merge is waiting; the files are the originals (inode numbers + change times from setup), not copies |
 | 2.7-postgres-remote | db, web1 | medium / 40 | 2.2 | web1: shop as `shop.service` with `/etc/shop/shop.env` (`DB_URL=jdbc:postgresql://db:5432/shop`, `DB_USER=shop`, fixed `DB_PASSWORD` shown in the README, see "Values shared across VMs"), crash-looping (no DB yet); `postgresql-client`. db: nothing installed | On db: install PostgreSQL, create role `shop` (password from the env file) and database `shop` owned by it, listen on the network, `pg_hba` allows only web1 (`scram-sha-256`) | web1: `psql -h db -U shop shop -c 'select 1'` works; shop readiness UP (includes `db`) within 120 s; `/api/products` lists the seed data. db: service enabled + active, listens on a non-loopback address; `shop` owns `shop`; `pg_hba_file_rules` has no `trust` host rule and no `0.0.0.0/0` / `all` address for `shop`; `products` table exists in PostgreSQL (Flyway ran) |
 | 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -l`), restore only `orders` with its constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; inserting a new order works (identity OK); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` OIDs unchanged) |
 | 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (crashes at start) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root: `deploy 1.1.0` → 0, `current` → 1.1.0, health OK; `deploy 1.2.0` → non-zero within 90 s, `current` back to 1.1.0, health OK; `deploy 9.9.9` → non-zero, nothing changed; `current` is a symlink; log has a line per attempt |
@@ -307,6 +307,105 @@ disk has ~14 GB free.
        per VM, 6 + 4 PASS lines; 2.4 4 s, both apps active).
        No `run` block changed (only text around them), so the TUTORIAL runs above still hold.
 8. **Labs 2.5, 2.6** (restic, LVM snapshot).
+   *Status (2026-12-08):* labs written; local results below, Module 2 CI job and review pending.
+   Step 8 notes (Windows/HCS, Multipass 1.17, lite):
+   - `LabCycleVmTest` with 2.3 (re-run for the nits below), 2.5 and 2.6: green in 358 s including
+     creating `lb` and `web1`; with the final scripts (VMs existed): green in 264 s (2.3
+     103 s, 2.5 82 s, 2.6 77 s).
+   - **Disks that survive a VM restart.** 2.5's backup disk is an ext4 image loop-mounted from
+     `/etc/fstab` (`loop,nofail`, as 1.2). 2.6's `vgdata` sits on a loop device, which no fstab
+     line can attach before LVM: `devlab-vgdata-disk.service` (before `local-fs-pre.target`) runs
+     `losetup` + `vgchange -ay vgdata`, the fstab line for `/srv/app` has
+     `x-systemd.requires=` on it, and `/etc/modules-load.d` loads `dm-snapshot` at boot (setup also
+     runs `modprobe dm-snapshot`). Tested with `multipass restart web1`: 2.6 with a snapshot taken
+     (snapshot, mount and data back), 2.6 solved (PASS), 2.6 with a delayed merge (the merge runs at
+     boot, then PASS), 2.5 solved (PASS); after every stop/start in `LabCycleVmTest` too.
+   - **2.5 check without side effects.** It runs `backup.sh` twice in a private mount namespace
+     (`unshare -m`), with `env -i HOME=/root LOGNAME=root SHELL=/bin/sh PATH=/usr/bin:/bin` and no
+     stdin: (1) on a copy of `/backup/restic` bind-mounted over it, a marker file in `/srv/appdata`,
+     and a wrapper bind-mounted over the restic binary that logs every restic command the script
+     runs (so the forget policy is read from what ran, not from the script's text; `--keep-daily=7`,
+     `-d 7`, `--prune` or a separate `prune` all count); (2) with an empty read-only tmpfs over the
+     repo, where the script must exit non-zero. `/root/.cache` is a tmpfs in both. The trap removes
+     the marker and the copy. Check twice after solve: same result, 4-5 s each, the real repo's
+     snapshot IDs, file count and size unchanged, no marker or temp folder left.
+   - Deviations from the row (now in the table): the password file passes with no group/other bits
+     (600 or 400); cron counts in root's crontab, `/etc/crontab` or a `/etc/cron.d` file cron accepts
+     (name of letters, digits, `-`, `_`; root's; not group/other-writable; ends with a newline),
+     user root; added "exits non-zero when the backup fails" (task 3 of the README asks for it; a
+     script ending in `echo done` without `set -e` passed everything before); the contract is
+     compared with the signed version (the old repo has a December draft too, and its newest
+     snapshot doesn't have the file, so `restore latest` doesn't work: `restic find`). 2.6: any
+     snapshot whose origin is `app` counts (README asks for `before-upgrade`); added "the files are
+     the originals" (inode numbers and ctimes recorded by setup): data copied back from a tar, or
+     from the mounted snapshot followed by `lvremove`, passed every other line.
+   - Wrong solutions, each failing its own line (others PASS): 2.5 password file 644; `backup.sh`
+     leaning on `RESTIC_*` from root's `.bashrc` (works in `sudo -i`; fails the run line, the
+     snapshot/restore lines, and the forget line with "(not seen: backup.sh stopped with an error
+     before that)"), the same with a program in `/usr/local/bin` (exit 127, INFO with the error); no
+     forget; forget without prune; `echo "backup finished"` last and no `set -e` (non-zero line
+     only); cron at 14:30 (INFO shows the line), `/etc/cron.d/backup.cron` (INFO: cron ignores the
+     dot), learner's crontab (INFO); contract from the December snapshot (INFO: draft) or garbled.
+     `/etc/cron.d/restic-backup` passes. 2.6: upgrade without a snapshot + data back from a tar
+     (snapshot line + originals line, INFO for each); merged but not remounted (mount line; the
+     three data lines say "not checked"); snapshot taken after the upgrade (snapshot line + data
+     lines); merge run while mounted (merge line, INFO "a merge is waiting"; `lvchange -an/-ay`
+     then PASS); copy back from the mounted snapshot + `lvremove` (originals line only).
+   - Found while testing: on Ubuntu, cron jobs get `/etc/environment`'s full `PATH` and `LANG`
+     (cron's PAM config loads `pam_env`), not `/usr/bin:/bin`; what they lack is the shell's own
+     variables. The check keeps the plan's stricter `PATH=/usr/bin:/bin` (the smallest any cron
+     gives); README and TUTORIAL say so honestly. restic 0.16 keeps the **oldest** snapshot too while
+     a `--keep-*` rule has counts left, so `forget --keep-daily 7` on two same-day snapshots keeps
+     both; the TUTORIAL demonstrates `--keep-last 1` instead. LVM's poller looks every 15 s, so a
+     merge that ran at boot (or after `lvchange -ay`) is finalized up to 15 s later: the check waits
+     up to 20 s only while the device-mapper table shows `snapshot-merge`, not for a delayed merge.
+     `dd` into the snapshotted practice volume showed no `Data%` change until flushed
+     (`conv=fsync` in the TUTORIAL). `use_devicesfile=0` on these images, so the loop PV needs no
+     devices-file entry.
+   - Setup run again on a solved/changed VM (no snapshot restore): 2.5 in 8-10 s (restic purged,
+     script, password file and cron jobs gone, backup disk rebuilt, contract missing; every line
+     FAILs); 2.6 in 1-2 s (volume group rebuilt, upgrade log gone; only the upgrade line FAILs, as
+     on a new VM).
+   - Every TUTORIAL `run` block ran as `learner` in one shell (environment variables carry over, as
+     in the terminal), at a 2 s pace: 2.5 36 blocks in 148 s (65 s of it waiting for the cron demo),
+     2.6 27 blocks in 85 s; the lab's check afterwards was unchanged (2.6) and the README route from
+     hint 3 then passed (both labs).
+   - 2.3 nits from PR #34's re-review: `check-lb.sh` compares all `dig` addresses (`sort -u`) with
+     web1's address, and the alias line the same way (was `tail -n 1`); a second web1 address gives
+     its own INFO ("several addresses … only web1's own is right"). Both checks print an INFO when
+     tcpdump never prints "listening on" (tested with `chmod -x /usr/bin/tcpdump`), so the FAIL that
+     follows is explained. 2.3 check twice: same result, 1-2 s per VM.
+   - After code review (PR #35):
+     - shellcheck 0.11 SC1007 on `RUN_RC=  FAIL_RC= …` (one assignment per line now; no other
+       `a= b=` lines in the new scripts).
+     - 2.5 cron: a line in root's crontab with a user field (`30 2 * * * root /usr/local/bin/…`,
+       cron runs a command named `root`) passed; now such lines don't count (the 6th field is a user
+       name that isn't also a command, so `sync; …` still counts) and an INFO explains it.
+     - 2.5 forget: the wrapper no longer `exec`s; it logs `exit code<TAB>arguments`. A forget counts
+       only without `--dry-run`/`-n` and with exit code 0, a prune only with exit code 0; the INFO
+       lists the commands with their exit codes and explains a dry run. Every `type -ap restic`
+       path is wrapped (an INFO for one that isn't a restic binary, e.g. a snap launcher).
+       `/backup/restic` is resolved with `readlink -f` before it is copied and mounted over (a
+       symlinked repo was copied as the link). Leftover markers (and work folders older than
+       10 min) from a killed check are removed first. A run stopped by `timeout 90` gets an INFO and
+       doesn't count as "exits non-zero". INFO (not FAIL) when `backup.sh` can be changed by a user
+       other than root.
+     - 2.6: mounting the snapshot on `/srv/app`, running `upgrade-app` there, `lvremove` and
+       remounting `app` passed every line; now only a log block whose mount source is
+       `/dev/mapper/vgdata-app` and whose own `lvs` lines show a snapshot of `app` counts (INFO names
+       the device it ran on). setup.sh stops with a friendly message when `/srv/app` is busy;
+       `same_files` runs in a subshell in the INFO condition.
+     - Re-tested on a new `web1`: `LabCycleVmTest` 2.5 + 2.6 green in 225 s (2.5 132 s including
+       creating `web1`, 2.6 90 s); with the final scripts (`web1` existed): green in 168 s (2.5 82 s, 2.6 86 s). New cases, each failing only
+       its own line: root crontab with `root` field (INFO); `forget … --prune --dry-run` (INFO);
+       `forget … --group-by nonsense || true` (exit code 1 shown); 2.6 upgrade on the mounted
+       snapshot (INFO). Accepted: `sync; backup.sh` in root's crontab, a separate `restic prune`,
+       `/backup/restic` as a symlink (real repo unchanged, 6 files before and after), a leftover
+       marker (removed). `backup.sh` owned by learner: INFO only. A hanging script: both runs stop
+       at 90 s with an INFO each, check 182 s (lab timeout 240 s). Busy `/srv/app` on a setup
+       re-run: "Can't unmount /srv/app … cd ~ … fuser -vm". All earlier wrong cases re-run: same
+       results. Check twice after solve: same result (2.5 4-5 s, 2.6 0-1 s), real repo's snapshot
+       IDs unchanged, no work folders left; after `multipass restart` both checks still PASS.
 9. **Labs 2.7, 2.8** + `vm-lib/postgres.sh` (PostgreSQL).
 10. **Labs 2.9, 2.10** (deploy script; 3-VM load balancer).
 11. **Labs 2.11, 2.12** (hardening on 3 VMs; boss incident).

@@ -1,0 +1,22 @@
+id: 2.6-snapshot-rollback
+module: 2
+order: 6
+title:
+  en: Snapshot before a risky change
+  uz: Xavfli o'zgarishdan oldin snapshot
+difficulty: hard
+minutes: 35
+requires: [1.2-disk-full]
+profile: lite
+vms: [web1]
+setup:
+  on: web1
+  script: setup.sh
+  timeoutSeconds: 300
+check:
+  on: web1
+  script: check.sh
+  timeoutSeconds: 90
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [lvm, snapshot, rollback, mount]

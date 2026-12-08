@@ -44,13 +44,15 @@ if [ -z "$LB_IP" ]; then
   finish
 fi
 if [ -n "$WEB1_IP" ]; then
-  # Only an address counts (dig prints its errors on stdout).
+  # Only addresses count (dig prints its errors on stdout), and all of them: the answer must be
+  # exactly web1's address, not a list that happens to end with it.
   WEB1_ANSWER=$(dig +short +time=2 +tries=1 @"$LB_IP" web1.lab.internal A 2>/dev/null |
-    grep -E '^[0-9.]+$' | tail -n 1)
+    grep -E '^[0-9.]+$' | sort -u | paste -sd ' ')
   export WEB1_ANSWER
   # dnsmasq reads /etc/hosts when it starts; devlab rewrites the file when addresses change.
-  case "$WEB1_ANSWER" in
-    "" | "$WEB1_IP") ;;
+  case " $WEB1_ANSWER " in
+    "  " | " $WEB1_IP ") ;;
+    *" $WEB1_IP "*) info "dnsmasq answered web1.lab.internal with several addresses ($WEB1_ANSWER); only web1's own, $WEB1_IP, is right: look for another web1 line in lb's /etc/hosts or an address= line for it" ;;
     *) info "dnsmasq answered web1.lab.internal with $WEB1_ANSWER, but web1 is now $WEB1_IP: the machines got new addresses; restart dnsmasq so it reads /etc/hosts again (see the README)" ;;
   esac
   check "dnsmasq on lb's address ($LB_IP) answers web1.lab.internal with web1's address ($WEB1_IP)" \
@@ -59,9 +61,10 @@ else
   check "dnsmasq answers web1.lab.internal (devlab could not find web1 in lb's /etc/hosts block)" \
     'false'
 fi
-# The alias, asked on lb itself; with a CNAME the address is the last line.
+# The alias, asked on lb itself. A CNAME line may come first; the addresses must be exactly lb's.
 check "dnsmasq on lb's address answers shop.lab.internal with lb's address ($LB_IP)" \
-  'test "$(dig +short +time=2 +tries=1 @"$LB_IP" shop.lab.internal A | tail -n 1)" = "$LB_IP"'
+  'test "$(dig +short +time=2 +tries=1 @"$LB_IP" shop.lab.internal A 2>/dev/null |
+    grep -E "^[0-9.]+\$" | sort -u | paste -sd " ")" = "$LB_IP"'
 
 # While lb answers the unknown name, tcpdump records every DNS question lb sends to any other
 # server (dnsmasq's upstream is usually systemd-resolved on 127.0.0.53). The name must not be among
@@ -73,6 +76,9 @@ for _ in $(seq 50); do
   grep -q 'listening on' "$WORK/tcpdump.err" && break
   sleep 0.1
 done
+if ! grep -q 'listening on' "$WORK/tcpdump.err"; then
+  info "devlab could not watch lb's DNS traffic (tcpdump didn't start), so it can't tell whether lb passes questions on"
+fi
 dig +time=3 +tries=1 @"$LB_IP" "$NOPE" A >"$WORK/dig.txt" 2>&1 || true
 # Give a forwarded question time to show up.
 sleep 1
