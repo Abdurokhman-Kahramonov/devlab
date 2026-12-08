@@ -1,0 +1,19 @@
+[Unit]
+Description=devlab shop
+Wants=network-online.target
+After=network-online.target
+# Don't restart Java forever when something it needs is missing: after 5 failed starts within
+# 10 minutes, systemd gives up and leaves the service "failed".
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=shop
+EnvironmentFile=/etc/shop/shop.env
+Environment=LOG_FORMAT=plain
+ExecStart=/usr/bin/java -jar /opt/shop/shop.jar
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
