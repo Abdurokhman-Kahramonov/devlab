@@ -28,7 +28,10 @@ for _ in $(seq 300); do
   fi
   sleep 1
 done
-curl -fsS -m 5 http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null
+if ! curl -fsS -m 5 http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null; then
+  echo "The shop on web1 didn't get ready in 5 minutes (journalctl -u shop)." >&2
+  exit 1
+fi
 
 # Products added after the shop went live (not in the shop's seed data).
 (cd / && runuser -u nobody -- env -i PATH=/usr/bin:/bin PGPASSWORD=kettle-orbit-73 PGCONNECT_TIMEOUT=5 \

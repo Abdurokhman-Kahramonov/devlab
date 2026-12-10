@@ -5,7 +5,7 @@
 # let through, tried over the network:
 #   web1 / web2: the other web server's go-hello (8080) is blocked; lb answers on 22 and 80, and
 #                lb:80 still reaches both web servers. Each also starts a test service on port 9123
-#                (a transient unit that stops by itself after 120 s) for lb to try.
+#                (a transient unit that stops by itself after 180 s) for lb to try.
 #   lb:          go-hello on web1 and web2 answers lb; their SSH port answers lb; their test
 #                service on 9123 does not (incoming is denied unless allowed).
 # The check changes nothing else: no firewall rule, no sshd setting. (It runs over devlab's own
@@ -101,17 +101,24 @@ case "$ME" in
     OTHER=web1
     [ "$ME" = web1 ] && OTHER=web2
     # A test service for lb's check (incoming is denied by default): python's web server in a
-    # transient unit that stops by itself.
-    if ! systemctl is-active --quiet "$PROBE.service"; then
-      systemctl reset-failed "$PROBE.service" >/dev/null 2>&1
-      systemd-run --quiet --unit="$PROBE" -p DynamicUser=yes -p RuntimeMaxSec=120 \
-        python3 -m http.server --bind 0.0.0.0 --directory /usr/share/doc/ufw "$PROBE_PORT" \
-        >/dev/null 2>&1 || true
-    fi
-    for _ in $(seq 10); do
-      open_port 127.0.0.1 "$PROBE_PORT" && break
+    # transient unit that stops by itself. Always a new one, so its time counts from this check:
+    # one left from an earlier click could stop before lb's check tries it. 180 s covers the
+    # three checks one after another (at most 60 s each).
+    systemctl stop "$PROBE.service" >/dev/null 2>&1
+    systemctl reset-failed "$PROBE.service" >/dev/null 2>&1
+    systemd-run --quiet --unit="$PROBE" -p DynamicUser=yes -p RuntimeMaxSec=180 \
+      python3 -m http.server --bind 0.0.0.0 --directory /usr/share/doc/ufw "$PROBE_PORT" \
+      >/dev/null 2>&1
+    PROBE_UP=0
+    for _ in $(seq 20); do
+      if open_port 127.0.0.1 "$PROBE_PORT"; then
+        PROBE_UP=1
+        break
+      fi
       sleep 0.3
     done
+    [ "$PROBE_UP" = 1 ] ||
+      info "devlab's test service on port $PROBE_PORT of $ME didn't start, so lb's port $PROBE_PORT line tells nothing about $ME (click Check again)"
     # (check runs its test in a new bash, so the results are worked out here first.)
     BLOCKED=1
     open_port "$OTHER" 8080 && BLOCKED=0
@@ -133,7 +140,10 @@ case "$ME" in
     # Rules that name an address for 8080 (from lb): is it lb's address now? Machines get new
     # addresses after a computer restart.
     LB_IPS=$(getent ahostsv4 lb | awk '{print $1}' | sort -u | tr '\n' ' ')
-    FROM=$(awk '$1 ~ /^8080(\/tcp)?$/ && $2 == "ALLOW" { print $NF }' <<<"$UFW" | grep -E '^[0-9.]+$' | sort -u | tr '\n' ' ')
+    # (The first address after ALLOW, before a "# comment" if the rule has one.)
+    FROM=$(awk '$1 ~ /^8080(\/tcp)?$/ && $2 == "ALLOW" {
+        for (i = 3; i <= NF && $i != "#"; i++) if ($i ~ /^[0-9.]+(\/[0-9]+)?$/) { print $i; break }
+      }' <<<"$UFW" | grep -E '^[0-9.]+$' | sort -u | tr '\n' ' ')
     for ip in $FROM; do
       [[ " $LB_IPS" == *" $ip "* ]] ||
         info "ufw on $ME allows 8080 from $ip, but lb's address is now $LB_IPS(after a computer restart the machines get new addresses: update the rule)"

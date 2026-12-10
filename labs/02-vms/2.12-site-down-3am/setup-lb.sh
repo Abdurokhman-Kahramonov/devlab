@@ -37,7 +37,10 @@ for _ in $(seq 30); do
   fi
   sleep 1
 done
-grep -q 'Pager holster' "$STATE/products.json"
+if ! grep -qs 'Pager holster' "$STATE/products.json"; then
+  echo "The shop's products don't come through nginx on lb (http://127.0.0.1/api/products)." >&2
+  exit 1
+fi
 sha256sum <"$STATE/products.json" | cut -d' ' -f1 >"$STATE/products.sha256"
 chmod 600 "$STATE"/*
 echo "lb: the shop answers through nginx; $(jq length "$STATE/products.json") products."

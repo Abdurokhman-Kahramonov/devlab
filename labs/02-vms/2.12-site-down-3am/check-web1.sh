@@ -11,13 +11,19 @@ ready() {
     jq -e '.status == "UP"' >/dev/null 2>&1
 }
 prop() { systemctl show -p "$1" --value shop.service 2>/dev/null; }
+# 0 when the shop's last run ended because the kernel killed it for its memory limit. systemd
+# keeps that Result while it waits to start the shop again (auto-restart).
+oom_killed() { [ "$(prop Result)" = oom-kill ]; }
+SINCE=$(date +%s)
+OOM=0
 
 # --- ready ---------------------------------------------------------------------------------------
-# A shop that was just restarted needs 20-40 s. Wait up to 150 s while it is starting, but stop
-# waiting when it is stopped or failed, or when systemd had to start it again meanwhile (a shop
-# that crashes in a loop won't get ready by waiting).
+# A shop that was just restarted needs 20-40 s. Wait up to 150 s while it is starting, and also
+# while systemd waits to start it again: a shop that couldn't reach its database (fixed last,
+# a moment ago) comes back by itself 10 s later. Stop waiting when it is stopped or failed, or
+# when it was killed for its memory limit (a shop that runs out of memory in a loop won't get
+# ready by waiting).
 DEADLINE=$((SECONDS + 150))
-START_RESTARTS=$(prop NRestarts)
 READY=0
 while true; do
   if ready; then
@@ -26,14 +32,17 @@ while true; do
   fi
   STATE=$(systemctl is-active shop.service 2>/dev/null)
   case "$STATE" in active | activating | reloading) ;; *) break ;; esac
-  [ "$(prop NRestarts)" = "$START_RESTARTS" ] || break
+  if [ "$(prop SubState)" = auto-restart ] && oom_killed; then
+    OOM=1
+    break
+  fi
   [ "$SECONDS" -lt "$DEADLINE" ] || break
   sleep 2
 done
 check "the shop on web1 runs and is ready (/actuator/health/readiness says UP: it reaches its database)" \
   "[ $READY = 1 ]"
 if [ "$READY" = 0 ]; then
-  info "shop.service is $(systemctl is-active shop.service 2>/dev/null); systemd started it again $(prop NRestarts) time(s) since it was last started (systemctl status shop, journalctl -u shop)"
+  info "shop.service is $(systemctl is-active shop.service 2>/dev/null) ($(prop SubState)); systemd started it again $(prop NRestarts) time(s) since it was last started (systemctl status shop, journalctl -u shop)"
 fi
 
 # --- stays up ------------------------------------------------------------------------------------
@@ -64,9 +73,23 @@ case "$LIMIT" in
   max | infinity) ENOUGH=1 ;;
   *) [[ $LIMIT =~ ^[0-9]+$ ]] && [ "$LIMIT" -ge "$MIN" ] && ENOUGH=1 ;;
 esac
-check "shop.service may use at least 256 MB of memory (or has no limit)" "[ $ENOUGH = 1 ]"
+check "shop.service's memory limit is not below 256 MB (or there is none)" "[ $ENOUGH = 1 ]"
 SET=$(prop MemoryMax)
 if [ "$SET" != "$LIMIT" ] && { [ "$SET" != infinity ] || [ "$LIMIT" != max ]; }; then
   info "systemd's setting for shop.service ($SET) is not what the running service has ($LIMIT): restart it (after systemctl daemon-reload)"
+fi
+# Killed for its memory during this check? (The limit line alone can pass with a limit the shop
+# doesn't fit in.)
+if [ "$OOM" = 0 ] && { [ "$READY" = 0 ] || [ "$STABLE" = 0 ]; }; then
+  if oom_killed || journalctl -u shop.service --since "@$SINCE" -o cat 2>/dev/null | grep -q "Failed with result 'oom-kill'"; then
+    OOM=1
+  fi
+fi
+if [ "$OOM" = 1 ]; then
+  if [[ $LIMIT =~ ^[0-9]+$ ]]; then
+    info "the kernel killed the shop because it went over its memory limit ($((LIMIT / 1024 / 1024)) MB): the shop needs more than that"
+  else
+    info "the kernel killed the shop because it went over its memory limit"
+  fi
 fi
 finish

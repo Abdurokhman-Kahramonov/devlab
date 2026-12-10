@@ -60,7 +60,7 @@ systemd can cap how much memory a service may use (`MemoryMax=`). Above the cap,
 it. Try it with a throwaway service that wants 100 MB under a 20 MB cap:
 
 ```run
-sudo systemd-run --unit=hungry -p MemoryMax=20M python3 -c 'b = bytearray(100 * 1024 * 1024)'
+sudo systemctl reset-failed hungry 2>/dev/null; sudo systemd-run --unit=hungry -p MemoryMax=20M python3 -c 'b = bytearray(100 * 1024 * 1024)'
 ```
 
 ```run

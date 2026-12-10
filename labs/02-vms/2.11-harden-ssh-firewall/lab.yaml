@@ -16,7 +16,7 @@ setup:
   - { on: web2, script: setup.sh, timeoutSeconds: 300 }
   - { on: lb, script: setup.sh, timeoutSeconds: 600 }
 # The web servers first: each starts a short-lived test service on port 9123 (it stops by itself
-# after two minutes) that lb's check must not be able to reach.
+# after three minutes) that lb's check must not be able to reach.
 check:
   - { on: web1, script: check.sh, timeoutSeconds: 60 }
   - { on: web2, script: check.sh, timeoutSeconds: 60 }

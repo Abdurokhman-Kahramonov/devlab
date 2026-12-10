@@ -12,6 +12,9 @@ SSH reads its settings from `/etc/ssh/sshd_config` and the **drop-ins** (extra f
 `/etc/ssh/sshd_config.d/`. Each machine has an old drop-in, `10-legacy.conf`, from a previous
 provider. For each setting, `sshd` uses **the first value it reads**, not the last.
 
+No account on these machines has a password, so the open door can't be used yet. Keep it that
+way: don't set a password (`passwd`) while the old settings are still active.
+
 ## Your task
 On **all three** machines:
 
@@ -57,7 +60,7 @@ Tried over the network:
 - From web1 and web2, lb answers on ports 22 and 80, and `http://lb/` still reaches both web
   servers.
 - A test service the check starts on port 9123 of web1 and web2 can't be reached from lb (it
-  stops by itself after two minutes).
+  stops by itself after three minutes).
 
 After a computer restart the machines get new addresses, and a rule with lb's old address no
 longer matches: update it, or click Reset.

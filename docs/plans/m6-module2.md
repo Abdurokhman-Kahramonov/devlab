@@ -43,7 +43,7 @@ so it never clashes with a real domain).
 | 2.8-restore-dropped-table (B) | db | boss / 40 | 2.7 | PostgreSQL with the shop schema + data; `/var/backups/postgres/` has 3 nightly dumps (custom format): the newest is truncated (the job died; its list still reads), the one before is good; after that dump, 2 products were added; then `orders` was dropped | Find the newest **usable** dump (`pg_restore -f /dev/null`), restore only `orders` with its identity, sequence value and constraints (`-l`/`-L` list editing), keep today's products | `orders` exists, row count + checksum = the good dump; primary key and foreign key to `products` exist; the role `shop` can insert a new order (identity OK; rolled back, sequence put back); the 2 products added after the dump still exist; nothing else was dropped/recreated (`products` and database OIDs unchanged) |
 | 2.9-deploy-rollback | web1 | hard / 45 | 1.5, 2.4 | `/opt/hello/releases/{1.0.0,1.1.0,1.2.0}`, `current` → 1.0.0, `hello.service` runs `current/app` on :8080; 1.2.0 is a broken build (keeps running, systemd says `active`, but `/health` answers 503: a failed migration) | Write `/usr/local/bin/deploy <version>`: refuse unknown versions, switch `current` atomically, restart, poll `/health` up to 30 s, roll back + exit non-zero on failure, log every attempt to `/var/log/deploy.log` | check runs it as root (sudo's `PATH` and `SUDO_*` variables, no stdin, under `strace -ff`), starting each step from a release it sets up itself: from 1.0.0, `deploy 1.1.0` → 0, `current` a symlink to 1.1.0, hello's main process runs the 1.1.0 program when deploy returns (`/proc/PID/exe`), health OK; from 1.1.0, `deploy 1.2.0` → non-zero within 90 s, `current` a symlink to 1.1.0 again, the 1.1.0 program runs when deploy returns, health OK; from 1.0.0, `deploy 1.2.0` → back to 1.0.0 the same way; `deploy 9.9.9` and `deploy` without a version → non-zero, `current` and hello's main PID unchanged; `current` never missing (no successful `unlink`/`rmdir` of it, nor a rename with it as the source, in any process's trace); a new log line naming 1.1.0, 1.2.0 (both runs), 9.9.9 |
 | 2.10-load-balancer | lb, web1, web2 | hard / 40 | 2.2 | go-hello on web1 and web2 (:8080, answers with its hostname); web2's service installed but disabled; lb: nginx with the stock site | Enable web2's app; nginx upstream on lb with both servers; fail over fast: a server that **goes silent** (not just refuses) must not make users wait more than 3 s (`proxy_connect_timeout`, `max_fails`/`fail_timeout`) | web1/web2: `go-hello.service` enabled + active, answers on the VM's address :8080. lb (requests to lb's own address): `nginx -t` OK; 20 requests all answered by go-hello, by both web1 and web2; check blocks web1 on lb with `iptables … REJECT`: 10/10 answered (web2); block lifted: web1 answers again within 30 s; then `DROP`: 10/10 answered, each in < 3 s; rules removed by `trap`, which also waits until web1 is used again |
-| 2.11-harden-ssh-firewall | lb, web1, web2 | medium / 40 | 1.8, 2.10 | The 2.10 setup, solved (lb balances web1 + web2; the pieces in `vm-lib/apps.sh`); on every VM a "legacy" drop-in `10-legacy.conf` turns on password login (also keyboard-interactive), root password login, X11 forwarding, `MaxAuthTries 10` (and wins, because sshd takes the first value it reads); ufw off | On all three VMs: effective sshd settings hardened (D24: root stays key-only, not off); ufw on with default deny; lb allows 22 + 80; web1/web2 allow 22, and 8080 only from lb | per VM: `sshd -T` shows `passwordauthentication no`, `permitrootlogin without-password`, `x11forwarding no`, `maxauthtries` ≤ 3, `kbdinteractiveauthentication no`; the running sshd offers a new connection only `publickey` (`ssh -o PreferredAuthentications=none`); ufw active, enabled at boot, default deny incoming. Behaviour: from lb `web1:8080` and `web2:8080` answer, their port 22 too, and a test service on 9123 (a transient unit the web checks start, `RuntimeMaxSec=120`) doesn't; from web1 `web2:8080` is blocked and the other way round; from web1/web2 lb answers on 22 and 80 and `lb:80` still balances |
+| 2.11-harden-ssh-firewall | lb, web1, web2 | medium / 40 | 1.8, 2.10 | The 2.10 setup, solved (lb balances web1 + web2; the pieces in `vm-lib/apps.sh`); on every VM a "legacy" drop-in `10-legacy.conf` turns on password login (also keyboard-interactive), root password login, X11 forwarding, `MaxAuthTries 10` (and wins, because sshd takes the first value it reads); ufw off | On all three VMs: effective sshd settings hardened (D24: root stays key-only, not off); ufw on with default deny; lb allows 22 + 80; web1/web2 allow 22, and 8080 only from lb | per VM: `sshd -T` shows `passwordauthentication no`, `permitrootlogin without-password`, `x11forwarding no`, `maxauthtries` ≤ 3, `kbdinteractiveauthentication no`; the running sshd offers a new connection only `publickey` (`ssh -o PreferredAuthentications=none`); ufw active, enabled at boot, default deny incoming. Behaviour: from lb `web1:8080` and `web2:8080` answer, their port 22 too, and a test service on 9123 (a transient unit the web checks start, `RuntimeMaxSec=180`, a new one per Check) doesn't; from web1 `web2:8080` is blocked and the other way round; from web1/web2 lb answers on 22 and 80 and `lb:80` still balances |
 | 2.12-site-down-3am (B) | lb, web1, db | boss / 60 | 2.2, 2.7 | Working stack (lb nginx → shop on web1 → PostgreSQL on db), then three faults: lb has a half-done edit (syntax error) and the upstream on the wrong port; web1's unit got `MemoryMax=64M` ("cost saving"), so the JVM is OOM-killed in a loop; db's `listen_addresses` went back to `localhost` | Find and fix all three using `systemctl status`, `journalctl`, `nginx -t`, `ss`, `psql`; write a short note `~/postmortem.md` | lb: nginx active, `nginx -t` OK, `/api/products` via lb's address returns the same answer setup saved while everything worked (SHA-256); web1: shop readiness UP, same main PID and no restarts during 20 s, memory limit of its cgroup ≥ 256 MB or none; db: listens on its network address, `pg_hba` not opened to everyone (no `trust` host rule, no rule for all addresses or a wider mask, a login from db's own address is refused), data intact (product count + checksum, including 2 products setup adds after the seed, so a database made again from scratch fails); INFO line if `~/postmortem.md` on lb is missing (not a FAIL) |
 
 Setup per VM uses the D14 list form. Examples:
@@ -802,7 +802,8 @@ disk has ~14 GB free.
       applied shows). (2) The default-deny test: each web check starts a transient unit
       (`systemd-run -p DynamicUser=yes -p RuntimeMaxSec=120 python3 -m http.server … 9123`), and
       lb's check (last) must not reach it. Checks run one VM after another, so the listener must
-      outlive the web check; it stops by itself after 120 s. (3) Port 22 open from lb, and 22 + 80
+      outlive the web check; it stops by itself after 120 s (180 s and a new one per Check since
+      the review, see below). (3) Port 22 open from lb, and 22 + 80
       on lb open from web1/web2. (4) ufw `ENABLED=yes` (starts at boot). The `check` helper runs
       its test in a new `bash -c`, so functions aren't visible there: every result is computed in
       the script first (found in the first VM run: all `open_port` lines were false).
@@ -851,10 +852,12 @@ disk has ~14 GB free.
       `web1`, the JVM's default heap is 1/4 of RAM). The check keeps the table's "≥ 256 MB or
       none" for the limit line; the 20-second line catches a limit the shop doesn't fit in
       (tested: 256M → ready + stable lines FAIL, limit line PASS). README: "no memory limit, or one
-      of at least 256 MB that the shop really fits in (the 20 seconds tell)". **Open question:**
-      raise the limit line to 512 MB?
+      of at least 256 MB that the shop really fits in (the 20 seconds tell)". Raising the line to
+      512 MB was considered and **decided against (owner, 2026-12-10)**: 384 MB works, so 512 would
+      fail a limit that works (and a heap cap plus a smaller limit); the OOM INFO added in the
+      review (below) explains the failing lines instead.
     - **2.12 check.** web1 waits up to 150 s for readiness, but stops as soon as systemd restarts
-      the shop again (an OOM loop won't get ready by waiting: 24 s instead of 150 s), then watches
+      the shop again (changed in the review, see below: now only after an OOM kill) (an OOM loop won't get ready by waiting: 24 s instead of 150 s), then watches
       MainPID/NRestarts/readiness for 20 s; the limit comes from the cgroup (`memory.max`), so a
       drop-in removed without `daemon-reload` still fails. lb compares the products answer with
       the saved one; INFOs tell connect failure, a 10 s timeout ("nginx waits for the app behind
@@ -902,6 +905,30 @@ disk has ~14 GB free.
       firewall rule" with no rule present. Fixed (empty lines dropped) and re-run: 2.10 252 s,
       PASS. On the real lb after that: a `--dport 22` DROP toward web1 → no INFO; a
       `--dports 22,8080` REJECT → the INFO with its `-D` command and the three "not checked" lines.
+    - **Review fixes (2026-12-10; code-reviewer: approve after fixes; security-reviewer: OK to
+      merge).** (a) 2.12 web1 check failed a correct fix when db was fixed last (as hint 1's order
+      suggests): the shop, restarting every 10 s while db was down, bumped `NRestarts` and the wait
+      stopped. Now it stops early only when the shop waits for a restart after an OOM kill
+      (`SubState=auto-restart` and `Result=oom-kill`; measured: systemd keeps `oom-kill` during the
+      wait and resets it to `success` at the next start) and otherwise waits through restarts. (b)
+      2.12 INFO "the kernel killed the shop because it went over its memory limit (N MB)" (the
+      `Result` above, or `Failed with result 'oom-kill'` in the journal since the check began);
+      the limit line now reads "is not below 256 MB (or there is none)". (c) 2.11 web checks always
+      start a new 9123 service (a reused one could stop before lb's check: false PASS of the
+      9123 line, which is the only line that catches `ufw allow from <lb>` with no port), 180 s,
+      and an INFO when it never listens. (d) Nits: setup-lb/setup-web1 say why they stop; 2.11
+      setup puts ufw's default policies back before `ufw --force reset`; the stale-address INFO
+      reads the address before a `# comment`; the 2.12 `hungry` TUTORIAL block can run twice;
+      2.11 README: no account has a password, don't set one while the legacy settings are active.
+      Results (Windows/HCS, lite `lb`/`web2`/`db` created again, the owner's standard `web1`):
+      `LabCycleVmTest` 2.11 + 2.12 green in 650 s. 2.12 from the broken state: web1 check stops
+      after 13 s with the OOM INFO (64 MB); fixes on lb, web1, then db, Check right away (shop in
+      `auto-restart`, `Result=exit-code`) → all PASS (web1 29 s); `MemoryMax=256M` → ready +
+      stable FAIL, limit PASS, OOM INFO (256 MB), web1 9 s; solved: all PASS twice. 2.11 solved:
+      all PASS; `ufw allow from <lb>` on web2 → lb's 9123 line FAILs ("answers on: web2") on the
+      first click and again 100 s later; an 8080 rule from an old address with a comment → the
+      stale-address INFO names it. `hungry` block twice as `learner`: both `failed (Result:
+      oom-kill)`.
 12. **Release v0.2** (release-engineer): version 0.2.0, README, release notes, manual run of 2.6 and
     2.10 on Windows (HCS) and macOS arm64, 2.1 on Ubuntu; security review of the release; tag
     `v0.2.0`. *Done when:* `release.yml` published installers + `SHA256SUMS`, smoke tests green,

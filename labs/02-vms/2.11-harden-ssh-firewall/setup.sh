@@ -16,6 +16,9 @@ PROBE=devlab-2-11-probe
 # --- firewall off, no rules ----------------------------------------------------------------------
 systemctl stop "$PROBE.service" >/dev/null 2>&1 || true
 systemctl reset-failed "$PROBE.service" >/dev/null 2>&1 || true
+# (reset clears the rules but keeps the default policies: put back the ones a new VM has.)
+ufw default deny incoming >/dev/null
+ufw default allow outgoing >/dev/null
 ufw --force reset >/dev/null
 ufw status | grep -q 'Status: inactive'
 
