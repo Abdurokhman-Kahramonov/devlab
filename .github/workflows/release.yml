@@ -13,7 +13,7 @@ on:
     inputs:
       version:
         description: "Version for a test build (no release is published)"
-        default: "0.1.0"
+        default: "0.2.0"
 
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="${INPUT_VERSION:-0.1.0}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="${INPUT_VERSION:-0.2.0}"; fi
           if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Bad version: $v" >&2; exit 1; fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Build jars

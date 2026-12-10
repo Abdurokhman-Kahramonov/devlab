@@ -933,6 +933,22 @@ disk has ~14 GB free.
     2.10 on Windows (HCS) and macOS arm64, 2.1 on Ubuntu; security review of the release; tag
     `v0.2.0`. *Done when:* `release.yml` published installers + `SHA256SUMS`, smoke tests green,
     nightly labs-e2e green for both modules.
+    *Decided (owner, 2026-12-10):* no macOS, Ubuntu or 8 GB Windows machine is available for v0.2,
+    so the manual runs there are not done: macOS and Linux packages are built and smoke-tested in
+    CI only, and the release notes say so (as for v0.1). Windows: the packaged app (the `.zip`
+    from a manual `release.yml` run; packaging and the MSI are unchanged since v0.1, whose MSI was
+    installed by hand) runs 2.6 and 2.10.
+    *Status (2026-12-10):* release prep in PR #41: all four packages built and smoke-tested by its
+    `release.yml` run (nothing published). Windows by hand (the run's `devlab-0.2.0-windows-x64.zip`,
+    own data folder, Windows 11, HCS, Multipass 1.17): `devlab --version` 0.2.0, doctor all OK,
+    `list` shows Module 2; **2.6** start 54 s → check 5/6 → solved → 6/6 → reset 29 s → 5/6;
+    **2.10** start 92 s ("This lab uses 3 VMs: lb, web1, web2") → 3/9 → solved → 9/9 (failover
+    under 3 s) → reset 64 s → 3/9; UI pages (course, 2.10, 2.12, Settings) served after the
+    login code, 401 without it. Release security review: OK to tag (one optional hardening, see
+    follow-ups). Nightly labs-e2e green for both modules (2026-12-08, 2026-12-09).
+    *Follow-ups after v0.2:* `Tutorial.HIDDEN` also rejects U+2028/U+2029 (`\p{Zl}\p{Zp}`, review
+    suggestion; display-only, not exploitable); 2.12's web1 check skips the 150 s wait while db's
+    port doesn't answer (code review of #40).
 
 ## Spike results (step 4)
 
@@ -1066,7 +1082,8 @@ change state only if it restores it in a `trap`.
 
 ## Risks / open questions
 - **3 VMs on 8 GB Windows hosts** (HCS reserves memory): measured in step 4 on a 32 GB host
-  (~3.6 GB for three lite VMs + shop, see the spike results); real 8 GB run in step 12; fallback D19 (b).
+  (~3.6 GB for three lite VMs + shop, see the spike results); the real 8 GB run is not done for
+  v0.2 (no such machine, see step 12); fallback D19 (b) if users report memory pressure.
 - **LVM snapshot support** in the VM kernels: works on HCS and QEMU/KVM (step 4 spike);
   fallback D20 (c).
 - **IP changes after a host reboot**: 2.3 (resolved `DNS=` and dnsmasq's cached `/etc/hosts`) and

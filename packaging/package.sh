@@ -6,7 +6,7 @@
 # Set SKIP_INSTALLER=1 to build only the app image + archive (no WiX needed on Windows).
 set -euo pipefail
 
-VERSION=${1:-0.1.0}
+VERSION=${1:-0.2.0}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/target/dist"
 WORK="$ROOT/target/package"
