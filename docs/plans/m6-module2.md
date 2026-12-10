@@ -933,6 +933,11 @@ disk has ~14 GB free.
     2.10 on Windows (HCS) and macOS arm64, 2.1 on Ubuntu; security review of the release; tag
     `v0.2.0`. *Done when:* `release.yml` published installers + `SHA256SUMS`, smoke tests green,
     nightly labs-e2e green for both modules.
+    *Decided (owner, 2026-12-10):* no macOS, Ubuntu or 8 GB Windows machine is available for v0.2,
+    so the manual runs there are not done: macOS and Linux packages are built and smoke-tested in
+    CI only, and the release notes say so (as for v0.1). Windows: the packaged app (the `.zip`
+    from a manual `release.yml` run; packaging and the MSI are unchanged since v0.1, whose MSI was
+    installed by hand) runs 2.6 and 2.10.
 
 ## Spike results (step 4)
 
@@ -1066,7 +1071,8 @@ change state only if it restores it in a `trap`.
 
 ## Risks / open questions
 - **3 VMs on 8 GB Windows hosts** (HCS reserves memory): measured in step 4 on a 32 GB host
-  (~3.6 GB for three lite VMs + shop, see the spike results); real 8 GB run in step 12; fallback D19 (b).
+  (~3.6 GB for three lite VMs + shop, see the spike results); the real 8 GB run is not done for
+  v0.2 (no such machine, see step 12); fallback D19 (b) if users report memory pressure.
 - **LVM snapshot support** in the VM kernels: works on HCS and QEMU/KVM (step 4 spike);
   fallback D20 (c).
 - **IP changes after a host reboot**: 2.3 (resolved `DNS=` and dnsmasq's cached `/etc/hosts`) and

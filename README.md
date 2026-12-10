@@ -7,7 +7,9 @@ click.
 
 ![The lesson page: task on the left, a terminal into the lab VM on the right](docs/images/lesson.png)
 
-**v0.1 covers Module 1, Foundation**, in nine labs:
+**v0.2 covers two modules, 21 labs.**
+
+**Module 1, Foundation** (one or two VMs):
 
 1. shell basics
 2. a full disk
@@ -19,8 +21,24 @@ click.
 8. ports and the firewall
 9. two machines talking (tcpdump)
 
-Later modules add nginx, PostgreSQL, Docker, Kubernetes, CI/CD, AWS/GCP, observability and
-security. See [project.md](project.md) for the plan.
+**Module 2, Rented VMs**: the everyday work on a few servers (`lb`, `web1`, `web2`, `db`, up to
+three at a time):
+
+1. a static site with nginx
+2. nginx as a reverse proxy for the shop
+3. a DNS server for the lab network (dnsmasq)
+4. two apps behind one nginx
+5. nightly backups with restic
+6. an LVM snapshot before a risky change
+7. a PostgreSQL server for the shop
+8. the orders table is gone (boss: restore one table from the last good dump)
+9. a deploy script that rolls back by itself
+10. a load balancer that fails over fast
+11. locking down SSH and the firewall
+12. the site is down at 3 am (boss: three faults on three machines)
+
+Later modules add Docker, Kubernetes, CI/CD, AWS/GCP, observability and security. See
+[project.md](project.md) for the plan.
 
 ## What you need
 
@@ -32,6 +50,10 @@ security. See [project.md](project.md) for the plan.
 | OS | Windows 10/11 (Home or Pro), macOS 13+ (Apple Silicon or Intel), Ubuntu 22.04+ | |
 
 You also need an internet connection: VMs download Ubuntu images and packages.
+
+The last Module 2 labs run three VMs at once: about 3 GB of memory with the **lite** profile
+(1 GB per VM), 6 GB with **standard** (2 GB per VM). On an 8 GB computer, choose lite in Settings
+before you start Module 2. All of Module 1 and 2 together need about 20 GB of disk for their VMs.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -123,6 +145,12 @@ devlab quit            # stop devlab (VMs keep running)
 - **The computer is slow:** devlab runs only the VMs of the current lab. `devlab stop-all` stops
   them. Settings → **lite** profile makes new VMs smaller (1 CPU, 1 GB).
 - **A lab is in a strange state:** click **Reset**.
+- **After a computer restart a lab with several VMs fails:** the VMs get new addresses, and
+  devlab updates `/etc/hosts` in them, but settings that hold an address (a DNS forwarder, a
+  firewall rule, nginx's upstream) may still have the old one. The lab's task says what to update
+  (often `sudo systemctl reload nginx`), or click **Reset**.
+- **Finished a module and need disk space back:** Settings → **Delete all devlab VMs**. Your
+  progress stays; a lab creates its VMs again when you start it.
 - **Windows: "virtualization is not enabled":** turn on Intel VT-x / AMD-V (SVM) in the BIOS/UEFI.
 
 ## Uninstall
@@ -149,7 +177,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.1.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.2.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
