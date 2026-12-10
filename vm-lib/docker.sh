@@ -61,8 +61,11 @@ devlab_docker_repo() {
     return 1
   fi
   # Primary key fingerprints only (a "fpr" right after a "pub"); subkeys belong to their primary.
-  fpr=$(GNUPGHOME="$tmp" gpg --batch --quiet --with-colons --show-keys "$tmp/docker.asc" 2>/dev/null |
-    awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')
+  # Inside `if`, so an unreadable key reaches the message and cleanup below even under set -e.
+  if ! fpr=$(GNUPGHOME="$tmp" gpg --batch --quiet --with-colons --show-keys "$tmp/docker.asc" \
+    2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }'); then
+    fpr=""
+  fi
   if [ "$fpr" != "$DEVLAB_DOCKER_KEY_FPR" ]; then
     rm -rf "$tmp"
     echo "devlab: Docker's apt key has fingerprint '${fpr:-none}', expected $DEVLAB_DOCKER_KEY_FPR; refusing it" >&2
@@ -132,7 +135,8 @@ devlab_docker_images() {
 # default-route interface). Seen in the spike: Docker Hub's blob CDN at ~40 KB/s from one home
 # network while ECR Public ran at full speed. Stopping the client cancels the pull in the daemon.
 devlab_docker_fetch() {
-  local ref=$1 dev pid before now secs=0
+  local ref=$1 dev pid before now secs=0 started
+  started=$(date +%s)
   dev=$(devlab_default_dev)
   docker pull -q "$ref" >/dev/null &
   pid=$!
@@ -146,10 +150,12 @@ devlab_docker_fetch() {
     secs=$((secs + 1))
     if [ "$secs" -ge 60 ]; then
       now=$(cat "/sys/class/net/$dev/statistics/rx_bytes")
-      # Only while containerd still has downloads open: unpacking a large layer at the end of a
-      # healthy pull uses no network.
+      # Only while this pull still has downloads open: unpacking a large layer at the end of a
+      # healthy pull uses no network. Ingest entries older than this pull (left by a pull that
+      # was stopped earlier) don't count.
       if [ $((now - before)) -lt "$DEVLAB_DOCKER_MIN_BYTES" ] &&
-        [ -n "$(find "$DEVLAB_DOCKER_INGEST" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]; then
+        [ -n "$(find "$DEVLAB_DOCKER_INGEST" -mindepth 1 -maxdepth 2 -newermt "@$started" \
+          2>/dev/null | head -n 1)" ]; then
         echo "devlab: $ref is downloading too slowly, giving up on this registry for now" >&2
         kill "$pid" 2>/dev/null
         wait "$pid" 2>/dev/null
@@ -185,8 +191,10 @@ devlab_docker_pull() {
         src="$repo/$name@$digest"
         break 2
       fi
-      # Failed or crawling: the rest of this run (cloud-init pulls 8 images) asks the other
-      # registry first, so a slow Docker Hub costs one stall window, not one per image.
+      # The first-choice registry failed or crawled: this loop still tries the other one next
+      # (the list was expanded before the swap), and later pulls in the same shell start with
+      # the other one (cloud-init pulls all 8 images in one shell), so a slow Docker Hub costs
+      # one stall window, not one per image.
       if [ "$repo" = "${DEVLAB_DOCKER_REGISTRIES[0]}" ]; then
         DEVLAB_DOCKER_REGISTRIES=("${DEVLAB_DOCKER_REGISTRIES[1]}" "${DEVLAB_DOCKER_REGISTRIES[0]}")
       fi
@@ -204,57 +212,78 @@ devlab_docker_pull() {
   # Drop the extra by-digest name, so `docker image ls` shows each image once. Not with
   # `docker image rm`: under the containerd store, removing docker.io/library/<name>@<digest> also
   # untags <name>:<tag> on that digest (seen in the spike). containerd's own client removes only
-  # that one name; Docker keeps its images in containerd's "moby" namespace.
-  ctr -n moby images rm "$src" >/dev/null || return 1
+  # that one name; Docker keeps its images in containerd's "moby" namespace. Cosmetic, so a
+  # failure only warns.
+  if ! ctr -n moby images rm "$src" >/dev/null 2>&1; then
+    echo "devlab: warning: could not remove the extra name $src" >&2
+  fi
   [ "$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)" = "$digest" ]
 }
 
 # devlab_docker_pull_all: every pinned image (cloud-init, and setups after devlab_docker_reset).
+# One that fails doesn't stop the others (a moved tag can still be put back from local content);
+# returns 1 at the end if any failed.
 devlab_docker_pull_all() {
-  local ref digest
+  local ref digest failed=0
   while read -r ref digest; do
-    devlab_docker_pull "$ref" "$digest" || return 1
+    devlab_docker_pull "$ref" "$digest" || failed=1
   done < <(devlab_docker_images)
+  [ "$failed" = 0 ] || return 1
   echo "devlab: base images ready"
 }
 
 # devlab_docker_reset: for setup scripts. Removes every container, volume, user network and build
-# cache entry and every image that isn't a pinned one; pulls a pinned image again if it is missing
-# or its tag points elsewhere. Afterwards the VM's Docker state is the `clean` one.
+# cache entry and every image name that isn't a pinned tag on its pinned digest; pulls a pinned
+# image again if it is missing or its tag points elsewhere. Afterwards the VM's Docker state is the
+# `clean` one, and that is checked: returns 1 only if the final image list isn't exactly the
+# pinned set.
 devlab_docker_reset() {
-  local id repo tag pinned
+  local id repo tag name pinned have
   pinned=$(devlab_docker_images) || return 1
   docker ps -aq | xargs -r docker rm -f -v >/dev/null || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
   docker buildx rm --all-inactive --force >/dev/null 2>&1 || true
   # Pinned tags first: one the learner moved goes back to the pinned image while that image still
-  # has another name (no download); one they deleted is pulled again.
-  devlab_docker_pull_all >/dev/null || return 1
+  # has another name (no download). Failures here are retried by the pull at the end.
+  devlab_docker_pull_all >/dev/null 2>&1 || true
+  # By-digest names ("nginx@sha256:..."): ctr removes exactly that one name. `docker image rm`
+  # of such a name would also untag every tag on the same image, pinned ones included.
+  # "moby-dangling@<digest>" is how Docker keeps an image whose last tag was moved away; for a
+  # pinned digest it stays, so the final pull can re-tag it without a download.
+  while read -r name; do
+    case $name in
+    moby-dangling@*) grep -qF " ${name#moby-dangling@}" <<<"$pinned" && continue ;;
+    esac
+    ctr -n moby images rm "$name" >/dev/null 2>&1 || true
+  done < <(ctr -n moby images ls -q 2>/dev/null | grep -F '@sha256:')
+  # Every other name that isn't a pinned tag on its pinned digest. Each removal may fail (an
+  # earlier one can already have taken the name with it); the final check decides.
   while read -r id repo tag; do
     if [ "$repo" != "<none>" ] && [ "$tag" != "<none>" ]; then
-      # A pinned tag on its pinned digest stays; anything else is only untagged here.
-      if grep -qxF "$repo:$tag $id" <<<"$pinned"; then
-        continue
+      if ! grep -qxF "$repo:$tag $id" <<<"$pinned"; then
+        docker image rm "$repo:$tag" >/dev/null 2>&1 || true
       fi
-      docker image rm "$repo:$tag" >/dev/null || return 1
-    elif [ "$repo" != "<none>" ]; then
-      # A by-digest name. "<name>@<digest>" of a pinned image's own name stays: removing it
-      # would untag the pinned tag too.
-      if awk -v r="$repo" -v i="$id" '{ split($1, a, ":"); if (a[1] == r && $2 == i) f = 1 }
-        END { exit !f }' <<<"$pinned"; then
-        continue
-      fi
-      docker image rm "$repo@$id" >/dev/null || return 1
     elif ! grep -qF " $id" <<<"$pinned"; then
-      docker image rm -f "$id" >/dev/null || return 1
+      docker image rm -f "$id" >/dev/null 2>&1 || true
     fi
-  done < <(docker image ls -a --no-trunc --format '{{.ID}} {{.Repository}} {{.Tag}}')
-  docker builder prune -a -f >/dev/null
+  done < <(docker image ls -a --no-trunc --format '{{.ID}} {{.Repository}} {{.Tag}}' 2>/dev/null)
+  docker builder prune -a -f >/dev/null 2>&1 || true
+  devlab_docker_pull_all >/dev/null || return 1
+  # The result: exactly the pinned tags, each on its pinned digest, and no other image.
+  have=$(docker image ls -a --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}') || return 1
+  if [ "$(sort <<<"$have")" != "$(sort <<<"$pinned")" ]; then
+    echo "devlab: Docker reset did not reach the pinned image set; images now:" >&2
+    printf '%s\n' "$have" >&2
+    return 1
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
-# Check helpers (D31). A check script: `source /opt/devlab/lib/docker.sh; devlab_check_trap`.
+# Check helpers (D31). A check script starts with
+#   source /opt/devlab/lib/check.sh; source /opt/devlab/lib/docker.sh; devlab_check_trap
+# Everything a check creates carries DEVLAB_CHECK_LABEL or a devlab-check-* name, so
+# devlab_check_cleanup finds it.
 
 # devlab_default_dev: the network interface of the default route (eth0 under HCS, ens3 or similar
 # under QEMU).
@@ -276,29 +305,40 @@ devlab_check_name() {
 }
 
 # devlab_check_container <name> [docker run options...] <image> [command...]
-# Starts a detached throwaway container with the check label (removed by devlab_check_cleanup).
+# Starts a detached throwaway container with the check label. --pull=never: the image must
+# already be local (the learner's image or a pinned one); a check never downloads anything.
+# Its anonymous volumes go with it; a named volume must come from devlab_check_volume.
 devlab_check_container() {
   local name=$1
   shift
-  docker run -d --name "$name" --label "$DEVLAB_CHECK_LABEL=1" "$@" >/dev/null
+  docker run -d --pull=never --name "$name" --label "$DEVLAB_CHECK_LABEL=1" "$@" >/dev/null
 }
 
-# devlab_container_ip <container>: its address on the default bridge (or first network).
+# devlab_check_volume [name]: creates a volume with the check label and prints its name.
+devlab_check_volume() {
+  docker volume create --label "$DEVLAB_CHECK_LABEL=1" ${1:+"$1"}
+}
+
+# devlab_container_ip <container> [network]: the container's address on that network (default:
+# Docker's default bridge, where check containers run). Fails if it has no address there.
 devlab_container_ip() {
-  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" 2>/dev/null |
-    awk '{ print $1 }'
+  local net=${2:-bridge} ip
+  ip=$(docker inspect -f "{{with index .NetworkSettings.Networks \"$net\"}}{{.IPAddress}}{{end}}" \
+    "$1" 2>/dev/null) || return 1
+  [ -n "$ip" ] || return 1
+  printf '%s\n' "$ip"
 }
 
-# devlab_wait_http <url> <seconds>: true once the URL answers with a 2xx/3xx.
+# devlab_wait_http <url> <seconds>: true once the URL answers with a 2xx/3xx within that time.
 devlab_wait_http() {
-  local url=$1 secs=${2:-60}
-  for _ in $(seq "$secs"); do
+  local url=$1 deadline=$((SECONDS + ${2:-60}))
+  while :; do
     if curl -fs -m 5 -o /dev/null "$url"; then
       return 0
     fi
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     sleep 1
   done
-  return 1
 }
 
 # devlab_image_has_base <image> <base image>: the image's first layers are the base's layers
@@ -312,14 +352,34 @@ devlab_image_has_base() {
 }
 
 # devlab_image_files <image>: every path in the image's filesystem, one per line (docker create +
-# export, so it works for images without a shell).
+# export, so it works for images without a shell). The whole list is read before anything is
+# printed and the function fails if any part of that failed. Don't test "has no X" with
+# `! devlab_image_files img | grep -q X`: that passes when the listing fails. Use
+# devlab_image_lacks / devlab_image_contains, or capture the list first.
 devlab_image_files() {
-  local c rc
-  c=$(docker create --label "$DEVLAB_CHECK_LABEL=1" "$1" devlab-no-command 2>/dev/null) || return 1
-  docker export "$c" | tar -t
-  rc=${PIPESTATUS[0]}${PIPESTATUS[1]}
+  local c list rc=0
+  c=$(docker create --pull=never --label "$DEVLAB_CHECK_LABEL=1" "$1" devlab-no-command \
+    2>/dev/null) || return 1
+  list=$(set -o pipefail; docker export "$c" | tar -t) || rc=1
   docker rm -f -v "$c" >/dev/null 2>&1
-  [ "$rc" = 00 ]
+  [ "$rc" = 0 ] || return 1
+  # A reader that stops early (grep -q) must not turn a good listing into a failure.
+  (trap '' PIPE; printf '%s\n' "$list") 2>/dev/null
+  return 0
+}
+
+# devlab_image_contains <image> <grep -E pattern>: the listing worked and a path matches.
+devlab_image_contains() {
+  local list
+  list=$(devlab_image_files "$1") || return 1
+  grep -qE -- "$2" <<<"$list"
+}
+
+# devlab_image_lacks <image> <grep -E pattern>: the listing worked and no path matches.
+devlab_image_lacks() {
+  local list
+  list=$(devlab_image_files "$1") || return 1
+  ! grep -qE -- "$2" <<<"$list"
 }
 
 # devlab_check_tmpdir: a temp folder for the check (removed by devlab_check_cleanup).
@@ -327,8 +387,11 @@ devlab_check_tmpdir() {
   install -d -m 700 "$DEVLAB_CHECK_TMP" && mktemp -d "$DEVLAB_CHECK_TMP/XXXXXXXX"
 }
 
-# devlab_check_cleanup: removes what checks created: labelled containers and volumes, images
-# named devlab-check-*, the temp folders. Safe to call any time.
+# devlab_check_cleanup: removes what checks created: labelled containers (with their anonymous
+# volumes) and labelled volumes, images named devlab-check-*, the temp folders. Safe to call any
+# time. Build cache is left on purpose: BuildKit keys it by content, so a check's build of the
+# learner's files adds the same entries the learner's own build would, and pruning would throw
+# away the learner's cache (plan, D31).
 devlab_check_cleanup() {
   docker ps -aq --filter "label=$DEVLAB_CHECK_LABEL" | xargs -r docker rm -f -v >/dev/null 2>&1
   docker volume ls -q --filter "label=$DEVLAB_CHECK_LABEL" | xargs -r docker volume rm -f >/dev/null 2>&1
@@ -339,7 +402,11 @@ devlab_check_cleanup() {
   return 0
 }
 
-# devlab_check_trap: run devlab_check_cleanup when the check script exits, however it exits.
+# devlab_check_trap: cleans up what an earlier, interrupted check left (the Module 2 pattern),
+# then runs devlab_check_cleanup when the check script exits, however it exits. It REPLACES any
+# EXIT trap set before it; a lab with its own cleanup (3.8 brings the stack back) sets one trap
+# that does its own work and calls devlab_check_cleanup.
 devlab_check_trap() {
+  devlab_check_cleanup
   trap devlab_check_cleanup EXIT
 }

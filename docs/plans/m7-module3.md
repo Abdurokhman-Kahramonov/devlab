@@ -48,7 +48,7 @@ check can find them.
 | 3.5-multi-stage-shrink | medium / 40 | 3.2 | `~/shop-src`: shop source (D30) with a random token setup writes to `src/main/resources/static/build-id.txt`; `~/shop-src/Dockerfile.fat` (one stage: Maven image, `COPY . .`, `mvn package`, `CMD java -jar …`) | Build `shop:fat` from `Dockerfile.fat`; write a multi-stage `~/shop-src/Dockerfile` (Maven build stage, JRE runtime stage, only the jar copied) and build `shop:slim`; measure both and write `~/answers/sizes.txt` (`fat=<MB>` and `slim=<MB>`) | `shop:fat` and `shop:slim` exist; `shop:slim` size ≤ 50 % of `shop:fat` and ≤ 250 MB, size = the compressed "CONTENT SIZE" that `docker image ls` shows, measured by the check as `docker save \| wc -c` (spike, step 2: slim 168 MB, fat 432 MB; D31); the final image has no build tools (`docker export` listing: no `javac`, no `mvn`/`usr/share/maven`, no `/root/.m2`, no `src/main/java`); the check's own container from `shop:slim` gets health UP and `GET /build-id.txt` returns setup's token (an image made from the released jar fails: INFO "built from the source in ~/shop-src?"); user not root; `sizes.txt` values within ±10 % of the measured sizes |
 | 3.6-layer-cache | medium / 30 | 3.3 | `~/blog`: django-blog with a slow Dockerfile (`COPY . .` before `pip install`), no `.dockerignore`, plus ~200 MB of junk the build context should not carry (`.venv/`, `media-archive/`, `.git/`, a local `db.sqlite3`), made by setup | Reorder the Dockerfile (requirements first, then code), add `.dockerignore`; build `blog:fast` | The check copies `~/blog` to a temp folder, builds it twice with `--progress=plain` (second time after appending a comment to a `.py` file): in the second build the `pip install` step is `CACHED` and the code `COPY` is not; the context transferred is < 5 MB ("transferring context" line); the image from the second build contains the changed file; no `.venv`, `media-archive`, `.git`, `db.sqlite3` in the image (export listing); its own container answers `/health`. `blog:fast` exists |
 | 3.7-local-registry | medium / 35 | 3.2 | `shop:1.0` already built by setup (3.2's answer) | Run `registry:3` as container `registry` on `127.0.0.1:5000` with volume `registry-data` at `/var/lib/registry`, restart `unless-stopped`; tag and push `localhost:5000/shop:1.0`; delete the local tag and pull it back; read the manifest with `curl` and write `~/answers/layers.txt` (`layers=<count>`, `jar-layer=sha256:…`: the compressed digest of the layer holding `shop.jar`, as the registry lists it) | `registry` running from the pre-pulled image, port bound to `127.0.0.1` only (`0.0.0.0` fails: an open registry without auth), volume `registry-data` at `/var/lib/registry`; registry API (`/v2/_catalog`, `/v2/shop/tags/list`) lists `shop` / `1.0`; the registry's digest for `shop:1.0` equals the local `shop:1.0` image ID (under the containerd image store both are the digest of an image index: platform manifest + attestation manifest; spike, step 2); the index is followed to this VM's platform for the layers; layer count right; `jar-layer` is the layer whose blob contains `shop.jar` (the check reads the blobs; a diff ID from `docker inspect` fails with an INFO explaining compressed vs uncompressed digests) |
-| 3.8-fresh-server (B) | boss / 60 | 3.4 | "A new server": setup removes Docker (`apt-get purge` of the packages, apt source, key, `docker` group; images and cached debs stay on disk, D32; a plain `remove` breaks the learner's reinstall, see the spike) and leaves `~/shopstack/` from "the last admin": shop Dockerfile + jar, nginx config, `.env.example`, and a `compose.yaml` with four faults: shop's `DB_URL` points at `localhost`, the nginx upstream port is wrong, Redis is published on `0.0.0.0:6379`, PostgreSQL's volume is mounted at the wrong path (data lost when the container is recreated); the DB password is written in `compose.yaml` | Install Docker Engine from Docker's apt repository (key fingerprint checked, `signed-by`), start it at boot; move the password into `.env` (mode 600); fix the four faults; `docker compose up -d`; the stack must survive `down`/`up` and come back after a reboot | `docker-ce` installed from `download.docker.com` (Ubuntu's `docker.io` or the snap fail, INFO); the apt source uses `signed-by=` with a keyring whose fingerprint is Docker's (`trusted=yes` fails); `docker` and `containerd` enabled and active; project `shopstack`: four services running, `db`/`shop` healthy; products through `<vm address>:80`; only port 80 published; every service has restart `unless-stopped` or `always`; the password is not in `compose.yaml`, `.env` not readable by others; persistence: the check creates an order, runs `docker compose down` (no `-v`) and `up -d --wait`, and the order is still there (trap brings the stack up again if the check stopped it); INFO if `learner` isn't in the `docker` group |
+| 3.8-fresh-server (B) | boss / 60 | 3.4 | "A new server": setup removes Docker (`apt-get purge` of the packages, apt source, key, `docker` group; images and cached debs stay on disk, D32; a plain `remove` breaks the learner's reinstall, see the spike) and leaves `~/shopstack/` from "the last admin": shop Dockerfile + jar, nginx config, `.env.example`, and a `compose.yaml` with four faults: shop's `DB_URL` points at `localhost`, the nginx upstream port is wrong, Redis is published on `0.0.0.0:6379`, PostgreSQL's volume is mounted at the wrong path (data lost when the container is recreated); the DB password is written in `compose.yaml` | Install Docker Engine from Docker's apt repository (key fingerprint checked, `signed-by` / `Signed-By:`), start it at boot; move the password into `.env` (mode 600); fix the four faults; `docker compose up -d`; the stack must survive `down`/`up` and come back after a reboot | `docker-ce` installed from `download.docker.com` (Ubuntu's `docker.io` or the snap fail, INFO); the apt source (one-line `.list` with `signed-by=` or deb822 `.sources` with `Signed-By:`, both accepted) points at a keyring whose fingerprint is Docker's; `trusted=yes` or `Trusted: yes` fails; `docker` and `containerd` enabled and active; project `shopstack`: four services running, `db`/`shop` healthy; products through `<vm address>:80`; only port 80 published; every service has restart `unless-stopped` or `always`; the password is not in `compose.yaml`, `.env` not readable by others; persistence: the check creates an order, runs `docker compose down` (no `-v`) and `up -d --wait`, and the order is still there (trap brings the stack up again if the check stopped it); INFO if `learner` isn't in the `docker` group |
 
 Lab file layout: single-script labs (`setup.sh`, `check.sh`, `solution/solve.sh`). Inputs
 (Dockerfiles, compose files, nginx configs, `.dockerignore` for solutions) go in `files/`
@@ -73,12 +73,18 @@ re-invent them:
   (3.5); a prebuilt artefact doesn't have it.
 - **Cache behaviour**: the check rebuilds a temp copy itself and reads `--progress=plain` output
   (3.6), so no answer file can fake it.
-- **Size**: one method, fixed in the spike (`docker image inspect -f '{{.Size}}'` vs. what
-  `docker image ls` shows under the containerd image store), used by README, TUTORIAL and check.
-- **Address**: VM address from `ip -4 addr` (as in Module 2), not `/etc/hosts`.
-- **No side effects**: check containers, images (`devlab-check-*`), temp folders and BuildKit
-  cache entries it creates are removed; a check clicked twice gives the same result. Only 3.8's
-  check stops the learner's stack (`down`/`up`), and its trap brings it back.
+- **Size**: one method, fixed in the spike: the compressed size, `docker save <image> | wc -c`,
+  which is the CONTENT SIZE column of `docker image ls` under the containerd image store (not
+  `.Size`, which is unpacked + compressed). Used by README, TUTORIAL and check (D31).
+- **Address**: VM address from the interface with the default route (`devlab_vm_address`, as
+  Module 2 reads `ip -4 addr`), not `/etc/hosts`.
+- **No side effects**: check containers (with their anonymous volumes), volumes, images
+  (`devlab-check-*`) and temp folders it creates are removed, at the start of the check (left by
+  an interrupted one) and at exit; a check clicked twice gives the same result. Build cache is
+  the exception: BuildKit keys it by content, so 3.6's check build of a temp copy of the
+  learner's files adds the same entries the learner's own build would; pruning it would throw
+  away the learner's cache, so it is left (`docker builder prune` can't select one build's
+  entries). Only 3.8's check stops the learner's stack (`down`/`up`), and its trap brings it back.
 - The learner has `sudo` and the `docker` group, so answers can't be hidden from a determined
   learner (§6.4); that is fine for self-study.
 
@@ -115,14 +121,24 @@ away, the pre-pulled base images stay.
   cache (`90devlab-keep-debs`, D21), so 3.8's reinstall is fast.
 - `devlab_docker_pull <name:tag> <sha256 index digest>`: pulls `name@digest` from Docker Hub,
   falls back to `public.ecr.aws/docker/library/name@digest` (Docker Official Images are mirrored
-  there by Docker), tags it `name:tag` and removes the extra names. Pulling **by digest** means
-  the content is the pinned one whichever registry served it.
-- `devlab_docker_images`: the pinned list (one place to bump).
+  there by Docker), tags it `name:tag` and removes the extra name (`ctr -n moby images rm`, which
+  removes only that name). Pulling **by digest** means the content is the pinned one whichever
+  registry served it. A pull that crawls (< 5 MB in 60 s while it still has downloads open) is
+  stopped and the other registry is tried, and later pulls in the same run start there.
+- `devlab_docker_images`: the pinned list (one place to bump); `devlab_docker_pull_all`.
 - `devlab_docker_reset`: for setup scripts: removes all containers, volumes, user networks,
-  images that are not in the pinned list, the build cache; pulls a pinned image again if the
-  learner deleted it. Makes every setup idempotent without a snapshot restore.
-- check helpers: `devlab_image_has_base`, `devlab_image_files`, `devlab_check_container` (run +
-  wait + address), cleanup registration for the trap.
+  every image name that isn't a pinned tag on its pinned digest, the build cache; puts a pinned
+  tag back or pulls it again if the learner moved or deleted it. Each removal is allowed to fail;
+  at the end it pulls the pinned set again and returns 1 only if the image list isn't exactly
+  the pinned tags on their digests. Makes every setup idempotent without a snapshot restore.
+- check helpers: `devlab_check_trap` (cleanup at the start and on exit; replaces any EXIT trap,
+  so a lab with its own cleanup calls `devlab_check_cleanup` from its own trap),
+  `devlab_check_name`, `devlab_check_container` (`docker run -d --pull=never` with the check
+  label), `devlab_check_volume`, `devlab_check_tmpdir`, `devlab_container_ip` (default bridge),
+  `devlab_wait_http`, `devlab_vm_address`, `devlab_image_has_base`, `devlab_image_files` and
+  `devlab_image_contains`/`devlab_image_lacks` (list read in full first, so "has no `javac`"
+  can't pass when the listing fails). Checks never pull: a missing image is a FAIL, not a
+  download.
 
 All from official sources (Docker's apt repo, Docker Official Images); devlab redistributes
 nothing and puts no credentials into the VM.
@@ -179,14 +195,15 @@ already work (`VmSize` + `VmCatalog`), and labs-e2e picks up module 3 by itself 
 `labs-e2e-modules.py`; the "Free runner disk" step already runs for every module but 1).
 
 One conditional change, decided by the spike numbers:
-- **E1 — first boot of `docker` on slow links.** cloud-init installs Docker and pulls ~0.5 GB.
+- **E1 — first boot of `docker` on slow links.** cloud-init installs Docker and pulls ~0.7 GB.
   `MultipassProvider.LAUNCH` and `DefaultLabEngine.CLOUD_INIT_TIMEOUT` are 20 minutes each, and
   the Start log shows nothing but Multipass's wait while it runs. If the spike's throttled-link
   run (20 Mbit/s) needs more than ~12 minutes, raise both to 30 minutes and log a line before the
   wait ("Installing Docker and downloading images, about N minutes on a slow connection"). Small
   PR with tests (senior-developer).
   *Decided in step 2: not needed.* First boot on a 20 Mbit/s link takes about 7–8 minutes
-  (Spike results (step 2), (c)); timeouts stay at 20 minutes.
+  (Spike results (step 2), (c)); timeouts stay at 20 minutes. The log line before the wait is
+  still a small follow-up for the engine (step 2's status), without the timeout change.
 
 ### CI (D33)
 The Module 3 job appears in `labs-e2e` as soon as `labs/03-docker` has labs. Estimate: VM
@@ -259,8 +276,17 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    written; the VM launches with `cloud-init status: done` on HCS and in a one-off labs-e2e run
    (QEMU/KVM); lint green; shellcheck clean (0.9.0, inside a VM). No stop condition hit: offline
    builds pull nothing, the stack leaves > 1 GB free in the 2 GB VM, and the 3.8 reinstall keeps
-   the images (with `apt-get purge` instead of `remove`). E1 not needed. Security review of
-   `vm-lib/docker.sh` pending (with the PR).
+   the images (with `apt-get purge` instead of `remove`). E1 not needed: the timeout raise is
+   dropped, but the log line before the silent first boot ("Installing Docker and downloading
+   images, a few minutes on a slow connection") is still worth adding: a small engine follow-up
+   for senior-developer, not part of this step (no Java change here).
+   Review fixes (same branch): checks never pull (`--pull=never`); `devlab_docker_reset` removes
+   names tolerantly (by-digest names with `ctr`, which removes only that name), pulls the pinned
+   set again and verifies the exact image list; `devlab_image_files` reads the whole list before
+   printing (no false PASS for "has no `javac`"), plus `devlab_image_contains`/`_lacks`;
+   `devlab_check_volume`; cleanup also at the start of a check; build cache left on purpose (see
+   "Checks for Docker work"); `devlab_docker_pull_all` tries every image before failing.
+   Retested on a fresh `docker` VM (HCS), see (f2) in the spike results.
 3. **Apps `apps-v0.3.0`** (senior-developer + release-engineer): `apps/django-blog` + tests in
    `build.yml`; the two tarballs in `apps-release.yml`; pins in `vm-lib/apps.sh`;
    `devlab_fetch_shop_jar`. *Done when:* release published with `SHA256SUMS`; Django tests green;
@@ -317,9 +343,10 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
     lines); JDK runtime (`javac` line); wrong numbers in `sizes.txt`.
   - 3.6: only `.dockerignore` added (cache line); only reordered (context-size + image-files
     lines); `COPY . .` first with a pip cache mount (cache line).
-  - 3.7: registry on `0.0.0.0:5000`; no volume; `shop:1.0` rebuilt after the push (config
+  - 3.7: registry on `0.0.0.0:5000`; no volume; `shop:1.0` rebuilt after the push (index
     digest line); the diff ID from `docker inspect` as `jar-layer` (layer line + INFO).
-  - 3.8: Ubuntu's `docker.io`; repo with `trusted=yes`; one fault left (each of the four, one at
+  - 3.8: Ubuntu's `docker.io`; repo with `trusted=yes` (one-line) and with `Trusted: yes`
+    (deb822); a correct deb822 `docker.sources` passes; one fault left (each of the four, one at
     a time); Redis still on `0.0.0.0:6379`; password still in `compose.yaml`; `.env` mode 644;
     `docker` disabled at boot.
 - 3.8 lock-out safety: Docker's iptables rules never touch port 22; a learner's `ufw` change
@@ -331,11 +358,11 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
 |---|---|---|---|
 | D26 | Module 3 VMs and size | (a) **one `docker` VM, fixed 2 CPU / 2 GB / 20 GB** on both profiles: the Compose stack and a Maven build fit; 2 GB on lite is still less than Module 2's 3 GB worst case. (b) `size: standard` (1 GB on lite): no special case, but shop + PostgreSQL + Redis + nginx + dockerd don't fit in 896 MB and Maven would OOM. (c) two VMs (`docker` + a second for 3.7/3.8): pushing to a registry on another host teaches `insecure-registries`/TLS and a "real" fresh server, but +2 GB and multi-VM checks. | **(a)**. Revisit (c) only if a later module needs a second Docker host. |
 | D27 | Installing Docker Engine | (a) **Docker's apt repo (fingerprint-checked key, deb822 `Signed-By`), exact pinned versions, installed by cloud-init** so it is in `clean`; debs kept in the apt cache; `learner` in the `docker` group (root-equivalent, but `learner` already has passwordless sudo). Labs 3.1–3.7 start ready; 3.8 removes it and the learner installs it. (b) learner installs in 3.1 and every later setup installs from the cached debs (D21 style): "install" taught early, but +30–60 s per Start/Reset and no pre-pulled images without a daemon in `clean`. (c) Ubuntu's `docker.io`: in the archive, but not what Docker's docs teach, older and lags on Compose/Buildx. | **(a)**. Bump `DEVLAB_DOCKER_VERSION` by PR, not automatically. |
-| D28 | Base images and rate limits | (a) **pin each image by index digest in `vm-lib/docker.sh`, pre-pull in cloud-init (part of `clean`), Docker Hub first, ECR Public (`public.ecr.aws/docker/library`) as fallback for the same digest**; no credentials. ~8 pulls once per VM. (b) pull at lab setup: always current, but Docker Hub's anonymous limit (100 pulls / 6 h per IP, shared by a school's NAT) and ~0.5 GB at every Start/Reset. (c) mirror the images to our GHCR: fast, no limits, but devlab would redistribute third-party binaries (§4 forbids it) and carry their licences. | **(a)**. If the spike shows builds pull despite local images, the given files pin `@sha256:`. |
+| D28 | Base images and rate limits | (a) **pin each image by index digest in `vm-lib/docker.sh`, pre-pull in cloud-init (part of `clean`), Docker Hub first, ECR Public (`public.ecr.aws/docker/library`) as fallback for the same digest**; no credentials. ~8 pulls once per VM. (b) pull at lab setup: always current, but Docker Hub's anonymous limit (100 pulls per hour per IP, a multi-arch pull counts 2, shared by a school's NAT) and ~0.7 GB at every Start/Reset. (c) mirror the images to our GHCR: fast, no limits, but devlab would redistribute third-party binaries (§4 forbids it) and carry their licences. | **(a)**. If the spike shows builds pull despite local images, the given files pin `@sha256:`. |
 | D29 | `apps/django-blog` | (a) **Django 5.2 LTS, one model, SQLite in `DATA_DIR`**, gunicorn, env-only settings, `/health`, hash-pinned requirements; source tarball in `apps-v0.3.0` with SHA-256. Smallest; the SQLite file teaches volumes. (b) PostgreSQL via `DATABASE_URL`: needs psycopg and a DB container already in 3.3, overlapping 3.4. (c) both, like shop's D11: more code and tests for no Module 3 lesson. | **(a)**; add (c) later only if Module 4/7 need it. PyPI is used inside container builds in Module 3 (extends D22). |
 | D30 | Shop source and builds in the VM | (a) **3.2/3.4/3.7/3.8 package the released `shop.jar` (apps-v0.1.0); 3.5 builds `shop-src.tar.gz` with Maven in a build stage (Maven Central at build time); 3.6 uses django-blog (pip)**. Only one lab pays a Maven build; each app gets a "real" build lesson. (b) everything from source with Maven: realistic, but 2–5 min and Maven Central downloads at every Start/Reset/Check of four labs, and CI time doubles. (c) 3.5 on go-hello (golang → scratch): dramatic, offline once pulled, but +~850 MB golang image and the shop is never built from source. | **(a)**. |
 | D31 | How checks prove Docker work | (a) **read Docker's own state (`inspect`, compose JSON, registry API), test the image with the check's own throwaway container, base image by layer prefix, file lists by `docker export`, a setup token for "built from this source", the check rebuilds for cache tests, one size method fixed by the spike**; file text only for "secret not written here". (b) parse Dockerfiles/compose files: simple, but many valid styles and easy to satisfy without working. (c) only probe the learner's running containers: accepts containers started by hand that don't match the files. | **(a)**. |
-| D32 | 3.8 "fresh server" | (a) **setup removes the Docker packages, repo, key and group (`apt-get remove`; image data and cached debs stay)**; the learner installs Docker and fixes a broken stack; the README says the base images are already on disk. No extra VM, no Hub pulls. (b) a second VM without Docker: truly fresh, but every attempt pulls ~0.5 GB from Docker Hub (limits, time) and +1 VM. (c) "offline server": images as a `docker save` tarball that the learner `docker load`s: teaches `load`, +~1 GB disk and a step unrelated to the boss. | **(a)**. |
+| D32 | 3.8 "fresh server" | (a) **setup removes the Docker packages, repo, key and group (`apt-get purge`; image data and cached debs stay; a plain `remove` breaks the reinstall, spike (j))**; the learner installs Docker and fixes a broken stack; the README says the base images are already on disk. No extra VM, no Hub pulls. (b) a second VM without Docker: truly fresh, but every attempt pulls ~0.7 GB from Docker Hub (limits, time) and +1 VM. (c) "offline server": images as a `docker save` tarball that the learner `docker load`s: teaches `load`, +~1 GB disk and a step unrelated to the boss. | **(a)**. |
 | D33 | Module 3 in labs-e2e | (a) **the existing per-module matrix (D23), anonymous pulls, no Docker Hub login**; the ECR fallback covers a 429. (b) Docker Hub login from a CI secret: no limits, but fork PRs can't read secrets and a token inside a VM can leak through lab output. | **(a)**. Split Module 3 only if its job passes 60 min. |
 
 Smaller choices made in this plan (approve with it): VM name `docker` (as §2); PostgreSQL 17
@@ -355,8 +382,10 @@ GHCR shop image in M7 (`shop-image.yml` waits for Module 4).
   online, which the README mentions.
 - **Maven and PyPI availability**: 3.3, 3.5 and 3.6 need Maven Central / PyPI during builds (in
   lessons and in CI). A slow or blocked network makes those labs slow; no mirror proposed.
-- **First VM creation time**: Docker + ~0.5 GB of images on a slow home connection could approach
-  the 20-minute launch/cloud-init limits; E1 covers it if the spike measures it.
+- **First VM creation time**: Docker + ~0.7 GB of images on a slow home connection could approach
+  the 20-minute launch/cloud-init limits. Measured in step 2: about 7–8 minutes at 20 Mbit/s, so
+  E1 is not needed; a much slower link still could, and the Start log is silent meanwhile (a log
+  line is a small engine follow-up, see step 2's status).
 - **Disk on the host**: Module 3 adds 6–9 GB (measured in step 2); with Modules 1 and 2 still
   present a learner reaches doctor's 30 GB minimum. README advice only; no doctor change proposed.
 - **IP changes after a host reboot**: Docker publishes ports on all addresses, so links keep
@@ -498,6 +527,26 @@ download), `registry:3` pulled again (13 MiB). Check helpers: `devlab_image_has_
 the JRE image: yes; fat on the Maven image: yes), `devlab_image_files` (build-tool paths: slim 0,
 fat 2846), `devlab_check_container` + `devlab_container_ip` + `devlab_wait_http` (slim healthy at
 its bridge address, runs as `shop`), `devlab_check_cleanup` (no labelled containers left).
+
+**(f2) Retest after the step-2 reviews** (fresh `docker` VM on HCS, LabCycleVmTest with a
+temporary lab: start → check FAILS → solve → PASSES → Reset → FAILS; 35 assertions in the VM, all
+ok). `devlab_docker_reset` on a mess with a by-digest pull of the pinned nginx (`nginx@<digest>`),
+a tag on that pull (`mynginx:v1`), `nginx:latest` on the pinned nginx digest, a non-pinned
+by-digest pull from ECR plus a tag on it, a learner build moved onto `redis:8-alpine`, a dangling
+build, `registry:3` deleted, containers (one with an anonymous volume), a named volume and a user
+network → rc 0, exactly the 8 pinned tags on their digests, no `@sha256:` names left in
+containerd; a second reset → rc 0. Two things seen and handled: moving a pinned tag leaves the
+pinned image as `moby-dangling@<digest>` (kept, so it is re-tagged without a download), and
+`devlab_docker_pull_all` now tries every image before failing. With port 443 blocked and
+`alpine:3.25` deleted: rc 1 after 73 s, but `redis:8-alpine` was already back on its digest from
+local content; unblocked → rc 0 in 5 s. Under `pipefail`: `! devlab_image_files <maven image> |
+grep -q 'bin/javac$'` is now correctly false (the old helper gave a false PASS);
+`devlab_image_lacks`/`_contains` give the right answer for the JDK and JRE images and are false for
+a missing image. `devlab_check_container` and `devlab_image_files` on a missing image fail without
+pulling (`--pull=never`). `devlab_container_ip` fails for a missing network or container;
+`devlab_wait_http` gives up at its deadline (3 s); `devlab_check_volume` volumes and check images
+are removed by cleanup, the pinned image a check tagged stays; `devlab_check_trap` cleans leftovers
+at the start and keeps the script's exit code. Shellcheck 0.9.0 clean inside the VM.
 
 **(g) Builds.**
 - Maven multi-stage build of the shop source (`pom.xml` + `src/main`, `mvn -B -q -DskipTests
