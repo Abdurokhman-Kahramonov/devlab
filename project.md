@@ -795,7 +795,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released) · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
