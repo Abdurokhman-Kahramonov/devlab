@@ -1,0 +1,30 @@
+id: 2.11-harden-ssh-firewall
+module: 2
+order: 11
+title:
+  en: Lock down SSH and the firewall
+  uz: SSH va firewallni mahkamlash
+difficulty: medium
+minutes: 40
+requires: [1.8-ports-and-firewall, 2.10-load-balancer]
+profile: lite
+vms: [lb, web1, web2]
+# The same setup on all three: it puts lab 2.10's finished state back (web servers first, so lb
+# can test the balancing), plus the legacy sshd drop-in, and switches ufw off.
+setup:
+  - { on: web1, script: setup.sh, timeoutSeconds: 300 }
+  - { on: web2, script: setup.sh, timeoutSeconds: 300 }
+  - { on: lb, script: setup.sh, timeoutSeconds: 600 }
+# The web servers first: each starts a short-lived test service on port 9123 (it stops by itself
+# after three minutes) that lb's check must not be able to reach.
+check:
+  - { on: web1, script: check.sh, timeoutSeconds: 60 }
+  - { on: web2, script: check.sh, timeoutSeconds: 60 }
+  - { on: lb, script: check.sh, timeoutSeconds: 60 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the site
+    vm: lb
+    port: 80
+    path: /
+tags: [ssh, sshd, ufw, firewall, hardening]

@@ -1,0 +1,17 @@
+[Unit]
+Description=devlab shop
+Wants=network-online.target
+After=network-online.target
+# Keep trying: the shop must come back by itself when the database returns.
+StartLimitIntervalSec=0
+
+[Service]
+User=shop
+EnvironmentFile=/etc/shop/shop.env
+Environment=LOG_FORMAT=plain
+ExecStart=/usr/bin/java -jar /opt/shop/shop.jar
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

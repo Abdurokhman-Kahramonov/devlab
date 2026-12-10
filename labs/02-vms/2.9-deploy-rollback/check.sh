@@ -217,13 +217,16 @@ run_deploy() {
 said() { tail -n 2 "$WORK/$1.out" | tr '\n' ' ' | cut -c1-200; }
 # The first call in the traces after which current was missing: a successful unlink/rmdir of it,
 # or a rename that moves it away (RENAME_EXCHANGE swaps two names, so both still exist). Paths:
-# /opt/hello/current, or a bare relative current (a script that did cd /opt/hello first).
-CUR_RE='"(/opt/hello/|\./)?current/?"'
+# /opt/hello/current (any directory fd: an absolute path ignores it), or a bare relative current
+# from the current directory (AT_FDCWD: a script that did cd /opt/hello first).
+ABS_RE='"/opt/hello/current/?"'
+REL_RE='"(\./)?current/?"'
+CUR_RE="($ABS_RE|$REL_RE)"
 missing_current() {
   local f
   for f in "$@"; do
     [ -f "$f" ] || continue
-    grep -hE "^(unlink|rmdir)\\($CUR_RE\\) = 0\$|^unlinkat\\([^,]*, $CUR_RE, [^)]*\\) = 0\$|^rename\\($CUR_RE, .*\\) = 0\$|^renameat2?\\([^,]*, $CUR_RE, .*\\) = 0\$" "$f" \
+    grep -hE "^(unlink|rmdir)\\($CUR_RE\\) = 0\$|^unlinkat\\(([^,]*, $ABS_RE|AT_FDCWD, $REL_RE), [^)]*\\) = 0\$|^rename\\($CUR_RE, .*\\) = 0\$|^renameat2?\\(([^,]*, $ABS_RE|AT_FDCWD, $REL_RE), .*\\) = 0\$" "$f" \
       | grep -v RENAME_EXCHANGE
   done | head -n 1 | cut -c1-160
 }
@@ -325,7 +328,7 @@ check "${LINES[3]}" \
 check "${LINES[4]}" "[ $BAD_BACK = 1 ]"
 check "${LINES[5]}" "[ $BAD2_BACK = 1 ]"
 if [ "$BAD2_BACK" = 0 ] && points_to 1.1.0; then
-  info "from 1.0.0, deploy went back to 1.1.0: go back to the release current pointed to before the switch, not to the newest one below 1.2.0"
+  info "from 1.0.0, deploy went back to 1.1.0: go back to the release current pointed to before the switch (not a remembered or computed one)"
 fi
 
 # 4. Unknown versions: nothing may change, not even a restart. From a healthy release (a broken

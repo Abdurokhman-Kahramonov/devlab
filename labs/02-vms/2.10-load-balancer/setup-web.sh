@@ -18,24 +18,7 @@ pkill -x go-hello || true
 
 echo "Installing go-hello..."
 devlab_install_go_hello /opt/go-hello
-cat >/etc/systemd/system/go-hello.service <<'UNIT'
-[Unit]
-Description=go-hello demo app (answers with this machine's name)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Environment=PORT=8080
-ExecStart=/opt/go-hello/go-hello
-DynamicUser=yes
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-chmod 644 /etc/systemd/system/go-hello.service
-systemctl daemon-reload
+devlab_go_hello_unit
 
 if [ "$ME" = web2 ]; then
   echo "Lab ready on web2: go-hello.service is installed, but not enabled and not running."

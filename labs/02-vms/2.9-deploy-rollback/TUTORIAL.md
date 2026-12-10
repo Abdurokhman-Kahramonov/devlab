@@ -1,8 +1,8 @@
 Many teams deploy the same way: every build goes into its own folder, and one symlink says which
 folder is live. Switching the link deploys; switching it back rolls back. In this lesson you look at
 how hello is laid out, see which program really runs, switch symlinks safely in a practice folder,
-watch a build that runs but doesn't work, and try the pieces a deploy script needs: refusing bad input, waiting for a
-health check, and writing a log.
+watch a build that runs but doesn't work, and try the pieces a deploy script needs: refusing bad
+input, waiting for a health check, and writing a log.
 
 Press **Run it** to try each command in the terminal on the right.
 
