@@ -1,0 +1,6 @@
+name: docker
+image: "24.04"
+# Fixed on both profiles (D26): the Compose stack (shop + PostgreSQL + Redis + nginx) and a Maven
+# build don't fit in a lite VM's 1 GB.
+size: { cpus: 2, memory: 2G, disk: 20G }
+cloudInit: [base-cloud-init.yaml, docker-cloud-init.yaml]

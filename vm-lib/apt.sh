@@ -28,17 +28,22 @@ devlab_apt_install() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" "$@"
 }
 
-# devlab_apt_cache pkg...
-# For cloud-init only: downloads the packages (and their dependencies and recommends, like a
-# learner's `apt install` would get) into /var/cache/apt/archives without installing them, and
-# tells apt to keep downloaded files. Retries, then fails, so a VM never silently lacks its cache.
-devlab_apt_cache() {
+# devlab_apt_keep_debs: tells apt to keep downloaded .deb files (also used by docker.sh, D27).
+devlab_apt_keep_debs() {
   cat > /etc/apt/apt.conf.d/90devlab-keep-debs <<'EOF'
 // devlab (D21): keep .deb files in /var/cache/apt/archives after installing, so the packages
 // pre-downloaded at VM creation stay available (`apt` deletes them by default).
 APT::Keep-Downloaded-Packages "true";
 Binary::apt::APT::Keep-Downloaded-Packages "true";
 EOF
+}
+
+# devlab_apt_cache pkg...
+# For cloud-init only: downloads the packages (and their dependencies and recommends, like a
+# learner's `apt install` would get) into /var/cache/apt/archives without installing them, and
+# tells apt to keep downloaded files. Retries, then fails, so a VM never silently lacks its cache.
+devlab_apt_cache() {
+  devlab_apt_keep_debs
   local attempt
   for attempt in 1 2 3; do
     if DEBIAN_FRONTEND=noninteractive \
