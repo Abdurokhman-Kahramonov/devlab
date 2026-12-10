@@ -402,7 +402,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
 - Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
-- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`) in `/opt/devlab/lib/`.
+- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
@@ -412,6 +412,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 |---|---|---|---|
 | 1 | `lab1`, `lab2` | `standard` (follows Settings) | — |
 | 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache-cloud-init.yaml`, `lb-cache-cloud-init.yaml`, `db-cache-cloud-init.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
+| 3 | `docker` | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles (D26) | `docker-cloud-init.yaml`: Docker Engine from Docker's apt repo, pinned (D27), and the module's base images pre-pulled by digest (D28), so both are part of `clean` |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the
@@ -658,7 +659,8 @@ A small Spring Boot app that learners deploy across the modules.
 Small apps:
 - `go-hello`: net/http, `/` and `/health`, listens on `HOST:PORT` from env (`PORT` defaults to 8080, empty `HOST` = every interface). Pre-built binaries for amd64/arm64 on releases.
 - `py-hello`: Flask, `/` and `/health`, served with gunicorn. Released as `py-hello.tar.gz` (`app.py` + `requirements.txt`); VMs run it with Ubuntu's `python3-flask` + `gunicorn`, no PyPI (D22).
-- `django-blog`: minimal Django project with one model, for the Docker module.
+- `django-blog`: Django 5.2 LTS, one `Post` model, SQLite in `DATA_DIR`, gunicorn, settings only from env, `/health`, hash-pinned `requirements.txt` (D29). Released as a source tarball in `apps-v0.3.0` with SHA-256; it is built into an image inside the VM, so `pip` uses PyPI there (Module 3 only).
+- `shop-src.tar.gz` (from `apps-v0.3.0`): shop's `pom.xml` + `src/main`, for the one lab that builds shop from source (3.5, D30). The other Module 3 labs package the released `shop.jar` (pinned to `apps-v0.1.0`).
 
 ---
 
@@ -730,8 +732,22 @@ learner's script) restores it in a `trap`.
 | 2.11-harden-ssh-firewall | lb, web1, web2 | Harden the effective sshd settings past a "legacy" drop-in (root stays key-only, D24); ufw default deny; 8080 only from lb | `sshd -T` values on every VM, and the running sshd offers only `publickey`; ufw active, at boot, default deny; from lb the backends answer on 8080 and 22, a test port on web1/web2 doesn't; between web1/web2 8080 blocked; from web1/web2 lb answers on 22 + 80 and still balances |
 | 2.12-site-down-3am (B) | lb, web1, db | Three faults at once (nginx syntax + wrong upstream port, `MemoryMax=64M` OOM loop, PostgreSQL on localhost only); short postmortem | Products through lb (the same answer as before the outage); shop ready and stable for 20 s, memory limit ≥ 256 MB or none; db on the network and not open to all; data intact (count + checksum, incl. 2 products added after the seed); INFO if no postmortem |
 
-### Module 3 — Docker
-3.1 run/manage containers (ports, volumes, logs, exec, limits) · 3.2 write a Dockerfile for shop · 3.3 containerize django-blog · 3.4 Compose: shop + Postgres + Redis + nginx · 3.5 multi-stage build, shrink image (measured) · 3.6 fix bad layer caching · 3.7 local registry push/pull + inspect layers · 3.8 (B) fresh VM → `docker compose up` → full stack.
+### Module 3 — Docker (v0.3; plan: `docs/plans/m7-module3.md`)
+One VM, `docker` (D26), with Docker Engine and the base images already in `clean` (D27, D28);
+`learner` is in the `docker` group. Checks read Docker's own state and test the learner's image in
+a throwaway container of their own (D31); anything a check creates is removed in a `trap`. The
+full per-lab design (setup scenario, every check line) is in the plan.
+
+| ID | VMs | Task | Check verifies |
+|---|---|---|---|
+| 3.1-run-containers | docker | Run nginx as `web` (8080→80, restart policy, 128 MB / 0.5 CPU limits, named volume with the given page); read two tokens with `docker logs` / `docker exec`; remove `legacy-app` | `docker inspect` values; page via :8080 equals the source and lives in the volume; tokens; `legacy-app` gone |
+| 3.2-dockerfile-shop | docker | Dockerfile for the released `shop.jar`: JRE base, non-root, exec-form entrypoint; build `shop:1.0`, run it | JRE base by layers; user not root; the check's own container is healthy, PID 1 is `java`, stops fast on SIGTERM; learner's container serves products |
+| 3.3-containerize-django | docker | Dockerfile for django-blog (`python:3.13-slim`, non-root, migrate then `exec gunicorn`, secrets from `--env-file`); `blog-data` volume | No secret/`.env`/database in the image; own container healthy with gunicorn as PID 1, no debug page; data survives a new container on the same volume |
+| 3.4-compose-stack | docker | `compose.yaml`: proxy (nginx) + shop + PostgreSQL + Redis, only port 80 published, password from `.env`, healthchecks + `service_healthy`, named volume | Compose project `stack` running and healthy; only :80 published; products through the proxy; PostgreSQL and Redis really used (seen from their side); password not in `compose.yaml` |
+| 3.5-multi-stage-shrink | docker | Build `shop:fat` from the given one-stage Dockerfile; write a multi-stage Dockerfile (Maven → JRE) for `shop:slim`; record both sizes | `slim` ≤ half of `fat` and under a cap (numbers from the spike); no build tools or sources in the image; built from `~/shop-src` (setup's token); sizes recorded right |
+| 3.6-layer-cache | docker | Reorder django-blog's Dockerfile (requirements before code), add `.dockerignore`; build `blog:fast` | The check rebuilds a copy twice: `pip install` cached after a code change, code layer rebuilt, small build context, no junk in the image |
+| 3.7-local-registry | docker | Run `registry:3` on `127.0.0.1:5000` with a volume; push, delete and pull back `localhost:5000/shop:1.0`; read the manifest, name the layer holding the jar | Registry bound to loopback only; API lists `shop:1.0`; manifest matches the local image; layer count and jar layer digest (compressed) right |
+| 3.8-fresh-server (B) | docker | Docker was removed: install it from Docker's repo (checked key; `signed-by=` one-line or `Signed-By:` deb822); move the password into `.env`; fix four faults in `~/shopstack/compose.yaml`; stack survives `down`/`up` and reboot | `docker-ce` from `download.docker.com`, apt source tied to a keyring with Docker's fingerprint (one-line or deb822 form; `trusted=yes` / `Trusted: yes` fail), services enabled; stack healthy, only :80, restart policies, password not in the file, `.env` private; an order survives `down`/`up` |
 
 ### Module 4 — Kubernetes
 4.1 explore the cluster (nodes, control plane, kubectl basics) · 4.2 Pods + Deployments + Services · 4.3 rolling update + rollback · 4.4 probes on Actuator · 4.5 ConfigMaps + Secrets · 4.6 HPA under load (chaos cpu + k6) · 4.7 Traefik Ingress + Gateway API routing for two apps · 4.8 namespaces, quotas, drain/cordon · 4.9 (B) break-fix pack: CrashLoopBackOff, ImagePullBackOff, wrong selector, Pending pod.
@@ -795,7 +811,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released) · v0.3 Module 3 · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released) · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
@@ -866,3 +882,11 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D23 | labs-e2e for several modules | A matrix job per module, in parallel; PRs run only the modules they touch; disk cleanup before multi-VM jobs. | One job for all labs would come close to the 120-minute limit and the runner's disk; one job per lab repeats VM creation ~20 times. |
 | D24 | Root login in 2.11 | For v0.2 root stays key-only (`PermitRootLogin prohibit-password`), because devlab runs setup/check as root; the README explains that a real server turns it off. Whether devlab moves to `learner` + `sudo` is decided when Module 8 is planned. | Changing devlab's execution path is a security-model change that belongs with the Security module. |
 | D25 | v0.2 release testing | No macOS, Ubuntu or 8 GB Windows machine was available: v0.2's macOS and Linux packages are built and smoke-tested in CI only, as in v0.1, and the release notes say so. Windows: the packaged app ran Module 2 labs by hand (2.6, 2.10). | Releasing beats waiting for hardware; users on those systems are asked to report problems. Real-hardware runs come back when a machine is available. |
+| D26 | Module 3 VM | One VM `docker`, fixed 2 CPU / 2 GB / 20 GB on both profiles. | The Compose stack and a Maven build don't fit in a 1 GB lite VM; 2 GB is still less than Module 2's 3-VM labs. A second Docker host only if a later module needs one. |
+| D27 | Installing Docker Engine | From Docker's apt repo (key fingerprint checked, deb822 `Signed-By`), exact pinned versions (`DEVLAB_DOCKER_VERSION`, bumped by PR), installed by cloud-init so it is in `clean`; debs kept in the apt cache; `learner` in the `docker` group. 3.8 removes it and the learner installs it. | What Docker's own docs teach; labs start ready instead of paying an install at every Start/Reset. `docker` group is root-equivalent, but `learner` already has sudo. |
+| D28 | Base images | The module's official images pinned by index digest in `vm-lib/docker.sh`, pulled once in cloud-init (part of `clean`): Docker Hub first, ECR Public (`public.ecr.aws/docker/library`) as fallback for the same digest, also when a download crawls (under 5 MiB in 60 s, seen with Docker Hub in the M7 step 2 spike); no credentials, no mirror of our own. | Avoids Docker Hub's anonymous limit at every Start/Reset; mirroring on GHCR would mean devlab redistributes third-party binaries (§4). |
+| D29 | `apps/django-blog` | Django 5.2 LTS, one model, SQLite in `DATA_DIR`, gunicorn, env-only settings, `/health`, hash-pinned requirements; source tarball in `apps-v0.3.0` with SHA-256. Container builds in Module 3 may use PyPI (extends D22). | Smallest app that teaches volumes and Python images; PostgreSQL is already covered by shop in 3.4. |
+| D30 | Shop builds in Module 3 | 3.2/3.4/3.7/3.8 package the released `shop.jar` (`apps-v0.1.0`); only 3.5 builds `shop-src.tar.gz` with Maven in a build stage (Maven Central at build time); 3.6 uses django-blog. | One lab pays for a Maven build; each app gets one real build lesson; CI time stays reasonable. |
+| D31 | How Module 3 checks prove Docker work | Read Docker's own state (`docker inspect`, `docker compose config --format json`, registry API); test the learner's image in the check's own throwaway container; base image by layer prefix; image files by `docker export`; a setup token proves "built from this source"; the caching check rebuilds a copy itself; one size method: the compressed "CONTENT SIZE" (`docker save \| wc -c`), fixed by the M7 step 2 spike. | Parsing Dockerfiles/compose files accepts things that don't work; probing only the learner's containers accepts ones started by hand. |
+| D32 | Lab 3.8 "fresh server" | Setup purges the Docker packages (`apt-get purge`: after a plain `remove` the reinstall skips creating the `docker` group and `docker.socket` fails; M7 step 2) and removes the apt source, key and group; image data (`/var/lib/containerd`) and cached debs stay on disk. The learner installs Docker and fixes a broken compose project. | No extra VM and no Hub pulls at every attempt, while installing Docker the official way is still the lesson. |
+| D33 | Module 3 in labs-e2e | The existing per-module matrix (D23), anonymous pulls, no Docker Hub login; the ECR fallback covers a 429. Split the job only if it passes 60 min. | Fork PRs can't read secrets, and a token inside a lab VM could leak through lab output. |
