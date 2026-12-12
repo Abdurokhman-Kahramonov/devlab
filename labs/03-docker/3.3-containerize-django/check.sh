@@ -36,7 +36,7 @@ check "the image contains no db.sqlite3 (data belongs on a volume)" \
   'devlab_image_lacks "$IMG" "(^|/)db\.sqlite3$"'
 
 # The check's own container: fresh volume at /data, a random SECRET_KEY, nothing else.
-rand() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
+rand() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1" || true; }
 C=$(devlab_check_name 3.3)
 VOL=
 CIP=
