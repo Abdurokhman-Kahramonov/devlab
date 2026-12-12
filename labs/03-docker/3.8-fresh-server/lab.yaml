@@ -1,0 +1,26 @@
+id: 3.8-fresh-server
+module: 3
+order: 8
+title:
+  en: The stack on a fresh server
+  uz: Yangi serverdagi stek
+difficulty: boss
+minutes: 60
+requires: [3.4-compose-stack]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 360
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop
+    vm: docker
+    port: 80
+    path: /api/products
+tags: [docker, install, apt, compose, security, troubleshooting]

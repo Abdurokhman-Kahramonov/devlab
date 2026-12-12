@@ -3,9 +3,16 @@
 set -euo pipefail
 cd /home/learner/shop-src
 
-# Maven Central now and then fails a build without a reason (spike (g)): try twice.
+# Maven Central now and then can't be reached for a while (spike (g); seen again in CI: the parent
+# POM failed twice within a minute): up to three tries, with a pause.
 build() {
-  docker build "$@" || { echo "build failed, trying once more" >&2; docker build "$@"; }
+  local try
+  for try in 1 2 3; do
+    docker build "$@" && return 0
+    [ "$try" -lt 3 ] || return 1
+    echo "build failed (try $try of 3), trying again in $((try * 20)) s" >&2
+    sleep $((try * 20))
+  done
 }
 
 build -t shop:fat -f Dockerfile.fat .
