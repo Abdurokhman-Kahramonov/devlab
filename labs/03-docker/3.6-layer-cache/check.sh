@@ -19,7 +19,12 @@ T=$(devlab_check_tmpdir || true)
 TAG1=$(devlab_check_name 3.6):1
 TAG2=${TAG1%:1}:2
 MARK="# devlab check $(rand 12)"
-B1= B2= PIP_STEP= PIP_CACHED= CHANGED= CONTEXT_B=
+B1=
+B2=
+PIP_STEP=
+PIP_CACHED=
+CHANGED=
+CONTEXT_B=
 # The first build may need PyPI (a Dockerfile changed since blog:fast): one retry for a download
 # that fails now and then (spike (g)).
 if [ -n "$T" ] && [ -f "$SRC/Dockerfile" ] && mkdir "$T/ctx" && cp -a "$SRC/." "$T/ctx/" 2>/dev/null; then
