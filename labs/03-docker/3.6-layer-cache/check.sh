@@ -66,7 +66,7 @@ check "the rebuilt image contains the changed code" 'test -n "$CHANGED"'
 check "the build context is under 5 MB (.dockerignore keeps .venv, media-archive, .git and db.sqlite3 out)" \
   'test -n "$CONTEXT_B" && test "$CONTEXT_B" -lt 5000000'
 if [ -n "$CONTEXT_B" ]; then
-  info "Build context sent to Docker: $(awk -v b="$CONTEXT_B" 'BEGIN { printf "%.1f", b / 1000000 }') MB."
+  info "Build context sent to Docker: $(awk -v b="$CONTEXT_B" 'BEGIN { if (b < 1000000) printf "%.1f kB", b / 1000; else printf "%.1f MB", b / 1000000 }')."
 fi
 check "the image holds no .venv, media-archive, .git or db.sqlite3" \
   'test -n "$B2" && devlab_image_lacks "$TAG2" "(^|/)(\.venv|media-archive|\.git)(/|$)|(^|/)db\.sqlite3$"'
