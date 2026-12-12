@@ -245,7 +245,8 @@ devlab_docker_reset() {
   # fail with "removal ... already in progress"; wait for it instead of failing setup.
   local _
   for _ in $(seq 30); do
-    docker ps -aq | xargs -r docker rm -f -v >/dev/null 2>&1
+    # || true: under the callers' errexit a failed try must not end setup; the test decides.
+    docker ps -aq | xargs -r docker rm -f -v >/dev/null 2>&1 || true
     [ -z "$(docker ps -aq)" ] && break
     sleep 1
   done

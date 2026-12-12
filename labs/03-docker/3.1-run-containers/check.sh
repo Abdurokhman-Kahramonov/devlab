@@ -53,11 +53,11 @@ fi
 # check is interrupted). `docker volume inspect` first: `-v site:...` would create a missing volume.
 check "the page is stored in the volume site itself" '
   docker volume inspect site >/dev/null 2>&1 || exit 1
-  page=$(docker run --name "$PROBE" --pull=never --label "$DEVLAB_CHECK_LABEL=1" -v site:/v:ro \
-    alpine:3.25 cat /v/index.html)
+  docker run --name "$PROBE" --pull=never --label "$DEVLAB_CHECK_LABEL=1" -v site:/v:ro \
+    alpine:3.25 cat /v/index.html 2>/dev/null | cmp -s - "$A/index.html"
   rc=$?
   docker rm -f -v "$PROBE" >/dev/null 2>&1
-  test "$rc" = 0 && cmp -s <(printf "%s\n" "$page") "$A/index.html"'
+  test "$rc" = 0'
 check "the file answers/log-token.txt in your home folder holds the token from legacy-app's log" \
   'test "$(tr -d "[:space:]" <"$ANSWERS/log-token.txt")" = "$(cat "$A/log-token")"'
 check "the file answers/secret-token.txt in your home folder holds the token from /srv/secret.txt inside legacy-app" \

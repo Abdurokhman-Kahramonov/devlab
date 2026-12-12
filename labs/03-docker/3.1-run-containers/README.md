@@ -25,7 +25,8 @@ The images you need are already on the VM (`docker image ls`); nothing has to be
 ## Done when
 - A container named `web` is running from the image `nginx:1.30-alpine` that is on the VM.
 - `web` publishes container port 80 on port 8080 of every VM address (not only `127.0.0.1`).
-- Its restart policy is `unless-stopped`, its memory limit 128 MB and its CPU limit 0.5.
+- Its restart policy is `unless-stopped` (`always` also passes, with a note), its memory limit
+  128 MB and its CPU limit 0.5.
 - It has the named volume `site` (not a folder of the VM) mounted at `/usr/share/nginx/html`.
 - `http://<VM address>:8080/` gives exactly `~/site/index.html`, and that file is stored in the
   volume `site` itself (the check reads the volume with a container of its own).

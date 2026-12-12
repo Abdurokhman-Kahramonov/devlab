@@ -30,7 +30,7 @@ check "shop:1.0 declares port 8080 (EXPOSE 8080)" \
 # Shell form (ENTRYPOINT java -jar …, or CMD java -jar …) is stored as ["/bin/sh", "-c", "…"].
 # Entrypoint and Cmd are read separately: the base image has an ENTRYPOINT of its own that runs
 # CMD, so a shell-form CMD isn't first in the combined command line.
-check "shop:1.0 starts java in exec form (ENTRYPOINT [\"java\", …], not /bin/sh -c)" '
+check "shop:1.0 starts java in exec form (ENTRYPOINT [\"java\", …], not /bin/sh -c; exec-form CMD also works)" '
   docker image inspect "$IMG" 2>/dev/null | jq -e ".[0].Config
     | def shell: (.[0] == \"/bin/sh\" or .[0] == \"sh\") and .[1] == \"-c\";
       ((.Entrypoint // []) + (.Cmd // []) | length) > 0
@@ -69,7 +69,8 @@ if [ "$stop_code" = 137 ]; then
 fi
 
 check "your container shop is running from shop:1.0" '
-  test "$(docker inspect -f "{{.State.Running}} {{.Config.Image}}" shop 2>/dev/null)" = "true $IMG"'
+  id=$(docker image inspect -f "{{.Id}}" "$IMG" 2>/dev/null) || exit 1
+  test "$(docker inspect -f "{{.State.Running}} {{.Image}}" shop 2>/dev/null)" = "true $id"'
 if [ -n "$VM_IP" ]; then
   check "http://$VM_IP:8080/api/products lists the products" \
     'curl -fs -m 10 "http://$VM_IP:8080/api/products" | jq -e "length > 0"'

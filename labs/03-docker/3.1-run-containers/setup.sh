@@ -50,10 +50,16 @@ docker exec legacy-app sh -c "
   echo 'session token: $log_token' > /proc/1/fd/1
   echo 'ready' > /proc/1/fd/1"
 # The lab is useless if the log line didn't arrive; fail setup rather than leave a broken lab.
+# The log is captured first: `docker logs | grep -q` could end with SIGPIPE under pipefail.
+log_arrived() {
+  local logs
+  logs=$(docker logs legacy-app 2>&1) || return 1
+  grep -qF "$log_token" <<<"$logs"
+}
 for _ in $(seq 10); do
-  docker logs legacy-app 2>&1 | grep -qF "$log_token" && break
+  log_arrived && break
   sleep 1
 done
-docker logs legacy-app 2>&1 | grep -qF "$log_token"
+log_arrived
 
 echo "Lab ready: ~/site/index.html, legacy-app running, Docker $(docker version -f '{{.Server.Version}}')."
