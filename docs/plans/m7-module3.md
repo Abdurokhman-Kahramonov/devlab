@@ -359,7 +359,7 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
 5. **Labs 3.3, 3.4** (lab-author).
    *Status (2026-12-12):* written; verified in CI like step 4 (throwaway branch
    `tmp/m7-step5-verify`, never merged). Both cycles pass; check twice is the same with no
-   leftovers; setup on a solved VM gives the fresh result; tutorial blocks: 3.3 32 (one non-zero
+   leftovers; setup on a solved VM gives the fresh result; tutorial blocks: 3.3 36 (one non-zero
    on purpose: the `Permission denied` demo on a root-owned volume), 3.4 19, all others 0. Wrong
    solutions, 3.3: `ENV SECRET_KEY`, no `.dockerignore` (`.env` + `db.sqlite3` lines), runserver,
    no `migrate` (health, persistence and the learner's page fail: nothing works without tables),
