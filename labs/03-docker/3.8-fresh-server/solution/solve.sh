@@ -11,7 +11,8 @@ P=/home/learner/shopstack
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 chmod a+r /etc/apt/keyrings/docker.asc
-gpg --batch --show-keys --with-colons /etc/apt/keyrings/docker.asc | grep -q "^fpr:::::::::$FPR:" || {
+keyinfo=$(gpg --batch --show-keys --with-colons /etc/apt/keyrings/docker.asc)
+grep -q "^fpr:::::::::$FPR:" <<<"$keyinfo" || {
   echo "the downloaded key is not Docker's" >&2
   exit 1
 }

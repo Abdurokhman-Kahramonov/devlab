@@ -32,7 +32,8 @@ password is written in `compose.yaml`.
   `shop` are healthy; `http://<VM address>/api/products` lists the products.
 - Only `proxy` publishes a port (80). Every service restarts by itself.
 - `db` keeps its data in a named volume where PostgreSQL really writes it.
-- The password is not in `compose.yaml`; `.env` has it and is mode 600.
+- The password is not in `compose.yaml`; `.env` has it as `DB_PASSWORD=…` (as in `.env.example`)
+  and is mode 600.
 - The check creates an order, runs `docker compose down` and `up` again, and the order is still
   there.
 

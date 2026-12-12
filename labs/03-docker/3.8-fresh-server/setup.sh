@@ -52,7 +52,8 @@ purge_docker() {
 
 # 1. Docker as devlab installed it, with the pinned images (a learner's earlier install may be
 #    another one, or none).
-if [ "$(dpkg-query -W -f='${db:Status-Abbrev}' docker-ce 2>/dev/null || true)" != "ii " ]; then
+if [ "$(dpkg-query -W -f='${db:Status-Abbrev}' docker-ce 2>/dev/null || true)" != "ii " ] ||
+  { command -v snap >/dev/null 2>&1 && snap list docker >/dev/null 2>&1; }; then
   purge_docker
   devlab_docker_install
 fi

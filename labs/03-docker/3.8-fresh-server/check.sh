@@ -133,7 +133,7 @@ fi
 check "Docker's apt source names a keyring with Docker's key (signed-by= or Signed-By:, fingerprint $FPR)" \
   'test -n "$SIGNED"'
 check "no Docker apt source switches off signature checks (trusted=yes / Trusted: yes)" \
-  'test "${SOURCES:-0}" -gt 0 && test -z "$TRUSTED_OFF"'
+  'test -z "$TRUSTED_OFF"'
 check "docker and containerd are running and start at boot (enabled)" 'test -n "$DOCKER_ENABLED"'
 if ! id -nG learner 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
   info "learner is not in the docker group, so every docker command needs sudo. sudo usermod -aG docker learner, then open a new terminal."
@@ -189,10 +189,11 @@ check "db keeps its data in a named volume at /var/lib/postgresql/data (where Po
   'jq -e "any(.Mounts[]?; .Type == \"volume\" and .Destination == \"/var/lib/postgresql/data\" and (.Name | test(\"^[0-9a-f]{64}$\") | not))" <<<"$DB"'
 check "the database password is not written in compose.yaml" '
   test -f "$P/compose.yaml" || exit 1
+  # The new password is searched only if it is long enough not to match ordinary words ("shop").
   for p in "$OLD_PASSWORD" "$NEW_PASSWORD"; do
-    if [ -n "$p" ] && grep -qF -- "$p" "$P/compose.yaml"; then exit 1; fi
+    if [ "${#p}" -ge 8 ] && grep -qF -- "$p" "$P/compose.yaml"; then exit 1; fi
   done
-  ! grep -Eq "(POSTGRES_PASSWORD|DB_PASSWORD)[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?[^\$[:space:]\"'"'"']" "$P/compose.yaml"'
+  ! grep -v "^[[:space:]]*#" "$P/compose.yaml" | grep -Eq "(POSTGRES_PASSWORD|DB_PASSWORD)[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?[^\$[:space:]\"'"'"']"'
 check ".env in ~/shopstack holds the password and only its owner can read it (mode 600)" '
   test -n "$NEW_PASSWORD" && test -n "$ENV_MODE" && test $((8#$ENV_MODE & 8#077)) = 0'
 

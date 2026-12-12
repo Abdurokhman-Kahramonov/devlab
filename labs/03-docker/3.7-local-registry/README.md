@@ -8,7 +8,7 @@ built, and the image `registry:3` is on the VM.
 ## Your task
 1. Run `registry:3` as a container named `registry`: port 5000 published on **127.0.0.1 only**
    (it has no password), the named volume `registry-data` at `/var/lib/registry`, restart policy
-   `unless-stopped`.
+   `unless-stopped` (`always` also passes).
 2. Tag `shop:1.0` as `localhost:5000/shop:1.0` and push it.
 3. Delete the local `localhost:5000/shop:1.0` tag and pull it back from the registry.
 4. Read the image's manifest from the registry's HTTP API with `curl`, follow it to this VM's
