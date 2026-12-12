@@ -374,6 +374,16 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    postgres 78, redis 33, nginx 10), as in the spike. Fixed on the way: 3.4's setup had step 4's
    SIGPIPE pattern.
 6. **Labs 3.5, 3.6** (lab-author).
+   *Status (2026-12-12):* written; verified in CI like steps 4–5 (throwaway branch
+   `tmp/m7-step6-verify`). Both cycles pass; check twice is the same with no leftovers; setup on a
+   solved VM gives the fresh result; tutorial blocks 24 + 24, all exit 0 (practice images are
+   built offline from `alpine`). Wrong solutions, 3.5: released jar in a JRE image (build-ID line
+   + INFO), `shop:fat` tagged as slim (size, build-tools + INFO naming javac/Maven/.m2/source, and
+   user, since the fat image runs as root), Maven image as the runtime stage (size at 311 MB, and
+   build tools), wrong `sizes.txt`. 3.6: only `.dockerignore` (cache line), only reordered (context
+   195 MB + image-files lines), `COPY . .` first with a pip cache mount (cache line). Measured on
+   CI: fat 432 MB, slim 168 MB (as in the spike); 3.5 solve 56 s (two Maven builds), check 13 s;
+   3.6 setup 2 s (187 MB of junk), solve 5 s, check 7 s, correct context ~40 kB.
 7. **Labs 3.7, 3.8** (lab-author).
    *Done when (steps 4–7, each):* every lab of the PR passes the real-VM cycle locally and in the
    Module 3 CI job; lint + shellcheck green; TUTORIAL `run` blocks ran on a real `docker` VM as
