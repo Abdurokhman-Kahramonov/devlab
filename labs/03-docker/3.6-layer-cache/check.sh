@@ -23,11 +23,10 @@ B1= B2= PIP_STEP= PIP_CACHED= CHANGED= CONTEXT_B=
 # The first build may need PyPI (a Dockerfile changed since blog:fast): one retry for a download
 # that fails now and then (spike (g)).
 if [ -n "$T" ] && [ -f "$SRC/Dockerfile" ] && mkdir "$T/ctx" && cp -a "$SRC/." "$T/ctx/" 2>/dev/null; then
-  for _ in 1 2; do
-    if docker build --progress=plain -t "$TAG1" "$T/ctx" >"$T/build1.log" 2>&1; then
-      B1=1
-      break
-    fi
+  for i in 1 2; do
+    docker build --progress=plain -t "$TAG1" "$T/ctx" >"$T/build1.$i.log" 2>&1 && B1=1
+    cp "$T/build1.$i.log" "$T/build1.log"
+    [ -n "$B1" ] && break
   done
 fi
 if [ -n "$B1" ] && [ -f "$T/ctx/blog/views.py" ]; then
@@ -56,8 +55,9 @@ if [ -n "$B2" ]; then
   fi
 fi
 if [ -n "$B1" ]; then
-  # "#5 transferring context: 2.10MB 0.4s done": the last such line of the first build, in bytes.
-  CONTEXT_B=$(sed -nE 's/.*transferring context: ([0-9.]+)([kMG]?B).*/\1 \2/p' "$T/build1.log" | tail -n 1 |
+  # "#5 transferring context: 2.10MB 0.4s done": the last such line of the first attempt (a retry
+  # in the same folder sends only what changed), in bytes.
+  CONTEXT_B=$(sed -nE 's/.*transferring context: ([0-9.]+)([kMG]?B).*/\1 \2/p' "$T/build1.1.log" | tail -n 1 |
     awk '{ f = ($2 == "kB") ? 1e3 : ($2 == "MB") ? 1e6 : ($2 == "GB") ? 1e9 : 1; printf "%.0f", $1 * f }')
 fi
 export IMG TAG2 B1 B2 PIP_STEP PIP_CACHED CHANGED CONTEXT_B
