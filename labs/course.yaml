@@ -7,3 +7,6 @@ modules:
   - id: 2
     dir: 02-vms
     title: { en: "Rented VMs", uz: "VM ijarasi" }
+  - id: 3
+    dir: 03-docker
+    title: { en: "Docker", uz: "Docker" }

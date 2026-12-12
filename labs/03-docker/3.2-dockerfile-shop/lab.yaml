@@ -1,0 +1,26 @@
+id: 3.2-dockerfile-shop
+module: 3
+order: 2
+title:
+  en: A Dockerfile for the shop
+  uz: Do'kon uchun Dockerfile
+difficulty: medium
+minutes: 30
+requires: [3.1-run-containers, 1.6-systemd-service]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 240
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop
+    vm: docker
+    port: 8080
+    path: /api/products
+tags: [docker, dockerfile, images, java, signals]

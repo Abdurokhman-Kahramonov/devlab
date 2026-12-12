@@ -1,0 +1,26 @@
+id: 3.1-run-containers
+module: 3
+order: 1
+title:
+  en: Run and manage containers
+  uz: Konteynerlarni ishga tushiring va boshqaring
+difficulty: easy
+minutes: 30
+requires: [1.4-processes, 2.1-nginx-static-site]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the site
+    vm: docker
+    port: 8080
+    path: /
+tags: [docker, containers, volumes, ports, resource-limits]
