@@ -2,7 +2,9 @@
 # Module 3 Docker VM (docker): Docker Engine from Docker's apt repository at pinned versions (D27)
 # and the module's base images pulled by digest (D28), so both are part of the `clean` snapshot.
 # Merged after base-cloud-init.yaml; runcmd runs after the base packages, and Start waits for it.
-# A failed install or pull fails cloud-init, so a VM never silently lacks Docker or an image.
+# The released shop.jar goes into the cache path the 3.2/3.4/3.7/3.8 setups read, so Start and
+# Reset don't download it again (seen on Windows: 1.4 to 7 minutes per Reset on a slow link).
+# A failed install, pull or download fails cloud-init, so a VM never silently lacks one of them.
 # HOME: cloud-init's runcmd may not set it, and the docker CLI keeps its config under ~/.docker.
 runcmd:
   - - bash
@@ -10,5 +12,8 @@ runcmd:
     - >-
       export HOME=/root &&
       source /opt/devlab/lib/docker.sh &&
+      source /opt/devlab/lib/shop.sh &&
       devlab_docker_install &&
-      devlab_docker_pull_all
+      devlab_docker_pull_all &&
+      install -d -m 755 /var/cache/devlab &&
+      devlab_fetch_shop_jar "/var/cache/devlab/shop-$DEVLAB_SHOP_VERSION.jar"

@@ -91,7 +91,7 @@ re-invent them:
 ### VMs and host resources (D26)
 | VM | Used by | Size | Per-VM cloud-init |
 |---|---|---|---|
-| `docker` | 3.1–3.8 | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles | `docker-cloud-init.yaml`: Docker Engine (D27) + pre-pulled images (D28) |
+| `docker` | 3.1–3.8 | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles | `docker-cloud-init.yaml`: Docker Engine (D27) + pre-pulled images and the released `shop.jar` (D28) |
 
 One VM per lab, so Module 3 needs **less** memory than Module 2's 3-VM labs (about 2 GB vs 3 GB on
 lite). 1 GB is not enough: 3.4/3.8 run shop (JVM RSS ~300 MB, measured in M6) + PostgreSQL +
