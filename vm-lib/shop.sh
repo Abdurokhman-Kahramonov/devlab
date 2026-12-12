@@ -13,6 +13,25 @@ DEVLAB_SHOP_URL="https://github.com/Abdurokhman-Kahramonov/devlab/releases/downl
 DEVLAB_SHOP_SHA256=c0f928c89a946fa04a18a44cdfc2d9ab4cd0d417e2fcbe0873229a2549e0d3d3
 DEVLAB_SHOP_JAR=/opt/shop/shop.jar
 
+# devlab_fetch_shop_jar <dest>: the released shop.jar at <dest> (mode 644, owned by root), checked
+# against its SHA-256 (D4); a file that already verifies is kept. No Java, no user: Module 3 copies
+# the jar into images (D30). Returns non-zero on failure, so it is safe in `if` / `||`.
+devlab_fetch_shop_jar() {
+  local dest=$1
+  if ! { test -f "$dest" && echo "$DEVLAB_SHOP_SHA256  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; }; then
+    echo "Downloading shop.jar ($DEVLAB_SHOP_VERSION)..."
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
+      --max-time 600 -o "$dest.tmp" "$DEVLAB_SHOP_URL" || { rm -f "$dest.tmp"; return 1; }
+    if ! echo "$DEVLAB_SHOP_SHA256  $dest.tmp" | sha256sum -c --quiet - >/dev/null 2>&1; then
+      rm -f "$dest.tmp"
+      echo "shop.jar download is corrupt (SHA-256 mismatch)." >&2
+      return 1
+    fi
+    mv "$dest.tmp" "$dest" || return 1
+  fi
+  chown root:root "$dest" && chmod 644 "$dest"
+}
+
 devlab_install_shop() {
   if ! command -v java >/dev/null; then
     echo "Installing Java 21 (up to a minute)..."
@@ -20,17 +39,7 @@ devlab_install_shop() {
     devlab_apt_install --no-install-recommends openjdk-21-jre-headless
   fi
   install -d -m 755 /opt/shop
-  if ! { test -f "$DEVLAB_SHOP_JAR" && echo "$DEVLAB_SHOP_SHA256  $DEVLAB_SHOP_JAR" | sha256sum -c --quiet - >/dev/null 2>&1; }; then
-    echo "Downloading shop.jar ($DEVLAB_SHOP_VERSION)..."
-    curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 -o "$DEVLAB_SHOP_JAR.tmp" "$DEVLAB_SHOP_URL"
-    if ! echo "$DEVLAB_SHOP_SHA256  $DEVLAB_SHOP_JAR.tmp" | sha256sum -c --quiet -; then
-      rm -f "$DEVLAB_SHOP_JAR.tmp"
-      echo "shop.jar download is corrupt (SHA-256 mismatch)." >&2
-      return 1
-    fi
-    mv "$DEVLAB_SHOP_JAR.tmp" "$DEVLAB_SHOP_JAR"
-  fi
-  chmod 644 "$DEVLAB_SHOP_JAR"
+  devlab_fetch_shop_jar "$DEVLAB_SHOP_JAR" || return 1
   if ! id shop &>/dev/null; then
     useradd --system --no-create-home --home-dir /opt/shop --shell /usr/sbin/nologin shop
   fi
