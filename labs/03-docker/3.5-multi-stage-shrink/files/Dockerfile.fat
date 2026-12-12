@@ -1,0 +1,8 @@
+# Builds and runs the shop in one image: Maven, the JDK, the source and the
+# downloaded libraries all stay in it.
+FROM maven:3.9-eclipse-temurin-21-noble
+WORKDIR /src
+COPY . .
+RUN mvn -B -q -DskipTests package
+EXPOSE 8080
+CMD ["java", "-jar", "target/shop.jar"]
