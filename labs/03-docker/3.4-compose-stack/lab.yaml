@@ -1,0 +1,26 @@
+id: 3.4-compose-stack
+module: 3
+order: 4
+title:
+  en: A whole stack with Docker Compose
+  uz: Docker Compose bilan butun tizim
+difficulty: hard
+minutes: 45
+requires: [3.2-dockerfile-shop, 2.2-reverse-proxy-shop, 2.7-postgres-remote]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 180
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop
+    vm: docker
+    port: 80
+    path: /api/products
+tags: [docker, compose, postgresql, redis, nginx, healthchecks]
