@@ -1,8 +1,9 @@
 name: apps-release
 
 # Publishes the demo app artifacts that lab VMs download at setup time (decision D4):
-# shop.jar, go-hello binaries and the py-hello source tarball (D22), with SHA256SUMS.
-# Tag format: apps-v<semver>, e.g. apps-v0.2.0.
+# shop.jar, go-hello binaries, the py-hello source tarball (D22) and, from apps-v0.3.0, the
+# django-blog and shop source tarballs for Module 3's builds (D29, D30), with SHA256SUMS.
+# Tag format: apps-v<semver>, e.g. apps-v0.3.0.
 on:
   push:
     tags: ["apps-v*"]
@@ -43,11 +44,25 @@ jobs:
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
             --mode='u=rwX,go=rX' -czf dist/py-hello.tar.gz -C apps/py-hello app.py requirements.txt
           tar -tzvf dist/py-hello.tar.gz
+      - name: Package django-blog and shop source (Module 3 builds them in containers, D29/D30)
+        # Same fixed metadata as py-hello. django-blog: the app without tests' caches or local data.
+        # shop-src: pom.xml + src/main only (no tests: the build stage runs `mvn -DskipTests`, and
+        # the Testcontainers tests can't run inside a Docker build anyway).
+        run: |
+          tar_det() {
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
+              --mode='u=rwX,go=rX' --exclude='__pycache__' --exclude='*.pyc' "$@"
+          }
+          tar_det -czf dist/django-blog.tar.gz -C apps/django-blog \
+            README.md manage.py requirements.txt blogsite blog
+          tar_det -czf dist/shop-src.tar.gz -C apps/shop pom.xml src/main
+          tar -tzvf dist/django-blog.tar.gz
+          tar -tzf dist/shop-src.tar.gz | wc -l
       - name: Checksums
         run: |
           cp apps/shop/target/shop.jar dist/
           cd dist && sha256sum shop.jar go-hello-linux-amd64 go-hello-linux-arm64 py-hello.tar.gz \
-            > SHA256SUMS && cat SHA256SUMS
+            django-blog.tar.gz shop-src.tar.gz > SHA256SUMS && cat SHA256SUMS
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

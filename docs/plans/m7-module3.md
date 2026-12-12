@@ -293,6 +293,28 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    on a real `docker` VM the helpers fetch both tarballs (SHA-256 verified, kept on a second call),
    3.3's solution Dockerfile builds `blog:1.0` and `/health` answers, and a multi-stage build of
    `shop-src` answers health.
+   Split like M6's step 5, because the pins need a published release:
+   - **3a** `apps/django-blog` + tests, `build.yml` (Python 3.13, `pip install --require-hashes`,
+     `makemigrations --check`, `manage.py test`), the two tarballs in `apps-release.yml`. Then tag
+     `apps-v0.3.0` on `main`.
+   - **3b** `vm-lib/apps.sh` pins (`apps-v0.3.0`: django-blog, shop-src), `devlab_fetch_shop_jar`,
+     the real-VM check above.
+   *Status 3a (2026-12-12):* django-blog written: Django 5.2.20, asgiref 3.13.0, sqlparse 0.6.1,
+   gunicorn 27.0.1 (no further dependencies), plus `tzdata` only on Windows so the tests run on a
+   dev machine; every line hash-pinned (wheel + sdist). 11 tests (views, seed posts, 404 without
+   debug page, `/health` 200/503, settings from env in a fresh interpreter: missing `SECRET_KEY`,
+   `DEBUG`, `DATA_DIR`, `ALLOWED_HOSTS`). `DATA_DIR` is created by the settings (SQLite can't create
+   the folder), so a fresh volume works without an extra step. Tarballs: flat paths (`manage.py`,
+   `blogsite/`, `blog/`, … / `pom.xml`, `src/main/…`), byte-identical when built twice;
+   `shop-src.tar.gz` has no test sources.
+   Smoke test before the tag (throwaway 2 GB VM on HCS with Ubuntu's `docker.io` 29.1.3, deleted
+   afterwards): the local tarball + a 3.3-style Dockerfile (`python:3.13-slim`, `pip install
+   --require-hashes`, user `blog`, `DATA_DIR=/data`, entrypoint `migrate` then `exec gunicorn`,
+   `.dockerignore` for `.env`/`db.sqlite3`) built in 24 s; `/health` UP with 3 posts, list and
+   detail answer, a made-up URL is a 404 without the debug page, PID 1 is gunicorn, no
+   `SECRET_KEY` in `Config.Env`, no `.env`/`db.sqlite3` in the export listing, a post made with
+   `manage.py shell -c` is there in a new container on the same volume, an empty `SECRET_KEY`
+   stops with the clear message, `docker stop` takes 0.5 s (gunicorn exits 0 on SIGTERM).
 4. **Labs 3.1, 3.2** + `course.yaml` module 3 (lab-author).
 5. **Labs 3.3, 3.4** (lab-author).
 6. **Labs 3.5, 3.6** (lab-author).

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}django-blog{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; }
+    a { color: #0b5cad; }
+    header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; }
+    .meta { color: #666; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header><p><a href="{% url 'blog:post_list' %}"><strong>django-blog</strong></a></p></header>
+  {% block content %}{% endblock %}
+</body>
+</html>
