@@ -68,7 +68,8 @@ before you start Module 2. All of Module 1 and 2 together need about 20 GB of di
 
 Module 3 runs one VM with 2 GB of memory and 2 CPUs on both profiles (its labs build images and run
 a four-container stack). Creating it the first time downloads about 0.7 GB (Docker and the base
-images) and takes a few minutes; it then needs about 8 GB of disk. If you finished Modules 1 and 2,
+images) and takes about 8 to 10 minutes; later starts and resets take under a minute. It needs
+about 8 GB of disk. If you finished Modules 1 and 2,
 free their disk first: Settings → **Delete all devlab VMs** (your progress stays).
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it

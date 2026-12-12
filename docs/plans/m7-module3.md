@@ -412,6 +412,23 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    Windows runs 3.4 and 3.8 by hand, release security review, tag `v0.3.0`. *Done when:*
    `release.yml` published installers + `SHA256SUMS`, smoke tests green, nightly labs-e2e green
    for all three modules.
+   *Status (2026-12-12):* release prep in PR #51 (notes, README, version 0.3.0); all four packages
+   built and smoke-tested by its `release.yml` runs (nothing published). Windows by hand (the
+   run's `devlab-0.3.0-windows-x64.zip`, own data folder, Windows 11, HCS, Multipass 1.17):
+   `--version` 0.3.0, doctor all OK, `list` shows Module 3. First pass: 3.4 and 3.8 cycles
+   correct, but each Reset spent 83 to 442 s downloading `shop.jar` from GitHub inside the VM; fixed
+   in #52 (the jar is in `clean`, D28). Second pass on the rebuilt package, fresh VM: **3.4** start
+   459 s (VM creation) → 0/11 → solved (22 s) → 11/11 (check 6 s) → reset 35 s → 0/11; **3.8**
+   start 46 s → 1/14 (the trust line passes with no Docker source) → solved (60 s) → 14/14 (check
+   25 s) → reset 46 s → 1/14. UI: 401 without the login code, a code works once (303 + cookie, then
+   401), course, 3.4, 3.8 and Settings pages 200; listens on 127.0.0.1 only. Release security
+   review: OK to release (its two low findings fixed in #50). labs-e2e on main green for all three
+   modules (manual run 2026-12-12, after step 7).
+   *Follow-ups after v0.3:* Module 2's VMs also download `shop.jar` at every Start/Reset (same fix
+   as #52); `cloud-init status --wait` gives up after 20 minutes (`DefaultLabEngine`), close on a
+   slow link for the docker VM; Maven Central answers CI runners with 429 now and then (3.5's solve
+   retries three times; a re-run of the job passes); 3.8's setup prints apt/dpkg progress into the
+   Start log.
 
 ## Tests
 
