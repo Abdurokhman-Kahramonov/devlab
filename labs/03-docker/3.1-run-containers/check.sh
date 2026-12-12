@@ -52,9 +52,9 @@ check "the page is stored in the volume site itself" '
   docker volume inspect site >/dev/null 2>&1 || exit 1
   cmp -s <(docker run --rm --pull=never --label "$DEVLAB_CHECK_LABEL=1" -v site:/v:ro \
     alpine:3.25 cat /v/index.html) "$A/index.html"'
-check "~/answers/log-token.txt holds the token from legacy-app's log" \
+check "the file answers/log-token.txt in your home folder holds the token from legacy-app's log" \
   'test "$(tr -d "[:space:]" <"$ANSWERS/log-token.txt")" = "$(cat "$A/log-token")"'
-check "~/answers/secret-token.txt holds the token from /srv/secret.txt inside legacy-app" \
+check "the file answers/secret-token.txt in your home folder holds the token from /srv/secret.txt inside legacy-app" \
   'test "$(tr -d "[:space:]" <"$ANSWERS/secret-token.txt")" = "$(cat "$A/secret-token")"'
 check "the container legacy-app is removed" '! docker container inspect legacy-app >/dev/null 2>&1'
 finish
