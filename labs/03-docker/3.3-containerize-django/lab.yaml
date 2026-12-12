@@ -1,0 +1,26 @@
+id: 3.3-containerize-django
+module: 3
+order: 3
+title:
+  en: Containerize a Django app
+  uz: Django dasturini konteynerga joylang
+difficulty: medium
+minutes: 40
+requires: [3.2-dockerfile-shop]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 300
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the blog
+    vm: docker
+    port: 8000
+    path: /
+tags: [docker, dockerfile, python, django, secrets, volumes]

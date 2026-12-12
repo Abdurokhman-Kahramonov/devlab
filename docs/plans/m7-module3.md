@@ -357,6 +357,22 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    was not exported to `check`'s `bash -c`. PID 1 alone can't show the shell form: Ubuntu's dash
    execs a lone `sh -c` command, so 3.2 reads the image config for it.
 5. **Labs 3.3, 3.4** (lab-author).
+   *Status (2026-12-12):* written; verified in CI like step 4 (throwaway branch
+   `tmp/m7-step5-verify`, never merged). Both cycles pass; check twice is the same with no
+   leftovers; setup on a solved VM gives the fresh result; tutorial blocks: 3.3 32 (one non-zero
+   on purpose: the `Permission denied` demo on a root-owned volume), 3.4 19, all others 0. Wrong
+   solutions, 3.3: `ENV SECRET_KEY`, no `.dockerignore` (`.env` + `db.sqlite3` lines), runserver,
+   no `migrate` (health, persistence and the learner's page fail: nothing works without tables),
+   `DATA_DIR` off the volume, `DEBUG=1`, no `exec` (PID 1 line): each fails only its own lines.
+   3.4: 5432 published (+INFO), password in `compose.yaml`, plain `depends_on`, anonymous db
+   volume, no `REDIS_HOST`: one line each. Three fail more lines because the stack really breaks:
+   no healthchecks (the check runs while the shop, started before PostgreSQL was ready, is still
+   coming up: products, PostgreSQL and Redis lines too), `DB_URL` with `localhost` (shop never
+   healthy, proxy never started), containers started with `docker run` (no Compose labels, so
+   nothing is found; INFO names it). CI timings: 3.3 setup 2 s, solve 10 s, check 12 s; 3.4 solve
+   23 s (`up --wait`), check 1–2 s; the 3.4 stack used 802 MB with 1.16 GB available (shop 352 MiB,
+   postgres 78, redis 33, nginx 10), as in the spike. Fixed on the way: 3.4's setup had step 4's
+   SIGPIPE pattern.
 6. **Labs 3.5, 3.6** (lab-author).
 7. **Labs 3.7, 3.8** (lab-author).
    *Done when (steps 4–7, each):* every lab of the PR passes the real-VM cycle locally and in the
