@@ -2,7 +2,8 @@
 # devlab helpers for the small demo apps (project.md 11, decision D22), installed at
 # /opt/devlab/lib/apps.sh. Setup scripts: `source /opt/devlab/lib/apps.sh; devlab_install_go_hello`.
 #
-# Both come from the pinned apps-v0.2.0 GitHub Release, checked against SHA-256 (D4). The helpers
+# Module 2's apps come from the pinned apps-v0.2.0 GitHub Release, Module 3's source tarballs from
+# apps-v0.3.0 (django-blog, shop-src; D29, D30), all checked against SHA-256 (D4). The helpers
 # only put the files in place (owned by root, readable by all); creating the user, the systemd unit
 # and the nginx site is the learner's job in the labs that teach it. Labs that start where an
 # earlier one ended use the finished pieces below (2.10's go-hello unit and lb site, for 2.11).
@@ -15,21 +16,29 @@
 source "$(dirname "${BASH_SOURCE[0]}")/apt.sh"
 
 DEVLAB_APPS_VERSION=apps-v0.2.0
-DEVLAB_APPS_URL="https://github.com/Abdurokhman-Kahramonov/devlab/releases/download/${DEVLAB_APPS_VERSION}"
+DEVLAB_APPS_BASE_URL=https://github.com/Abdurokhman-Kahramonov/devlab/releases/download
 DEVLAB_GO_HELLO_SHA256_amd64=c1a80d6e2970b57b0ea01e1dc0f6b96676713c0bdd3606b5afcfeb1f6a8dede3
 DEVLAB_GO_HELLO_SHA256_arm64=282cc47dbeabe1144d2e53ab76198135645b50fec44d5ea7577325cc7f8836db
 DEVLAB_PY_HELLO_SHA256=ef0b510961b2579d273b29d07e516f01bf2a7f66019759ad2b81854a39d418db
+# Module 3 (each release keeps its own files, so Module 1/2 pins don't move).
+DEVLAB_APPS3_VERSION=apps-v0.3.0
+DEVLAB_DJANGO_BLOG_SHA256=6a6ed34508bc9dcf7f5f1cb1d6da7d34c8cfaabbfa52f2441b6ede6ddb184516
+DEVLAB_SHOP_SRC_SHA256=76ceaee1617d79a2e766d48382f3ee8e9e4b409be1fa73140f8bb581d5baaefa
 
-# devlab_apps_fetch <release file> <sha256> <destination>
-# Downloads a file of the apps release unless the destination already has the right checksum.
+# devlab_apps_fetch <release file> <sha256> <destination> [release]
+# Downloads a file of the apps release (default $DEVLAB_APPS_VERSION) unless the destination already
+# has the right checksum.
 devlab_apps_fetch() {
-  local name=$1 sha=$2 dest=$3
+  local name=$1 sha=$2 dest=$3 release=${4:-$DEVLAB_APPS_VERSION}
   if test -f "$dest" && echo "$sha  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; then
     return 0
   fi
-  echo "Downloading $name ($DEVLAB_APPS_VERSION)..."
+  echo "Downloading $name ($release)..."
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
-    --max-time 300 -o "$dest.tmp" "$DEVLAB_APPS_URL/$name" || return 1
+    --max-time 300 -o "$dest.tmp" "$DEVLAB_APPS_BASE_URL/$release/$name" || {
+    rm -f "$dest.tmp"
+    return 1
+  }
   if ! echo "$sha  $dest.tmp" | sha256sum -c --quiet - >/dev/null 2>&1; then
     rm -f "$dest.tmp"
     echo "$name download is corrupt (SHA-256 mismatch)." >&2
@@ -120,4 +129,30 @@ SITE
   nginx -t || return 1
   # A restart, not a reload: on one vCPU the new workers of a reload need a moment to take over.
   systemctl restart nginx
+}
+
+# devlab_apps_extract <release file> <sha256> <dir>: Module 3's source tarballs. Fetches the
+# tarball into /var/cache/devlab (kept, so setup run again on the same VM needs no download) and
+# extracts it into <dir>, created if missing. Files are owned by the caller (root); a lab that
+# hands them to the learner chowns <dir> afterwards. Existing files with the same names are
+# overwritten, others are left alone.
+devlab_apps_extract() {
+  local name=$1 sha=$2 dir=$3
+  local tarball=/var/cache/devlab/${name%.tar.gz}-$DEVLAB_APPS3_VERSION.tar.gz
+  install -d -m 755 /var/cache/devlab || return 1
+  devlab_apps_fetch "$name" "$sha" "$tarball" "$DEVLAB_APPS3_VERSION" || return 1
+  install -d -m 755 "$dir" || return 1
+  tar -xzf "$tarball" -C "$dir" --no-same-owner
+}
+
+# devlab_fetch_django_blog <dir>: the django-blog source (manage.py, blogsite/, blog/,
+# requirements.txt with hashes, README.md) in <dir> (labs 3.3, 3.6; D29).
+devlab_fetch_django_blog() {
+  devlab_apps_extract django-blog.tar.gz "$DEVLAB_DJANGO_BLOG_SHA256" "$1"
+}
+
+# devlab_fetch_shop_src <dir>: the shop source (pom.xml, src/main) in <dir>, built with Maven inside
+# a container in lab 3.5 (D30). The jar is target/shop.jar (finalName in the POM).
+devlab_fetch_shop_src() {
+  devlab_apps_extract shop-src.tar.gz "$DEVLAB_SHOP_SRC_SHA256" "$1"
 }

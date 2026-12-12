@@ -315,6 +315,27 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    `SECRET_KEY` in `Config.Env`, no `.env`/`db.sqlite3` in the export listing, a post made with
    `manage.py shell -c` is there in a new container on the same volume, an empty `SECRET_KEY`
    stops with the clear message, `docker stop` takes 0.5 s (gunicorn exits 0 on SIGTERM).
+   *Released (2026-12-12):* #45 merged (800534b), annotated tag `apps-v0.3.0`; the release run's
+   first attempt failed fetching Maven itself from Maven Central (runner network), the re-run
+   published all six files + `SHA256SUMS`. Rebuilding both tarballs on Windows from the tag's LF
+   bytes gave the same SHA-256 as the release. `shop.jar` in `apps-v0.3.0` has the **same** SHA-256
+   as `apps-v0.1.0` (the shop build is reproducible after all); Module 3 keeps the `apps-v0.1.0` pin.
+   *Status 3b (2026-12-12):* `vm-lib/apps.sh`: `devlab_apps_fetch` takes an optional release
+   (default `apps-v0.2.0`, so Module 2 is unchanged), `DEVLAB_APPS3_VERSION=apps-v0.3.0` with the
+   two pins, `devlab_fetch_django_blog <dir>` / `devlab_fetch_shop_src <dir>` (tarball cached in
+   `/var/cache/devlab`, extracted root-owned; the lab chowns). `vm-lib/shop.sh`:
+   `devlab_fetch_shop_jar <dest>` (no Java, no user), now also used by `devlab_install_shop`.
+   Real-VM check on a fresh `docker` VM (HCS, `LabCycleVmTest` with a temporary `3.0-spike` lab,
+   removed before the commit; VM deleted afterwards): both tarballs and the jar verified and kept on
+   a second call (no output), `shop-src` has no `src/test`, no Java and no `shop` user after
+   `devlab_fetch_shop_jar`, a wrong SHA-256 is refused with nothing left behind; as `learner` a
+   3.3-style Dockerfile built `blog:1.0` in 12 s and `/health` was UP with 3 posts; a 3.5-style
+   multi-stage build of `shop-src` took 167 s (Maven 164 s on this link, spike: 84–88 s), content
+   size 168 MB as in the spike, health UP, 5 products, runs as `shop`. The cycle's own solve hit
+   the test's 10-minute solve limit because GitHub served `shop.jar` slowly from this network
+   (several minutes); the shop build was then finished by hand on the same VM. For the labs:
+   setups that fetch `shop.jar` or build shop keep `timeoutSeconds: 600`, and 3.5's solve retries
+   the build once (spike (g)).
 4. **Labs 3.1, 3.2** + `course.yaml` module 3 (lab-author).
 5. **Labs 3.3, 3.4** (lab-author).
 6. **Labs 3.5, 3.6** (lab-author).
@@ -431,9 +452,9 @@ Found in the repo that complicates Module 3 (no blockers):
   the database and Redis side instead.
 - project.md §5/§12.2 list `shop-image.yml` (GHCR), which doesn't exist yet; Module 3 doesn't
   need it (learners build images), Module 4 will.
-- `apps-release.yml` rebuilds every artifact on each `apps-v*` tag; `apps-v0.3.0` will contain a
-  new `shop.jar` with a different SHA-256 (the jar isn't reproducible). Module 3 keeps using the
-  `apps-v0.1.0` jar, so there is a single shop.jar pin.
+- `apps-release.yml` rebuilds every artifact on each `apps-v*` tag. Expected: a new `shop.jar`
+  with a different SHA-256; in fact `apps-v0.3.0`'s jar has the same SHA-256 as `apps-v0.1.0`'s
+  (step 3). Module 3 keeps using the `apps-v0.1.0` jar, so there is a single shop.jar pin.
 
 ## Spike results (step 2)
 
