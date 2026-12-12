@@ -24,7 +24,8 @@ install -d -o learner -g learner -m 755 "$STACK" "$STACK/shop" "$STACK/nginx"
 install -o learner -g learner -m 644 "$CACHED_JAR" "$STACK/shop/shop.jar"
 install -o learner -g learner -m 644 files/Dockerfile "$STACK/shop/Dockerfile"
 install -o learner -g learner -m 644 files/default.conf "$STACK/nginx/default.conf"
-password=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)
+# `head` closes the pipe early (SIGPIPE for `tr`); under pipefail that would fail the assignment.
+password=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)
 printf 'DB_PASSWORD=%s\n' "$password" >"$STACK/.env"
 chown learner:learner "$STACK/.env"
 chmod 600 "$STACK/.env"
