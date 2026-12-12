@@ -1,0 +1,22 @@
+id: 3.6-layer-cache
+module: 3
+order: 6
+title:
+  en: Fast builds with the layer cache
+  uz: Qatlam keshi bilan tez build
+difficulty: medium
+minutes: 30
+requires: [3.3-containerize-django]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 300
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [docker, dockerfile, build-cache, dockerignore, python]
