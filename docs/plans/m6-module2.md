@@ -1,7 +1,10 @@
 # Plan: M6 — Module 2 "Rented VMs" → v0.2
 
-Status: **approved** (2026-12-07): the owner took D19–D24 and the smaller choices as recommended.
-Step 1 (this PR) wrote them into project.md (§7.4, §12.2, §13, §14, §17).
+Status: **done** (2026-12-10): v0.2.0 released
+(https://github.com/Abdurokhman-Kahramonov/devlab/releases/tag/v0.2.0). Approved 2026-12-07: the
+owner took D19–D24 and the smaller choices as recommended; step 1 wrote them into project.md
+(§7.4, §12.2, §13, §14, §17). The manual macOS run in "Done when" was replaced by CI-only
+testing (D25, step 12).
 
 ## Goal
 Learners practise the everyday work on a few rented servers: nginx, DNS, deploying apps as
@@ -949,6 +952,10 @@ disk has ~14 GB free.
     *Follow-ups after v0.2:* `Tutorial.HIDDEN` also rejects U+2028/U+2029 (`\p{Zl}\p{Zp}`, review
     suggestion; display-only, not exploitable); 2.12's web1 check skips the 150 s wait while db's
     port doesn't answer (code review of #40).
+    *Released (2026-12-10):* PR #41 merged (744ffc8), annotated tag `v0.2.0` pushed; `release.yml`
+    green on all four packages and published the release (not a draft): `.msi`, `.dmg` arm64 and
+    x64, `.deb`, the Windows/macOS zips, the Linux tar.gz and `SHA256SUMS`. All 8 files downloaded
+    and checked against `SHA256SUMS`; the published Windows zip reports `devlab 0.2.0`.
 
 ## Spike results (step 4)
 

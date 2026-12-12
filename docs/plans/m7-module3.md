@@ -2,6 +2,7 @@
 
 Status: **approved** (2026-12-10): the owner took D26–D33 and the smaller choices as recommended.
 Step 1 wrote them into project.md (§7.4, §11, §13, §14, §17).
+**Done (2026-12-12):** v0.3.0 released (steps 1–8 below; follow-ups at the end of step 8).
 
 ## Goal
 Learners work with Docker the way a developer or ops person does on one Linux server: run and
@@ -424,6 +425,9 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    401), course, 3.4, 3.8 and Settings pages 200; listens on 127.0.0.1 only. Release security
    review: OK to release (its two low findings fixed in #50). labs-e2e on main green for all three
    modules (manual run 2026-12-12, after step 7).
+   *Released (2026-12-12):* tag `v0.3.0` → `release.yml` built, smoke-tested and published all eight
+   packages (Windows `.msi`/`.zip`, macOS arm64/x64 `.dmg`/`.zip`, Linux `.deb`/`.tar.gz`) and
+   `SHA256SUMS`; the downloaded files all match it, and the release text is `docs/releases/v0.3.0.md`.
    *Follow-ups after v0.3:* Module 2's VMs also download `shop.jar` at every Start/Reset (same fix
    as #52); `cloud-init status --wait` gives up after 20 minutes (`DefaultLabEngine`), close on a
    slow link for the docker VM; Maven Central answers CI runners with 429 now and then (3.5's solve
