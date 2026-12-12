@@ -28,7 +28,7 @@ start everything from `~/stack` with `docker compose up -d`.
 - The four containers belong to the Compose project `stack`, started in `~/stack` (containers
   started by hand with `docker run` don't count), and all four are running.
 - `db` and `shop` are `healthy`, and `shop` waits for `db` with `condition: service_healthy`.
-- Every service has the restart policy `unless-stopped`.
+- Every service has the restart policy `unless-stopped` (`always` also passes).
 - Only `proxy` publishes a port: 80 on every VM address. 5432, 6379 and 8080 are not published.
 - `http://<VM address>/api/products` lists the products (through nginx).
 - PostgreSQL is really used: the `products` table is in `db`, and `db` sees a connection from the

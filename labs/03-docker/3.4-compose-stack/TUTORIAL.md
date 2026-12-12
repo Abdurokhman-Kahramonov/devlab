@@ -43,7 +43,7 @@ cat ~/demo/compose.yaml
 | `restart:` | Restart policy, like `--restart` |
 
 `$$` in the healthcheck means a literal `$`: the variable is read inside the container, so the
-password isn't copied into the check command.
+password isn't copied into the healthcheck command.
 
 ```quiz
 Where does `${REDIS_PASSWORD}` in `compose.yaml` get its value?

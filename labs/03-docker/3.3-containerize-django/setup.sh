@@ -14,7 +14,9 @@ devlab_docker_reset
 
 rm -rf "$HOME_DIR/blog"
 devlab_fetch_django_blog "$HOME_DIR/blog"
-printf 'SECRET_KEY=%s\n' "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 50)" >"$HOME_DIR/blog/.env"
+# `head` closes the pipe early (SIGPIPE for `tr`); `|| true` keeps pipefail out of it.
+secret=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 50 || true)
+printf 'SECRET_KEY=%s\n' "$secret" >"$HOME_DIR/blog/.env"
 # A developer's local database: it must not end up in the image.
 python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE IF NOT EXISTS local_notes (note TEXT)"); c.commit()' \
   "$HOME_DIR/blog/db.sqlite3"

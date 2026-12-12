@@ -85,7 +85,8 @@ check "a post saved in one container is still there in a new container on the sa
   'test -n "$KEPT"'
 
 check "your container blog is running from blog:1.0" '
-  test "$(docker inspect -f "{{.State.Running}} {{.Config.Image}}" blog 2>/dev/null)" = "true $IMG"'
+  id=$(docker image inspect -f "{{.Id}}" "$IMG" 2>/dev/null) || exit 1
+  test "$(docker inspect -f "{{.State.Running}} {{.Image}}" blog 2>/dev/null)" = "true $id"'
 check "blog has the volume blog-data mounted at /data" '
   docker inspect blog 2>/dev/null | jq -e "any(.[0].Mounts[]?; .Type == \"volume\" and .Name == \"blog-data\" and .Destination == \"/data\")"'
 if [ -n "$VM_IP" ]; then

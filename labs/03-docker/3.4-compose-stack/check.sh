@@ -47,13 +47,14 @@ check "db and shop are healthy (each has a healthcheck that passes)" '
   for s in "$DB" "$SHOP"; do jq -e ".State.Health.Status == \"healthy\"" <<<"$s" || exit 1; done'
 check "shop waits for a healthy db (depends_on with condition: service_healthy)" \
   'jq -e ".services.shop.depends_on.db.condition == \"service_healthy\"" <<<"$CONFIG"'
-check "every service restarts by itself (restart: unless-stopped)" '
+check "every service restarts by itself (restart: unless-stopped, or always)" '
   for s in "$PROXY" "$SHOP" "$DB" "$CACHE"; do
     jq -e ".HostConfig.RestartPolicy.Name | . == \"unless-stopped\" or . == \"always\"" <<<"$s" || exit 1
   done'
 check "only proxy publishes a port: 80, on every VM address" '
   jq -e "(.HostConfig.PortBindings[\"80/tcp\"] // []) as \$b | (\$b | length) > 0
     and all(\$b[]; .HostPort == \"80\" and (.HostIp == \"\" or .HostIp == \"0.0.0.0\" or .HostIp == \"::\"))
+    and any(\$b[]; .HostIp == \"\" or .HostIp == \"0.0.0.0\")
     and (.HostConfig.PortBindings | keys == [\"80/tcp\"])" <<<"$PROXY" || exit 1
   for s in "$SHOP" "$DB" "$CACHE"; do
     jq -e "(.HostConfig.PortBindings // {}) | length == 0" <<<"$s" || exit 1

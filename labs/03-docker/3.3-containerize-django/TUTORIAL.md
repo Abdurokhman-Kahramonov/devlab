@@ -162,18 +162,36 @@ chmod 755 ~/pyapp/start.sh
 docker build -q -t pyapp:1 ~/pyapp
 ```
 
-Without `exec`, the shell would stay PID 1 and python would be its child. You can read PID 1's
-command line from `/proc/1/cmdline` (slim images have no `ps`):
-
 ```run
 docker run --rm --entrypoint /app/start.sh pyapp:1
 ```
 
+Without `exec`, the shell would stay PID 1 and python would be its child. See it with a tiny
+program that prints PID 1's command line (from `/proc/1/cmdline`; slim images have no `ps`),
+started once with `exec` and once without:
+
 ```run
-docker run --rm --entrypoint sh pyapp:1 -c 'cat /proc/1/cmdline | tr "\0" " "; echo'
+printf 'print("PID 1 is:", open("/proc/1/cmdline").read().replace(chr(0), " "))\n' > ~/pyapp/pid1.py
 ```
 
-The last one shows `sh -c …` as PID 1: that's what a missing `exec` looks like.
+```run
+printf '#!/bin/sh\nexec python pid1.py\n' > ~/pyapp/with-exec.sh && printf '#!/bin/sh\npython pid1.py\n' > ~/pyapp/no-exec.sh && chmod 755 ~/pyapp/with-exec.sh ~/pyapp/no-exec.sh
+```
+
+```run
+docker build -q -t pyapp:1 ~/pyapp
+```
+
+```run
+docker run --rm --entrypoint /app/with-exec.sh pyapp:1
+```
+
+```run
+docker run --rm --entrypoint /app/no-exec.sh pyapp:1
+```
+
+With `exec`, PID 1 is python itself; without it, PID 1 is `/bin/sh /app/no-exec.sh`: that's
+what a missing `exec` looks like.
 
 For Django, the server is **gunicorn**: `gunicorn blogsite.wsgi --bind 0.0.0.0:8000`. Django's
 `manage.py runserver` is a development server: single-threaded, and not meant for real traffic.
@@ -234,7 +252,7 @@ docker volume rm pyapp-data pyapp-data2
 ```
 
 ```run
-cd ~
+cd ~ && rm -rf ~/pyapp
 ```
 
 Now open **Practice** and containerize the blog.
