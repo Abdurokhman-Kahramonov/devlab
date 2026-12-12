@@ -1,0 +1,22 @@
+id: 3.7-local-registry
+module: 3
+order: 7
+title:
+  en: Push to your own registry
+  uz: O'z registringizga push qiling
+difficulty: medium
+minutes: 35
+requires: [3.2-dockerfile-shop]
+profile: lite
+vms: [docker]
+setup:
+  on: docker
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: docker
+  script: check.sh
+  timeoutSeconds: 180
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [docker, registry, images, manifests, push, pull]

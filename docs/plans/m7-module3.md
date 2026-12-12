@@ -385,6 +385,22 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    CI: fat 432 MB, slim 168 MB (as in the spike); 3.5 solve 56 s (two Maven builds), check 13 s;
    3.6 setup 2 s (187 MB of junk), solve 5 s, check 7 s, correct context ~40 kB.
 7. **Labs 3.7, 3.8** (lab-author).
+   *Status (2026-12-12):* written; verified in CI like steps 4–6 (throwaway branch
+   `tmp/m7-step7-verify`; the 3.8 cases are spread over four temporary labs to stay under the
+   test's 10-minute solve limit). Both cycles pass; check twice is the same with no leftovers;
+   setup on a solved VM gives the fresh result (for 3.8: Docker purged again, 6 s). Tutorials: 3.7
+   23 blocks, 3.8 7 blocks (no Docker commands: its terminal opens after setup removed Docker), all
+   exit 0. 3.7 wrong solutions: port on every address (+INFO), no volume, `shop:1.0` rebuilt after
+   the push (digest line), the diff ID as `jar-layer` (layer line + INFO): one line each. The
+   manifest had 8 layers. 3.8: a correct one-line `.list` passes like the deb822 solve;
+   `trusted=yes` and `Trusted: yes` fail only the trust line; Ubuntu's `docker.io` fails the
+   three install lines (+INFO; the stack itself runs). Stack faults, one at a time: Redis
+   published (ports line + INFO), password left in `compose.yaml`, `.env` 644, `docker` disabled:
+   one line each; volume at the wrong path: volume + persistence lines; nginx port: products +
+   persistence; `DB_URL` with `localhost`: shop never healthy, so running, healthy, products and
+   persistence fail. CI timings: 3.8 setup 6 s, solve 33 s (apt fetched 10.8 MB of 94 MB, the rest
+   from the cached debs; images all from disk), check 19 s including the `down`/`up`; 3.7 solve 5 s,
+   check 3 s.
    *Done when (steps 4–7, each):* every lab of the PR passes the real-VM cycle locally and in the
    Module 3 CI job; lint + shellcheck green; TUTORIAL `run` blocks ran on a real `docker` VM as
    `learner`; Check clicked twice after solve gives the same result and leaves no `devlab-check-*`
