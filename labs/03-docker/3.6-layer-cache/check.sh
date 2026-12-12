@@ -15,13 +15,20 @@ IMG=blog:fast
 SRC=/home/learner/blog
 rand() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1" || true; }
 
-T=$(devlab_check_tmpdir)
+T=$(devlab_check_tmpdir || true)
 TAG1=$(devlab_check_name 3.6):1
 TAG2=${TAG1%:1}:2
 MARK="# devlab check $(rand 12)"
 B1= B2= PIP_STEP= PIP_CACHED= CHANGED= CONTEXT_B=
-if [ -f "$SRC/Dockerfile" ] && mkdir "$T/ctx" && cp -a "$SRC/." "$T/ctx/" 2>/dev/null; then
-  docker build --progress=plain -t "$TAG1" "$T/ctx" >"$T/build1.log" 2>&1 && B1=1
+# The first build may need PyPI (a Dockerfile changed since blog:fast): one retry for a download
+# that fails now and then (spike (g)).
+if [ -n "$T" ] && [ -f "$SRC/Dockerfile" ] && mkdir "$T/ctx" && cp -a "$SRC/." "$T/ctx/" 2>/dev/null; then
+  for _ in 1 2; do
+    if docker build --progress=plain -t "$TAG1" "$T/ctx" >"$T/build1.log" 2>&1; then
+      B1=1
+      break
+    fi
+  done
 fi
 if [ -n "$B1" ] && [ -f "$T/ctx/blog/views.py" ]; then
   printf '\n%s\n' "$MARK" >>"$T/ctx/blog/views.py"
@@ -29,12 +36,19 @@ if [ -n "$B1" ] && [ -f "$T/ctx/blog/views.py" ]; then
 fi
 if [ -n "$B2" ]; then
   # A step's header is "#9 [4/6] RUN pip install …" (or "[stage 4/6]"); a cache hit adds "#9 CACHED".
-  PIP_STEP=$(sed -nE 's/^#([0-9]+) \[[^]]*\] RUN .*pip3? install.*/\1/p' "$T/build2.log" | head -n 1)
-  [ -n "$PIP_STEP" ] && grep -qx "#$PIP_STEP CACHED" "$T/build2.log" && PIP_CACHED=1
+  # Every pip step must be a hit: a cached `pip install --upgrade pip` before the code COPY must
+  # not hide a requirements install after it.
+  PIP_STEP=$(sed -nE 's/^#([0-9]+) \[[^]]*\] RUN .*pip3? install.*/\1/p' "$T/build2.log" | sort -u)
+  if [ -n "$PIP_STEP" ]; then
+    PIP_CACHED=1
+    for n in $PIP_STEP; do
+      grep -qx "#$n CACHED" "$T/build2.log" || PIP_CACHED=
+    done
+  fi
   # The changed views.py, read from the second image.
   if LIST=$(devlab_image_files "$TAG2"); then
     path=$(grep -E '(^|/)blog/views\.py$' <<<"$LIST" | grep -v 'site-packages' | head -n 1)
-    c=$(docker create --pull=never --label "$DEVLAB_CHECK_LABEL=1" "$TAG2" 2>/dev/null) || c=
+    c=$(docker create --pull=never --label "$DEVLAB_CHECK_LABEL=1" "$TAG2" devlab-no-command 2>/dev/null) || c=
     if [ -n "$path" ] && [ -n "$c" ] && docker cp "$c:/${path#./}" - 2>/dev/null | tar -xO | grep -qxF "$MARK"; then
       CHANGED=1
     fi
@@ -57,7 +71,7 @@ if [ -n "$B1" ] && [ -z "$B2" ] && [ -f "$T/build2.log" ]; then
 elif [ -z "$B1" ] && [ -f "$T/build1.log" ]; then
   info "The build failed: $(grep -m 1 -E 'ERROR|error:' "$T/build1.log" | cut -c1-160)"
 fi
-check "after a code change, pip install comes from the cache (requirements are copied and installed before the code)" \
+check "after a code change, every pip install step comes from the cache (requirements are copied and installed before the code)" \
   'test -n "$PIP_CACHED"'
 if [ -n "$B2" ] && [ -z "$PIP_STEP" ]; then
   info "No RUN step with pip install found in the build output."

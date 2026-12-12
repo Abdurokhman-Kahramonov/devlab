@@ -72,7 +72,8 @@ check "a container from shop:slim is healthy within 90 s (/actuator/health is UP
   'test -n "$CIP" && curl -fs -m 5 "http://$CIP:8080/actuator/health" | jq -e ".status == \"UP\""'
 check "shop:slim is built from the source in ~/shop-src (it serves /build-id.txt)" \
   'test -n "$CIP" && test -n "$BUILD_ID" && test "$(curl -fs -m 5 "http://$CIP:8080/build-id.txt")" = "$BUILD_ID"'
-if [ -n "$CIP" ] && ! curl -fs -m 5 -o /dev/null "http://$CIP:8080/build-id.txt"; then
+if [ -n "$CIP" ] && curl -fs -m 5 -o /dev/null "http://$CIP:8080/actuator/health" &&
+  ! curl -fs -m 5 -o /dev/null "http://$CIP:8080/build-id.txt"; then
   info "shop:slim has no /build-id.txt: is it built from the released jar instead of ~/shop-src? The build stage must run Maven on this source."
 fi
 
