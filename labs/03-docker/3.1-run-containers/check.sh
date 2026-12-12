@@ -15,7 +15,10 @@ VM_IP=$(devlab_vm_address || true)
 WEB=$(docker container inspect web 2>/dev/null | jq '.[0]' 2>/dev/null) || WEB=null
 [ -n "$WEB" ] || WEB=null
 NGINX_ID=$(docker image inspect -f '{{.Id}}' nginx:1.30-alpine 2>/dev/null || true)
-export A ANSWERS VM_IP WEB NGINX_ID DEVLAB_CHECK_LABEL
+# The throwaway container that reads the volume. A name, not --rm: --rm removes it in the
+# background, and a setup right after the check could trip over that removal.
+PROBE=$(devlab_check_name 3.1)
+export A ANSWERS VM_IP WEB NGINX_ID DEVLAB_CHECK_LABEL PROBE
 
 check "a container named web is running" 'jq -e ".State.Running == true" <<<"$WEB"'
 check "web runs the nginx image that is already on the VM (nginx:1.30-alpine)" \
@@ -50,8 +53,11 @@ fi
 # check is interrupted). `docker volume inspect` first: `-v site:...` would create a missing volume.
 check "the page is stored in the volume site itself" '
   docker volume inspect site >/dev/null 2>&1 || exit 1
-  cmp -s <(docker run --rm --pull=never --label "$DEVLAB_CHECK_LABEL=1" -v site:/v:ro \
-    alpine:3.25 cat /v/index.html) "$A/index.html"'
+  page=$(docker run --name "$PROBE" --pull=never --label "$DEVLAB_CHECK_LABEL=1" -v site:/v:ro \
+    alpine:3.25 cat /v/index.html)
+  rc=$?
+  docker rm -f -v "$PROBE" >/dev/null 2>&1
+  test "$rc" = 0 && cmp -s <(printf "%s\n" "$page") "$A/index.html"'
 check "the file answers/log-token.txt in your home folder holds the token from legacy-app's log" \
   'test "$(tr -d "[:space:]" <"$ANSWERS/log-token.txt")" = "$(cat "$A/log-token")"'
 check "the file answers/secret-token.txt in your home folder holds the token from /srv/secret.txt inside legacy-app" \

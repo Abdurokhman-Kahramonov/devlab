@@ -240,7 +240,15 @@ devlab_docker_pull_all() {
 devlab_docker_reset() {
   local id repo tag name pinned have
   pinned=$(devlab_docker_images) || return 1
-  docker ps -aq | xargs -r docker rm -f -v >/dev/null || return 1
+  # A container Docker is already removing (`docker run --rm` that just ended) makes `docker rm`
+  # fail with "removal ... already in progress"; wait for it instead of failing setup.
+  local _
+  for _ in $(seq 30); do
+    docker ps -aq | xargs -r docker rm -f -v >/dev/null 2>&1
+    [ -z "$(docker ps -aq)" ] && break
+    sleep 1
+  done
+  [ -z "$(docker ps -aq)" ] || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
   docker buildx rm --all-inactive --force >/dev/null 2>&1 || true

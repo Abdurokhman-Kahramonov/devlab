@@ -13,7 +13,9 @@ HOME_DIR=/home/learner
 # No containers, volumes or networks; only the pinned images (undoes an earlier attempt).
 devlab_docker_reset
 
-rand() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
+# `head` closes the pipe early, so `tr` ends with SIGPIPE; under pipefail that is the pipeline's
+# status, hence `|| true` (the output is complete).
+rand() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1" || true; }
 release=$(rand 8)
 log_token=LOG-$(rand 10)
 file_token=FILE-$(rand 10)

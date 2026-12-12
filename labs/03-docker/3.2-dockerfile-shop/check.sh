@@ -27,12 +27,14 @@ check "shop:1.0 runs as a user other than root (USER in the Dockerfile)" '
   test -n "$u" && test "$u" != root && test "$u" != 0'
 check "shop:1.0 declares port 8080 (EXPOSE 8080)" \
   'docker image inspect -f "{{json .Config.ExposedPorts}}" "$IMG" 2>/dev/null | jq -e "has(\"8080/tcp\")"'
-# Shell form (ENTRYPOINT java -jar …, or CMD in shell form) is stored as ["/bin/sh", "-c", "…"].
-# Read from the image's config: whether `sh -c` then happens to exec java depends on the shell.
+# Shell form (ENTRYPOINT java -jar …, or CMD java -jar …) is stored as ["/bin/sh", "-c", "…"].
+# Entrypoint and Cmd are read separately: the base image has an ENTRYPOINT of its own that runs
+# CMD, so a shell-form CMD isn't first in the combined command line.
 check "shop:1.0 starts java in exec form (ENTRYPOINT [\"java\", …], not /bin/sh -c)" '
   docker image inspect "$IMG" 2>/dev/null | jq -e ".[0].Config
-    | ((.Entrypoint // []) + (.Cmd // [])) as \$c
-    | (\$c | length) > 0 and ((\$c[0] == \"/bin/sh\" or \$c[0] == \"sh\") and \$c[1] == \"-c\" | not)"'
+    | def shell: (.[0] == \"/bin/sh\" or .[0] == \"sh\") and .[1] == \"-c\";
+      ((.Entrypoint // []) + (.Cmd // []) | length) > 0
+      and ((.Entrypoint // []) | shell | not) and ((.Cmd // []) | shell | not)"'
 
 # The check's own container: no published port, reached at its address on Docker's bridge.
 C=$(devlab_check_name 3.2)
