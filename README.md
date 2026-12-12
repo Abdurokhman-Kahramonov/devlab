@@ -7,7 +7,7 @@ click.
 
 ![The lesson page: task on the left, a terminal into the lab VM on the right](docs/images/lesson.png)
 
-**v0.2 covers two modules, 21 labs.**
+**v0.3 covers three modules, 29 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -37,7 +37,18 @@ three at a time):
 11. locking down SSH and the firewall
 12. the site is down at 3 am (boss: three faults on three machines)
 
-Later modules add Docker, Kubernetes, CI/CD, AWS/GCP, observability and security. See
+**Module 3, Docker** (one VM with Docker Engine and the base images ready):
+
+1. running containers: ports, limits, volumes, logs
+2. a Dockerfile for the shop
+3. containerizing a Django app (secrets, data on a volume, gunicorn)
+4. the whole stack with Docker Compose
+5. a smaller image with a multi-stage build
+6. fast builds with the layer cache
+7. your own image registry
+8. the stack on a fresh server (boss: install Docker the safe way, four faults)
+
+Later modules add Kubernetes, CI/CD, AWS/GCP, observability and security. See
 [project.md](project.md) for the plan.
 
 ## What you need
@@ -54,6 +65,12 @@ You also need an internet connection: VMs download Ubuntu images and packages.
 The last Module 2 labs run three VMs at once: about 3 GB of memory with the **lite** profile
 (1 GB per VM), 6 GB with **standard** (2 GB per VM). On an 8 GB computer, choose lite in Settings
 before you start Module 2. All of Module 1 and 2 together need about 20 GB of disk for their VMs.
+
+Module 3 runs one VM with 2 GB of memory and 2 CPUs on both profiles (its labs build images and run
+a four-container stack). Creating it the first time downloads about 0.7 GB (Docker and the base
+images) and takes about 8 to 10 minutes; later starts and resets take under a minute. It needs
+about 8 GB of disk. If you finished Modules 1 and 2,
+free their disk first: Settings → **Delete all devlab VMs** (your progress stays).
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -151,6 +168,9 @@ devlab quit            # stop devlab (VMs keep running)
   (often `sudo systemctl reload nginx`), or click **Reset**.
 - **Finished a module and need disk space back:** Settings → **Delete all devlab VMs**. Your
   progress stays; a lab creates its VMs again when you start it.
+- **Module 3: a build fails while downloading** (Maven or pip packages): run it again; the
+  download servers fail now and then. Docker's base images are already in the VM, so labs never
+  need Docker Hub.
 - **Windows: "virtualization is not enabled":** turn on Intel VT-x / AMD-V (SVM) in the BIOS/UEFI.
 
 ## Uninstall
@@ -166,8 +186,9 @@ devlab quit            # stop devlab (VMs keep running)
 - devlab listens only on `127.0.0.1`. Every page and the terminal require a per-run secret, and
   other websites can't talk to it.
 - Lab scripts run only inside the lab VMs, never on your computer.
-- No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages and the demo app
-  from this repository's releases.
+- No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages, the demo apps
+  from this repository's releases and, for Module 3, Docker's packages and official images (pinned
+  by digest) and the Maven and Python packages the labs build with.
 
 ## Building from source
 
@@ -177,7 +198,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.2.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.3.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
