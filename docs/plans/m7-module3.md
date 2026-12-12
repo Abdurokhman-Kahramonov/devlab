@@ -337,6 +337,25 @@ workflow change needed: the one-off runs in step 2 used `workflow_dispatch` with
    setups that fetch `shop.jar` or build shop keep `timeoutSeconds: 600`, and 3.5's solve retries
    the build once (spike (g)).
 4. **Labs 3.1, 3.2** + `course.yaml` module 3 (lab-author).
+   *Status (2026-12-12):* written. Local real-VM runs were not possible: this network served the
+   Ubuntu archive and GitHub at a few KB/s, so the first `docker` VM never finished cloud-init.
+   Verification therefore ran in CI: the PR's Module 3 job, plus one-off labs-e2e runs from a
+   throwaway branch (`tmp/m7-step4-verify`, never merged) whose temporary labs ran the cases below
+   on the CI VM and printed the results. Final run: the cycle passes for both labs; check twice
+   gives the same result and leaves no check containers, volumes, images or temp folders; setup
+   on a solved VM gives the fresh result; all 37 + 29 tutorial `run` blocks exit 0 as `learner`.
+   Wrong solutions fail only their own lines: 3.1 bind mount (volume line, page-in-volume line,
+   INFO), no memory limit, port on 127.0.0.1 (port line, curl from the VM address, INFO), legacy
+   container left, wrong token, `--restart always` (passes with INFO); 3.2 JDK base (+INFO),
+   shell-form ENTRYPOINT and shell-form CMD (exec-form line, PID 1, stop killed after ~10.1 s with
+   137 + INFO), no USER, no container (container and products lines). 3.2 timings on CI: setup 2 s
+   (cached jar), solve 9 s, check 9 s. Fixed on the way: `tr </dev/urandom | head` under pipefail
+   failed setup with SIGPIPE (exit 141); a `docker run --rm` in 3.1's check was still being removed
+   when the next setup ran (now a named container removed in the check, and
+   `devlab_docker_reset` waits for removals); the base image's own ENTRYPOINT hid a shell-form CMD
+   from the exec-form line (Entrypoint and Cmd are now read separately); `DEVLAB_CHECK_LABEL`
+   was not exported to `check`'s `bash -c`. PID 1 alone can't show the shell form: Ubuntu's dash
+   execs a lone `sh -c` command, so 3.2 reads the image config for it.
 5. **Labs 3.3, 3.4** (lab-author).
 6. **Labs 3.5, 3.6** (lab-author).
 7. **Labs 3.7, 3.8** (lab-author).
