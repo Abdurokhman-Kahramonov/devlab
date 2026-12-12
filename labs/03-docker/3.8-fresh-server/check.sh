@@ -110,10 +110,12 @@ if [ "${SOURCES:-0}" -gt 0 ]; then
   while read -r e; do
     ok=
     for k in $(jq -r '.keyrings[]' <<<"$e"); do
-      if [ -f "$k" ] && GNUPGHOME=$T/gnupg gpg --batch --show-keys --with-colons "$k" 2>/dev/null |
-        awk -F: '$1 == "fpr" { print $10 }' | grep -qx "$FPR"; then
-        ok=1
-      fi
+      # Primary keys only (an "fpr" right after a "pub"), and Docker's must be the only one: a
+      # keyring with another key in it would let that key sign "Docker's" packages too.
+      [ -f "$k" ] || continue
+      prim=$(GNUPGHOME=$T/gnupg gpg --batch --show-keys --with-colons "$k" 2>/dev/null |
+        awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')
+      [ "$prim" = "$FPR" ] && ok=1
     done
     [ -n "$ok" ] || SIGNED=
     jq -e '.trusted' <<<"$e" >/dev/null && TRUSTED_OFF=1
@@ -130,7 +132,7 @@ check "docker-ce is installed from Docker's repository (download.docker.com)" 't
 if [ -n "$OTHER_DOCKER" ]; then
   info "Found $OTHER_DOCKER. The task is Docker Engine from Docker's own repository (docker-ce); remove the other one first."
 fi
-check "Docker's apt source names a keyring with Docker's key (signed-by= or Signed-By:, fingerprint $FPR)" \
+check "Docker's apt source names a keyring holding only Docker's key (signed-by= or Signed-By:, fingerprint $FPR)" \
   'test -n "$SIGNED"'
 check "no Docker apt source switches off signature checks (trusted=yes / Trusted: yes)" \
   'test -z "$TRUSTED_OFF"'

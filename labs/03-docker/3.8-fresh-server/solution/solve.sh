@@ -8,14 +8,17 @@ source /opt/devlab/lib/docker.sh
 FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 P=/home/learner/shopstack
 
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-chmod a+r /etc/apt/keyrings/docker.asc
-keyinfo=$(gpg --batch --show-keys --with-colons /etc/apt/keyrings/docker.asc)
+# Download, check the fingerprint, and only then put the key where apt trusts it.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --proto '=https' --proto-redir '=https' https://download.docker.com/linux/ubuntu/gpg -o "$tmp/docker.asc"
+keyinfo=$(GNUPGHOME=$tmp gpg --batch --show-keys --with-colons "$tmp/docker.asc")
 grep -q "^fpr:::::::::$FPR:" <<<"$keyinfo" || {
   echo "the downloaded key is not Docker's" >&2
   exit 1
 }
+install -m 0755 -d /etc/apt/keyrings
+install -m 0644 "$tmp/docker.asc" /etc/apt/keyrings/docker.asc
 # shellcheck source=/dev/null
 codename=$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
 cat >/etc/apt/sources.list.d/docker.sources <<SOURCES
