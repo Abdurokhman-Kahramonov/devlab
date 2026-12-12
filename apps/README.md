@@ -8,8 +8,10 @@ devlab build.
 | `shop/` | Spring Boot: products + orders, Actuator, Prometheus, chaos endpoints | `./mvnw -f apps/shop/pom.xml verify` | `java -jar shop.jar` (Java 21+) |
 | `go-hello/` | Go standard library, `/` + `/health` | `go test ./...` | `PORT=8080 ./go-hello-linux-amd64` |
 | `py-hello/` | Flask, `/` + `/health` | `pip install -r requirements-dev.txt && pytest` | `gunicorn -b 0.0.0.0:${PORT:-8000} app:app` |
+| `django-blog/` | Django 5.2 LTS, posts + admin + `/health`, SQLite in `DATA_DIR` ([README](django-blog/README.md)) | `SECRET_KEY=test python manage.py test` | `manage.py migrate`, then `gunicorn blogsite.wsgi -b 0.0.0.0:8000` |
 
-Lab VMs download released artifacts (`shop.jar`, `go-hello-linux-*`) from the GitHub Release
+Lab VMs download released artifacts (`shop.jar`, `go-hello-linux-*`, and the source tarballs
+`py-hello.tar.gz`, `django-blog.tar.gz`, `shop-src.tar.gz`) from the GitHub Release
 `apps-v<version>` and check them against its `SHA256SUMS` (decision D4). Pushing a tag
 `apps-v*` runs `.github/workflows/apps-release.yml`.
 
