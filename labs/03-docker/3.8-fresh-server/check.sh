@@ -193,7 +193,7 @@ check "the database password is not written in compose.yaml" '
     if [ -n "$p" ] && grep -qF -- "$p" "$P/compose.yaml"; then exit 1; fi
   done
   ! grep -Eq "(POSTGRES_PASSWORD|DB_PASSWORD)[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?[^\$[:space:]\"'"'"']" "$P/compose.yaml"'
-check "~/shopstack/.env holds the password and only its owner can read it (mode 600)" '
+check ".env in ~/shopstack holds the password and only its owner can read it (mode 600)" '
   test -n "$NEW_PASSWORD" && test -n "$ENV_MODE" && test $((8#$ENV_MODE & 8#077)) = 0'
 
 # --- Persistence: an order must survive `docker compose down` and `up`.
