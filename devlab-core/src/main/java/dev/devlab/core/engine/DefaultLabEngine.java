@@ -59,7 +59,7 @@ public final class DefaultLabEngine implements LabEngine {
   static final String LAB_MARKER = RUN_DIR + "current-lab";
 
   static final Duration MARKER_TIMEOUT = Duration.ofSeconds(60);
-  static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(20);
+  static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(30);
 
   /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
   static final Duration GRACE = Duration.ofSeconds(20);
@@ -485,8 +485,17 @@ public final class DefaultLabEngine implements LabEngine {
     }
   }
 
+  static String firstStart(String vm) {
+    return "First start of "
+        + vm
+        + ": it installs software and may download a lot, so this can take several minutes on a"
+        + " slow connection. Next starts are fast.";
+  }
+
   private void createVm(String name, LogSink log) {
     Path cloudInit = d.cloudInit().render(name, d.sshKeys().publicKeyLine());
+    // Before launch: Multipass itself waits for cloud-init and prints nothing meanwhile (D41).
+    log.line(firstStart(name));
     d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
     d.hostKeys().forget(name);
     log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");

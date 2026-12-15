@@ -16,4 +16,4 @@ runcmd:
       devlab_docker_install &&
       devlab_docker_pull_all &&
       install -d -m 755 /var/cache/devlab &&
-      devlab_fetch_shop_jar "/var/cache/devlab/shop-$DEVLAB_SHOP_VERSION.jar"
+      devlab_fetch_shop_jar "$DEVLAB_SHOP_CACHE"
