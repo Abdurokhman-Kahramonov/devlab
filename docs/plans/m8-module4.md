@@ -145,6 +145,7 @@ job only if it passes 60 minutes (as D33).
    - (f) time for HPA to react and for a frozen JVM to be restarted → check timeouts;
    - (g) does a quota refuse a server-side dry run; do Docker's and the cluster's subnets clash with Multipass's network.
 
+   *Status (2026-12-15):* done, see "Spike results (step 4)"; no stop condition hit.
    *Done when:* the VM launches cleanly on both and the numbers are recorded. **Stop and re-open
    the decision** if 4 GB isn't enough (D34), the cluster doesn't survive a restart (D36), or
    nodes still need Docker Hub (D37).
@@ -236,6 +237,17 @@ a throwaway VM `k8s-spike` (4 CPU / 4 GB / 25 GB, the helpers copied in), delete
   172.28.0.0/16, pods 10.42.0.0/16, services 10.43.0.0/16; no overlap with Multipass.
 - The broken hello 1.2 stalls a rollout as intended: its pod runs but never gets ready, the three old
   pods keep serving.
+- **(c) First boot and disk.** 4.3 GB used in the VM after creation; 7.1 GB after the spike's
+  workloads. Whole engine cycle with a temporary lab (create, setup, check, solve, setup again,
+  Reset): 776 s on HCS, 598 s in labs-e2e (QEMU/KVM), where creating the VM took 2 min 39 s.
+  Waiting for the cluster in Start/Reset: 18 s / 22 s on HCS, 27 s / 27 s in CI. A throttled
+  20 Mbit/s run was not made: the pinned downloads add up to ~0.86 GB, about 6 minutes at that
+  speed, well inside the new 30-minute limit (D41).
+- **Helper failure cases** (run in CI, 49613838599): a wrong SHA-256 and a wrong image digest are
+  refused and leave nothing behind; a push to the registry is refused (read-only); after CoreDNS
+  was deleted and a node cordoned, and after the whole cluster was deleted, `devlab_k8s_reset` gives
+  a clean, ready cluster (73-75 s); after `systemctl restart docker` the cluster is ready in 30-31 s,
+  3 of 3; shellcheck clean.
 - Good to know for the labs: after `set image`, `rollout undo` on an applied Deployment prints a
   warning that the next `kubectl apply` may behave unexpectedly; 4.3 teaches editing the file and
   applying it. `kubectl get events -A` shows a "node has been rebooted" warning per VM start.
