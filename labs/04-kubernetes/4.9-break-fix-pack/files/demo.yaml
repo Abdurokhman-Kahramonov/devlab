@@ -1,0 +1,22 @@
+# For the tutorial of lab 4.9: two small broken pods.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-crash
+spec:
+  containers:
+    - name: demo
+      image: alpine:3.25
+      command: ["sh", "-c", "echo 'reading settings'; echo 'ERROR: variable CITY is not set' >&2; exit 1"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-pending
+spec:
+  nodeSelector:
+    disk: fast
+  containers:
+    - name: demo
+      image: alpine:3.25
+      command: ["sleep", "infinity"]

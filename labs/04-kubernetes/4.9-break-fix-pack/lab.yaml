@@ -1,0 +1,21 @@
+id: 4.9-break-fix-pack
+module: 4
+order: 9
+title:
+  en: "Boss: four broken apps"
+  uz: "Boss: to'rtta buzilgan dastur"
+difficulty: boss
+minutes: 60
+requires: [4.4-probes, 4.5-config-secrets, 4.8-share-the-cluster]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 240
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [kubernetes, troubleshooting, boss, crashloopbackoff, imagepullbackoff]
