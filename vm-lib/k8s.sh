@@ -439,6 +439,7 @@ devlab_k8s_requests_start() {
 }
 
 devlab_k8s_requests_stop() {
+  # shellcheck disable=SC2016 # expands in the pod
   kubectl -n default exec "$1" -- sh -c '
     touch /tmp/stop
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/done ] && break; sleep 0.5; done

@@ -40,10 +40,10 @@ check "answers/rollout.txt in your home folder names the revision of 1.2 (bad-re
     "any(.[] | select(.image == \$i); .revisions | index(\$a) != null)" <<<"$SETS"'
 check "the pods still have their readiness probe on /health" \
   'jq -e ".spec.template.spec.containers[0].readinessProbe.httpGet.path == \"/health\"" <<<"$DEPLOY"'
-check "~/k8s/hello.yaml matches the cluster (kubectl diff -f ~/k8s/ shows nothing)" \
+check "k8s/hello.yaml in your home folder matches the cluster (kubectl diff -f ~/k8s/ shows nothing)" \
   'kubectl -n default diff -f /home/learner/k8s'
 if complete >/dev/null 2>&1 && ! grep -qsF "$REPO:1.1" /home/learner/k8s/*.y*ml; then
-  info "~/k8s/hello.yaml doesn't say hello:1.1. kubectl rollout undo changes the cluster, not your file."
+  info "Your file k8s/hello.yaml doesn't say hello:1.1. kubectl rollout undo changes the cluster, not your file."
 fi
 
 # Replace all pods twice while another pod keeps asking (only when the rollout is complete).
