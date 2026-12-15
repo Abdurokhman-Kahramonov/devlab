@@ -29,12 +29,13 @@ DEVLAB_K3S_AIRGAP_SHA256_arm64=d1f97e2557ce29a9a0260482549068d1e07e5bb9c3061bca8
 
 DEVLAB_K3S_IMAGE="rancher/k3s:v$DEVLAB_K3S_VERSION-k3s1"
 DEVLAB_K6_IMAGE=grafana/k6:2.4.0
-# "<local tag> <multi-arch index digest> <source repository>..." (sources tried in order).
+# "<local tag> <multi-arch index digest> <source repository>..." (sources tried in order; ghcr.io
+# first, since Docker Hub limits or crawls on some networks; the digest is the same on both).
 DEVLAB_K8S_OTHER_IMAGES=(
-  "$DEVLAB_K3S_IMAGE sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956 docker.io/rancher/k3s ghcr.io/k3s-io/k3s"
+  "$DEVLAB_K3S_IMAGE sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956 ghcr.io/k3s-io/k3s docker.io/rancher/k3s"
   "ghcr.io/k3d-io/k3d-proxy:$DEVLAB_K3D_VERSION sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177 ghcr.io/k3d-io/k3d-proxy"
   "ghcr.io/k3d-io/k3d-tools:$DEVLAB_K3D_VERSION sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d ghcr.io/k3d-io/k3d-tools"
-  "$DEVLAB_K6_IMAGE sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 docker.io/grafana/k6 ghcr.io/grafana/k6"
+  "$DEVLAB_K6_IMAGE sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 ghcr.io/grafana/k6 docker.io/grafana/k6"
 )
 # Docker Official Images the labs run in the cluster; digests in docker.sh (D28).
 DEVLAB_K8S_LIBRARY_IMAGES=("alpine:3.25" "nginx:1.30-alpine" "postgres:17-alpine")
