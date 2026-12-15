@@ -163,6 +163,15 @@ job only if it passes 60 minutes (as D33).
    `learner`, and the wrong solutions fail only their own lines.
 10. **Release v0.4**: version, README (Module 4, hardware), release notes, 4.2/4.6/4.9 by hand with
     the packaged app on Windows, security review, tag.
+    *Status (2026-12-16):* Windows by hand (packaged 0.4.0 app image, own data folder, Windows 11,
+    HCS, Multipass 1.17, fresh VM): doctor all OK. **4.2** start 349 s (VM creation) → 0/10 → solved
+    → 10/10 (check 8 s) → reset → 0/10; **4.6** start 76 s → fails → solved (19 s) → all pass (check
+    96 s) → reset → fails; **4.9** start 85 s → 3/12 (the lines about the healthy database, and `web`,
+    whose pods are fine) → solved (13 s) → 12/12 (check 29 s) → reset 87 s → 3/12. UI: 401 without
+    the login code, a code works once, a foreign Host gets 421, pages of 4.2, 4.9 and Settings 200;
+    listens on 127.0.0.1 only. Security review of everything since 0.3.0: nothing to fix (server,
+    token, terminal and SSH code unchanged; every new download is checked by SHA-256 or digest).
+    All pins are the newest stable versions.
 
 ## Tests
 - Unit: the two new limits; the first-boot line appears only when a VM is created; go-hello with and
