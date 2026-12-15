@@ -425,3 +425,83 @@ devlab_k8s_client() {
   kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=60s >/dev/null 2>&1 || return 1
   printf '%s\n' "$name"
 }
+
+# devlab_k8s_requests_start <client pod> <url>: the client pod asks for the URL all the time.
+# devlab_k8s_requests_stop <client pod>: stops it and prints "<answered> <failed>".
+devlab_k8s_requests_start() {
+  # shellcheck disable=SC2016 # expands in the pod
+  kubectl -n default exec "$1" -- sh -c '
+    rm -f /tmp/stop /tmp/done
+    (while [ ! -e /tmp/stop ]; do
+      if wget -q -O /dev/null -T 3 "$0"; then echo ok; else echo failed; fi
+      sleep 0.05
+    done >/tmp/requests 2>/dev/null; touch /tmp/done) >/dev/null 2>&1 &' "$2" >/dev/null 2>&1
+}
+
+devlab_k8s_requests_stop() {
+  # shellcheck disable=SC2016 # expands in the pod
+  kubectl -n default exec "$1" -- sh -c '
+    touch /tmp/stop
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/done ] && break; sleep 0.5; done
+    echo "$(grep -c ok /tmp/requests) $(grep -c failed /tmp/requests)"' 2>/dev/null
+}
+
+# devlab_k8s_roll <deployment> <seconds per rollout>: replaces all its pods, then goes back to
+# exactly the same pod template. The marker is always the same, so checking often doesn't fill the
+# rollout history (Kubernetes keeps 10 old ReplicaSets) the way `rollout restart` would.
+devlab_k8s_roll() {
+  local value rc=0
+  for value in '"1"' null; do
+    kubectl -n default patch deployment "$1" --type merge \
+      -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"$DEVLAB_K8S_CHECK_LABEL-roll\":$value}}}}}" \
+      >/dev/null 2>&1 || rc=1
+    kubectl -n default rollout status "deployment/$1" --timeout="${2}s" >/dev/null 2>&1 || rc=1
+  done
+  return "$rc"
+}
+
+# devlab_k8s_learner_files <folder> <file...>: copies files of the lab's files/ (setup runs next to
+# it) into ~/<folder> of the learner.
+devlab_k8s_learner_files() {
+  local folder=/home/learner/$1 file
+  shift
+  install -d -o learner -g learner -m 755 "$folder" || return 1
+  for file in "$@"; do
+    install -o learner -g learner -m 644 "files/$file" "$folder/" || return 1
+  done
+}
+
+# devlab_k8s_answers <namespace> <app label> <port> <path> <seconds>: waits until every pod with
+# the label app=<app label> answers GET <path> with success. Asks through the API server, so it
+# needs no client pod and works before a Service exists.
+devlab_k8s_answers() {
+  local deadline=$((SECONDS + $5)) pods pod all
+  while :; do
+    all=yes
+    pods=$(kubectl -n "$1" get pods -l "app=$2" -o name 2>/dev/null)
+    [ -n "$pods" ] || all=no
+    for pod in $pods; do
+      kubectl get --raw "/api/v1/namespaces/$1/pods/${pod#pod/}:$3/proxy$4" >/dev/null 2>&1 || all=no
+    done
+    if [ "$all" = yes ]; then return 0; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "devlab: the pods of $2 don't answer:" >&2
+      kubectl -n "$1" get pods >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+# devlab_k8s_pod_pid <pod> <process name>: that pod's process, as the VM sees it. A container's
+# HOSTNAME is the name of its pod.
+devlab_k8s_pod_pid() {
+  local pid
+  for pid in $(pgrep -x "$2"); do
+    if tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "HOSTNAME=$1"; then
+      echo "$pid"
+      return 0
+    fi
+  done
+  return 1
+}
