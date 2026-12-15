@@ -37,7 +37,7 @@ An **open-source DevOps practice lab** that runs **entirely on the learner's own
 | 1 | Foundation: Linux, processes, bash, systemd, networking | `lab1`, `lab2` |
 | 2 | Rented VMs: Nginx, DNS, deploy, backups, Postgres, scaling, LB | `lb`, `web1`, `web2`, `db` |
 | 3 | Docker | `docker` |
-| 4 | Kubernetes | `k8s` (k3d inside) |
+| 4 | Kubernetes | `k8s` (a three-node k3d cluster inside) |
 | 5 | CI/CD | `ci` + GitHub |
 | 6 | AWS & GCP | learner's own cloud account + `tools` VM (Terraform, CLIs) |
 | 7 | Observability | `mon` + app VMs |
@@ -105,7 +105,7 @@ Full lab list: see **Section 13**.
 - `apps/go-hello`, `apps/py-hello` (Flask), `apps/django-blog` — tiny apps for the lessons that need them.
 
 ### Project infrastructure
-- GitHub (public repo), GitHub Actions (build, tests, lab lint, releases), GitHub Releases (installers + demo app jar), GHCR (demo app images).
+- GitHub (public repo), GitHub Actions (build, tests, lab lint, releases), GitHub Releases (installers + demo app artifacts). No images of our own on GHCR (D38).
 
 ### 2026 tech notes (already decided — don't use the outdated option)
 - **Kubernetes ingress:** the community `ingress-nginx` controller is retired (no patches since March 2026). Use **Traefik** (built into k3d/k3s) and **Gateway API**.
@@ -195,7 +195,7 @@ devlab/
     ├── build.yml               # PR: build + unit tests + lab lint
     ├── labs-e2e.yml            # nightly/manual/lab PRs: run labs end-to-end in real VMs
     ├── release.yml             # tag: build installers per OS, publish release
-    └── shop-image.yml          # build + push demo app image to GHCR
+    └── apps-release.yml        # tag apps-v*: build and publish the demo app artifacts
 ```
 
 `.gitattributes` (required — Windows Git otherwise converts scripts to CRLF and bash breaks with `$'\r': command not found`):
@@ -386,7 +386,7 @@ that there is at least one step.
 ```yaml
 standard: { cpus: 2, memory: 2G, disk: 15G }
 lite:     { cpus: 1, memory: 1G, disk: 10G }
-big:      { cpus: 4, memory: 6G, disk: 30G }   # ci VM (GitLab), k8s VM
+big:      { cpus: 4, memory: 6G, disk: 30G }   # ci VM (GitLab)
 ```
 The user picks `standard` or `lite` in Settings (default chosen by `doctor` from host RAM: <12 GB → lite). VMs can override with their own sizes.
 
@@ -402,7 +402,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
 - Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
-- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`) in `/opt/devlab/lib/`.
+- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
@@ -413,6 +413,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | 1 | `lab1`, `lab2` | `standard` (follows Settings) | — |
 | 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache-cloud-init.yaml`, `lb-cache-cloud-init.yaml`, `db-cache-cloud-init.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
 | 3 | `docker` | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles (D26) | `docker-cloud-init.yaml`: Docker Engine from Docker's apt repo, pinned (D27), and the module's base images pre-pulled by digest (D28), so both are part of `clean` |
+| 4 | `k8s` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D34) | `k8s-cloud-init.yaml`: Docker Engine (D27), k3d + kubectl, a three-node cluster (D35, D36) and a local registry holding every image the labs use (D37), all part of `clean` |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the
@@ -654,10 +655,10 @@ A small Spring Boot app that learners deploy across the modules.
   - `POST /chaos/cpu?seconds=60` — burn CPU (for autoscaling labs)
   - `POST /chaos/crash` — `System.exit(1)`
   - `POST /chaos/reset` — turn everything off
-- Release artifacts: `shop.jar` on GitHub Releases, `ghcr.io/<owner>/devlab-shop:<version>` multi-arch image (amd64 + arm64). Labs download pre-built artifacts unless the lab is about building.
+- Release artifacts: `shop.jar` on GitHub Releases. No published image: it would carry Java and Ubuntu, which devlab doesn't redistribute (§4, D38); labs build `shop:1.0` from the jar inside the VM. Labs download pre-built artifacts unless the lab is about building.
 
 Small apps:
-- `go-hello`: net/http, `/` and `/health`, listens on `HOST:PORT` from env (`PORT` defaults to 8080, empty `HOST` = every interface). Pre-built binaries for amd64/arm64 on releases.
+- `go-hello`: net/http, `/` and `/health`, listens on `HOST:PORT` from env (`PORT` defaults to 8080, empty `HOST` = every interface). From `apps-v0.4.0` an optional `APP_VERSION` shows up in `/`, so a rollout is visible (D38). Pre-built binaries for amd64/arm64 on releases.
 - `py-hello`: Flask, `/` and `/health`, served with gunicorn. Released as `py-hello.tar.gz` (`app.py` + `requirements.txt`); VMs run it with Ubuntu's `python3-flask` + `gunicorn`, no PyPI (D22).
 - `django-blog`: Django 5.2 LTS, one `Post` model, SQLite in `DATA_DIR`, gunicorn, settings only from env, `/health`, hash-pinned `requirements.txt` (D29). Released as a source tarball in `apps-v0.3.0` with SHA-256; it is built into an image inside the VM, so `pip` uses PyPI there (Module 3 only).
 - `shop-src.tar.gz` (from `apps-v0.3.0`): shop's `pom.xml` + `src/main`, for the one lab that builds shop from source (3.5, D30). The other Module 3 labs package the released `shop.jar` (pinned to `apps-v0.1.0`).
@@ -688,7 +689,7 @@ Small apps:
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
 - `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. One job per module (D23), in parallel: a PR that only touches one module's labs runs that module's job; engine, `vms/`, `vm-lib/` and workflow changes run all modules; nightly runs all. Jobs with several VMs first free runner disk. A per-lab result table goes to each job's summary.
 - `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
-- `shop-image.yml`: build multi-arch image with Buildx, push to GHCR on tag.
+- `apps-release.yml` (on tag `apps-v*`): build the demo app artifacts (`shop.jar`, go-hello binaries, source tarballs) → GitHub Release with `SHA256SUMS`.
 
 ### 12.3 Versioning
 - SemVer. `lab.yaml` has an implicit format version through `course.yaml: formatVersion: 1`. The engine refuses unknown major format versions with a clear message.
@@ -697,7 +698,7 @@ Small apps:
 
 ## 13. Lab list
 
-`(B)` = boss fight / break-fix. Modules 1 and 2 are fully specified (v0.1, v0.2); later modules are outlines to be refined when we reach them.
+`(B)` = boss fight / break-fix. Modules 1 to 4 are fully specified (v0.1 to v0.4); later modules are outlines to be refined when we reach them.
 
 ### Module 1 — Foundation (v0.1)
 | ID | Task | Check verifies |
@@ -749,8 +750,23 @@ full per-lab design (setup scenario, every check line) is in the plan.
 | 3.7-local-registry | docker | Run `registry:3` on `127.0.0.1:5000` with a volume; push, delete and pull back `localhost:5000/shop:1.0`; read the manifest, name the layer holding the jar | Registry bound to loopback only; API lists `shop:1.0`; manifest matches the local image; layer count and jar layer digest (compressed) right |
 | 3.8-fresh-server (B) | docker | Docker was removed: install it from Docker's repo (checked key; `signed-by=` one-line or `Signed-By:` deb822); move the password into `.env`; fix four faults in `~/shopstack/compose.yaml`; stack survives `down`/`up` and reboot | `docker-ce` from `download.docker.com`, apt source tied to a keyring with Docker's fingerprint (one-line or deb822 form; `trusted=yes` / `Trusted: yes` fail), services enabled; stack healthy, only :80, restart policies, password not in the file, `.env` private; an order survives `down`/`up` |
 
-### Module 4 — Kubernetes
-4.1 explore the cluster (nodes, control plane, kubectl basics) · 4.2 Pods + Deployments + Services · 4.3 rolling update + rollback · 4.4 probes on Actuator · 4.5 ConfigMaps + Secrets · 4.6 HPA under load (chaos cpu + k6) · 4.7 Traefik Ingress + Gateway API routing for two apps · 4.8 namespaces, quotas, drain/cordon · 4.9 (B) break-fix pack: CrashLoopBackOff, ImagePullBackOff, wrong selector, Pending pod.
+### Module 4 — Kubernetes (v0.4; plan: `docs/plans/m8-module4.md`)
+One VM, `k8s` (D34), with a three-node k3d cluster (one control plane, two workers) and all images
+already in `clean` (D35–D37). Learners write YAML in `~/k8s/` and apply it with `kubectl`. Checks
+read the Kubernetes API and prove behaviour from pods of their own (D40); anything a check creates
+is removed in a `trap`. The full per-lab design is in the plan.
+
+| ID | VMs | Task | Check verifies |
+|---|---|---|---|
+| 4.1-explore-cluster | k8s | Find the control-plane node, version, node count, a token in a pod's log, an annotation on a labelled pod; run a pod `hello` | Answers equal the API's values; pod `hello` Ready with the right image |
+| 4.2-deployment-service | k8s | Deployment `hello` (3 replicas, requests and limit) + ClusterIP Service; watch a deleted pod come back | 3 ready replicas; Service answers from several pods; a deleted pod is replaced; `kubectl diff` of the learner's files is clean |
+| 4.3-rolling-update | k8s | Roll out 1.1 without downtime; a broken 1.2 stalls; roll back | Strategy; 1.1 everywhere and 1.2 in the history; no failed request during a restart |
+| 4.4-probes | k8s | Startup, readiness and liveness probes for shop on the Actuator health groups | Liveness doesn't depend on the database; no failed request during a restart; a frozen JVM leaves the endpoints and is restarted |
+| 4.5-config-secrets | k8s | Move shop's and PostgreSQL's settings into a ConfigMap and a Secret | Values come by reference; the password is in no workload or ConfigMap; PostgreSQL really used; an order survives deleting the pods |
+| 4.6-autoscaling | k8s | CPU request + `autoscaling/v2` HPA for shop; load it with a k6 Job | HPA sees CPU use; under the check's own load it scales up and the new pod becomes ready |
+| 4.7-ingress-gateway | k8s | Ingress for shop; HTTPRoute for hello with a 90/10 canary and a header rule (Traefik) | Each name reaches its app through port 80, others 404; the split and the header rule hold |
+| 4.8-share-the-cluster | k8s | Namespaces, ResourceQuota, LimitRange, PodDisruptionBudget; drain a node for maintenance | Over-quota pod refused; defaults applied; PDB; drained node has only DaemonSet pods, `hello` fully ready elsewhere |
+| 4.9-break-fix-pack (B) | k8s | Four broken apps in `prod`: CrashLoopBackOff, ImagePullBackOff, wrong selector, Pending | All ready and stable, Services answer, released images, PostgreSQL data intact |
 
 ### Module 5 — CI/CD
 5.1 GitHub Actions: build + test shop on PR · 5.2 build + push image to GHCR · 5.3 self-hosted runner in the `ci` VM · 5.4 staged pipeline: staging → manual approval → prod · 5.5 Jenkins pipeline (Jenkinsfile) · 5.6 GitLab CE + GitLab CI · 5.7 (B) `git push` → live on k8s in < 5 min, failing test blocks deploy.
@@ -811,7 +827,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 (milestone **M8**, `docs/plans/m8-module4.md`; done when every Module 4 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.4.0` and v0.4.0 are released) · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
@@ -890,3 +906,12 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D31 | How Module 3 checks prove Docker work | Read Docker's own state (`docker inspect`, `docker compose config --format json`, registry API); test the learner's image in the check's own throwaway container; base image by layer prefix; image files by `docker export`; a setup token proves "built from this source"; the caching check rebuilds a copy itself; one size method: the compressed "CONTENT SIZE" (`docker save \| wc -c`), fixed by the M7 step 2 spike. | Parsing Dockerfiles/compose files accepts things that don't work; probing only the learner's containers accepts ones started by hand. |
 | D32 | Lab 3.8 "fresh server" | Setup purges the Docker packages (`apt-get purge`: after a plain `remove` the reinstall skips creating the `docker` group and `docker.socket` fails; M7 step 2) and removes the apt source, key and group; image data (`/var/lib/containerd`) and cached debs stay on disk. The learner installs Docker and fixes a broken compose project. | No extra VM and no Hub pulls at every attempt, while installing Docker the official way is still the lesson. |
 | D33 | Module 3 in labs-e2e | The existing per-module matrix (D23), anonymous pulls, no Docker Hub login; the ECR fallback covers a 429. Split the job only if it passes 60 min. | Fork PRs can't read secrets, and a token inside a lab VM could leak through lab output. |
+| D34 | Module 4 VM | One VM `k8s`, fixed 4 CPU / 4 GB / 25 GB on both profiles (not the 6 GB `big` size). 3 GB is tried in the M8 spike. | 6 GB can't run on an 8 GB computer; three nodes, shop and PostgreSQL need more than Module 3's 2 GB. |
+| D35 | Cluster | k3d with one server and two agents; k3d, k3s (`stable` channel), kubectl and all images pinned by SHA-256 or digest, bumped by PR. | Two workers make drain, spreading and losing a node teachable; three VMs would cost three times the memory. |
+| D36 | When the cluster is created | At VM creation, so it is part of `clean`; setup recreates it only when a lab has already used it. | Start and Reset stay fast, and the cluster has to survive a VM restart anyway (resume). |
+| D37 | Images inside the cluster | A `registry:3` on the VM's loopback is the nodes' first mirror for `docker.io`; our apps are `registry.localhost:5000/<app>:<version>`. | Learners write normal image names without Docker Hub's limits; `k3d image import` copies every image to every node. |
+| D38 | Demo app images | Built inside the VM from released artifacts; no GHCR image, no `shop-image.yml`. go-hello gets an optional `APP_VERSION` (`apps-v0.4.0`). | A published shop image would redistribute Java and Ubuntu, against §4. In Module 5 learners push to their own GHCR. |
+| D39 | Gateway API in 4.7 | devlab switches on Traefik's Gateway provider; the learner writes one Ingress and one HTTPRoute. | Teaches the standard APIs, not k3s-specific Traefik setup. |
+| D40 | How Module 4 checks prove it | API state (`kubectl get -o json`) plus behaviour from the check's own pods; k6 runs as a Job from its official image. | Grading YAML rejects valid styles and accepts things that don't work (as D31). |
+| D41 | First boot on slow links | Launch and cloud-init limits 20 → 30 minutes, a log line before the wait, and `shop.jar` in `clean` for Module 2's VMs too. | The `k8s` VM downloads about 0.86 GB and creates a cluster; Resets stop downloading the jar. |
+| D42 | Module 4 in labs-e2e | The existing per-module matrix, no registry login; split only above 60 min (as D33). | Nothing new to maintain. |
