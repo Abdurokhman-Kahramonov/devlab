@@ -10,3 +10,6 @@ modules:
   - id: 3
     dir: 03-docker
     title: { en: "Docker", uz: "Docker" }
+  - id: 4
+    dir: 04-kubernetes
+    title: { en: "Kubernetes", uz: "Kubernetes" }

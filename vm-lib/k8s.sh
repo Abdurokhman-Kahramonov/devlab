@@ -376,7 +376,8 @@ devlab_k8s_provision() {
 }
 
 # devlab_k8s_reset: for setup scripts. The untouched cluster from `clean` is used as it is; after
-# a lab has used it, it is created again (D36). Also empties the learner's ~/k8s and ~/answers.
+# a lab has used it, it is created again (D36). Also empties the learner's ~/k8s and ~/answers, and
+# removes ~/practice (the files for a tutorial).
 devlab_k8s_reset() {
   if [ -e "$DEVLAB_K8S_PRISTINE" ]; then
     rm -f "$DEVLAB_K8S_PRISTINE" || return 1
@@ -389,6 +390,38 @@ devlab_k8s_reset() {
     echo "Creating a clean cluster (about a minute)..."
     devlab_k8s_create || return 1
   fi
-  rm -rf /home/learner/k8s /home/learner/answers
+  rm -rf /home/learner/k8s /home/learner/answers /home/learner/practice
   install -d -o learner -g learner -m 755 /home/learner/k8s /home/learner/answers
+}
+
+# ---------------------------------------------------------------------------------------------
+# Check helpers (D40). A check script starts with
+#   source /opt/devlab/lib/check.sh; source /opt/devlab/lib/k8s.sh; devlab_k8s_check_trap
+# Everything a check creates carries this label, so devlab_k8s_check_cleanup finds it.
+export DEVLAB_K8S_CHECK_LABEL=dev.devlab/check
+
+# devlab_k8s_check_cleanup: removes what checks created, in every namespace, and waits until it
+# is gone.
+devlab_k8s_check_cleanup() {
+  kubectl delete pods,jobs,configmaps -A -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found \
+    --grace-period=1 --timeout=60s >/dev/null 2>&1
+  return 0
+}
+
+# devlab_k8s_check_trap: cleans up after an earlier, interrupted check, and again when this check
+# exits. It replaces any EXIT trap set before it.
+devlab_k8s_check_trap() {
+  devlab_k8s_check_cleanup
+  trap devlab_k8s_check_cleanup EXIT
+}
+
+# devlab_k8s_client [namespace]: starts a small pod to send requests from, as another app in the
+# cluster would, and prints its name. Use: kubectl exec "$pod" -- wget -qO- -T 3 http://service/
+devlab_k8s_client() {
+  local ns=${1:-default} name
+  name=$(devlab_check_name client)
+  kubectl -n "$ns" run "$name" --image=alpine:3.25 --restart=Never \
+    --labels="$DEVLAB_K8S_CHECK_LABEL=1" --command -- sleep 600 >/dev/null 2>&1 || return 1
+  kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=60s >/dev/null 2>&1 || return 1
+  printf '%s\n' "$name"
 }
