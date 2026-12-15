@@ -40,6 +40,13 @@ DEVLAB_K8S_OTHER_IMAGES=(
 # Docker Official Images the labs run in the cluster; digests in docker.sh (D28).
 DEVLAB_K8S_LIBRARY_IMAGES=("alpine:3.25" "nginx:1.30-alpine" "postgres:17-alpine")
 
+# Settings of another VM with a smaller cluster (gitea.sh, D44): the number of worker nodes, only
+# the images in DEVLAB_K8S_LIBRARY_IMAGES (no k6, none of our own), and the host:port of a registry
+# on the VM itself that the nodes may use over plain HTTP.
+DEVLAB_K8S_AGENTS=2
+DEVLAB_K8S_LAB_IMAGES=yes
+DEVLAB_K8S_VM_REGISTRY=""
+
 DEVLAB_K8S_CLUSTER=devlab
 DEVLAB_K8S_NETWORK=k3d-devlab
 # The nodes' network, away from Multipass's. Every container on it keeps its address: Docker
@@ -218,7 +225,11 @@ devlab_k8s_images() {
   esac
   devlab_docker_pull_all registry:3 eclipse-temurin:21-jre-noble "${DEVLAB_K8S_LIBRARY_IMAGES[@]}" ||
     return 1
-  devlab_k8s_pull_other || return 1
+  if [ "$DEVLAB_K8S_LAB_IMAGES" = yes ]; then
+    devlab_k8s_pull_other || return 1
+  else
+    devlab_k8s_pull_other k3 || return 1
+  fi
   devlab_k8s_registry writable || return 1
 
   install -d -m 755 "$DEVLAB_K8S_CACHE" || return 1
@@ -242,8 +253,10 @@ devlab_k8s_images() {
   for ref in "${DEVLAB_K8S_LIBRARY_IMAGES[@]}"; do
     devlab_k8s_push "$ref" "library/$ref" || return 1
   done
-  devlab_k8s_push "$DEVLAB_K6_IMAGE" || return 1
-  devlab_k8s_app_images || return 1
+  if [ "$DEVLAB_K8S_LAB_IMAGES" = yes ]; then
+    devlab_k8s_push "$DEVLAB_K6_IMAGE" || return 1
+    devlab_k8s_app_images || return 1
+  fi
   docker image rm eclipse-temurin:21-jre-noble >/dev/null || return 1
   docker builder prune -a -f >/dev/null 2>&1
   devlab_k8s_registry readonly
@@ -256,6 +269,7 @@ devlab_k8s_images() {
 # with its Gateway API provider on (D39). Traefik's chart then creates the GatewayClass "traefik"
 # and the Gateway "traefik-gateway" in kube-system, here open to routes from every namespace.
 devlab_k8s_config() {
+  local gateway
   install -d -m 755 "$DEVLAB_K8S_ETC" || return 1
   cat >"$DEVLAB_K8S_ETC/registries.yaml" <<REGISTRIES || return 1
 mirrors:
@@ -264,6 +278,12 @@ mirrors:
   "$DEVLAB_K8S_REGISTRY":
     endpoint: ["http://registry:5000"]
 REGISTRIES
+  if [ -n "$DEVLAB_K8S_VM_REGISTRY" ]; then
+    # From a node, the VM is the gateway of the Docker network.
+    gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$DEVLAB_K8S_NETWORK") || return 1
+    printf '  "%s":\n    endpoint: ["http://%s:%s"]\n' "$DEVLAB_K8S_VM_REGISTRY" "$gateway" \
+      "${DEVLAB_K8S_VM_REGISTRY##*:}" >>"$DEVLAB_K8S_ETC/registries.yaml" || return 1
+  fi
   cat >"$DEVLAB_K8S_ETC/traefik.yaml" <<'TRAEFIK' || return 1
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
@@ -300,8 +320,8 @@ devlab_k8s_kubeconfig() {
 devlab_k8s_pin_addresses() {
   local name ip i
   local -a names ips=()
-  names=("k3d-$DEVLAB_K8S_CLUSTER-server-0" "k3d-$DEVLAB_K8S_CLUSTER-agent-0"
-    "k3d-$DEVLAB_K8S_CLUSTER-agent-1" "k3d-$DEVLAB_K8S_CLUSTER-serverlb")
+  names=("k3d-$DEVLAB_K8S_CLUSTER-server-0" "k3d-$DEVLAB_K8S_CLUSTER-serverlb")
+  for ((i = 0; i < DEVLAB_K8S_AGENTS; i++)); do names+=("k3d-$DEVLAB_K8S_CLUSTER-agent-$i"); done
   for name in "${names[@]}"; do
     ip=$(devlab_container_ip "$name" "$DEVLAB_K8S_NETWORK") || return 1
     ips+=("$ip")
@@ -323,7 +343,7 @@ devlab_k8s_create() {
   devlab_k8s_pull_other k3 || return 1
   devlab_k8s_config || return 1
   k3d cluster create "$DEVLAB_K8S_CLUSTER" \
-    --image "$DEVLAB_K3S_IMAGE" --servers 1 --agents 2 \
+    --image "$DEVLAB_K3S_IMAGE" --servers 1 --agents "$DEVLAB_K8S_AGENTS" \
     --network "$DEVLAB_K8S_NETWORK" --api-port 127.0.0.1:6443 --port 80:80@loadbalancer \
     --registry-config "$DEVLAB_K8S_ETC/registries.yaml" \
     --volume "$DEVLAB_K8S_ETC/traefik.yaml:/var/lib/rancher/k3s/server/manifests/devlab-traefik.yaml@server:0" \
@@ -333,13 +353,13 @@ devlab_k8s_create() {
   devlab_k8s_wait 300
 }
 
-# devlab_k8s_ready: all three nodes, DNS, metrics, storage, Traefik and its Gateway work, and the
+# devlab_k8s_ready: all nodes, DNS, metrics, storage, Traefik and its Gateway work, and the
 # VM's port 80 reaches Traefik (any HTTP answer: 404 as long as nothing is routed).
 devlab_k8s_ready() {
   local nodes code
   nodes=$(kubectl get nodes -o json 2>/dev/null |
     jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')
-  [ "$nodes" = 3 ] || return 1
+  [ "$nodes" = $((DEVLAB_K8S_AGENTS + 1)) ] || return 1
   kubectl -n kube-system wait --for=condition=Available --timeout=1s deploy/coredns \
     deploy/metrics-server deploy/traefik deploy/local-path-provisioner >/dev/null 2>&1 || return 1
   kubectl wait --for=condition=Available --timeout=1s apiservice/v1beta1.metrics.k8s.io \
