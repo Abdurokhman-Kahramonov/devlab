@@ -38,7 +38,7 @@ An **open-source DevOps practice lab** that runs **entirely on the learner's own
 | 2 | Rented VMs: Nginx, DNS, deploy, backups, Postgres, scaling, LB | `lb`, `web1`, `web2`, `db` |
 | 3 | Docker | `docker` |
 | 4 | Kubernetes | `k8s` (a three-node k3d cluster inside) |
-| 5 | CI/CD | `ci` + GitHub |
+| 5 | CI/CD | `ci`, `gitlab` (5.6 only) |
 | 6 | AWS & GCP | learner's own cloud account + `tools` VM (Terraform, CLIs) |
 | 7 | Observability | `mon` + app VMs |
 | 8 | Security | module 2 VMs + Juice Shop |
@@ -386,7 +386,7 @@ that there is at least one step.
 ```yaml
 standard: { cpus: 2, memory: 2G, disk: 15G }
 lite:     { cpus: 1, memory: 1G, disk: 10G }
-big:      { cpus: 4, memory: 6G, disk: 30G }   # ci VM (GitLab)
+big:      { cpus: 4, memory: 6G, disk: 30G }   # the size of the gitlab VM (5.6)
 ```
 The user picks `standard` or `lite` in Settings (default chosen by `doctor` from host RAM: <12 GB → lite). VMs can override with their own sizes.
 
@@ -414,6 +414,8 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache-cloud-init.yaml`, `lb-cache-cloud-init.yaml`, `db-cache-cloud-init.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
 | 3 | `docker` | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles (D26) | `docker-cloud-init.yaml`: Docker Engine from Docker's apt repo, pinned (D27), and the module's base images pre-pulled by digest (D28), so both are part of `clean` |
 | 4 | `k8s` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D34) | `k8s-cloud-init.yaml`: Docker Engine (D27), k3d + kubectl, a three-node cluster (D35, D36) and a local registry holding every image the labs use (D37), all part of `clean` |
+| 5 | `ci` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D44) | `ci-cloud-init.yaml`: Gitea with Gitea Actions and its runner (D43, D46), Docker Engine (D27), Go, and a one-node k3d cluster, all part of `clean` |
+| 5 | `gitlab` (5.6 only) | fixed `{ cpus: 4, memory: 6G, disk: 30G }` (D45) | `gitlab-cloud-init.yaml`: GitLab CE set up for little memory, and GitLab Runner |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the
@@ -768,8 +770,21 @@ is removed in a `trap`. The full per-lab design is in the plan.
 | 4.8-share-the-cluster | k8s | Namespaces, ResourceQuota, LimitRange, PodDisruptionBudget; drain a node for maintenance | Over-quota pod refused; defaults applied; PDB; drained node has only DaemonSet pods, `hello` fully ready elsewhere |
 | 4.9-break-fix-pack (B) | k8s | Four broken apps in `prod`: CrashLoopBackOff, ImagePullBackOff, wrong selector, Pending | All ready and stable, Services answer, released images, PostgreSQL data intact |
 
-### Module 5 — CI/CD
-5.1 GitHub Actions: build + test shop on PR · 5.2 build + push image to GHCR · 5.3 self-hosted runner in the `ci` VM · 5.4 staged pipeline: staging → manual approval → prod · 5.5 Jenkins pipeline (Jenkinsfile) · 5.6 GitLab CE + GitLab CI · 5.7 (B) `git push` → live on k8s in < 5 min, failing test blocks deploy.
+### Module 5 — CI/CD (v0.5; plan: `docs/plans/m9-module5.md`)
+One VM, `ci` (D44), with a local **Gitea** server whose Actions use GitHub's workflow syntax (D43), a
+runner and a one-node cluster; 5.6 has its own VM, `gitlab` (D45). Every pipeline builds `go-hello`
+from the repository `acme/hello` (D47). Checks ask the server's API and push commits of their own,
+which they take back in a `trap` (D48). Every tutorial ends with "The same on GitHub".
+
+| ID | VMs | Task | Check verifies |
+|---|---|---|---|
+| 5.1-first-pipeline | ci | Workflow that tests and builds every pull request and `main`; protect `main`; fix a red pull request and merge it | Run on `main` green; the check's failing test turns red and can't be merged, a good change is green; the bug is fixed |
+| 5.2-build-push-image | ci | After the tests, only on `main`: build an image, tag it with the commit, push it to the registry with a token from a secret | The newest commit's image is in the registry and answers; none for a pull request or a red test; the token is in no file and no log |
+| 5.3-own-runner | ci | Install a runner as a service with its own user and label; run the waiting job | Service enabled, not root, back after a kill; online with the label; the waiting job is done |
+| 5.4-staging-production | ci | Deploy to `staging` after each build; a second workflow, started by a person, puts a version on `production` | Staging follows `main`, production doesn't move by itself; after a promotion both run the same digest; an unknown version changes nothing |
+| 5.5-jenkins | ci | `Jenkinsfile`: test, build, push with stored credentials, a question before the release | Build green with its stages; a failing test stops it; the password is in no file and no log; the question waits |
+| 5.6-gitlab-ci | gitlab | `.gitlab-ci.yml`: test → build → deploy, an artifact, a manual production job, rules for merge requests | Pipeline green and waiting at production; a merge request runs only the tests; a failing test stops it |
+| 5.7-push-to-production (B) | ci | Repair a chain with four faults, until `git push` is live on Kubernetes in under 5 minutes | The check's change is live within 5 minutes; its failing test changes nothing |
 
 ### Module 6 — AWS & GCP (learner's own accounts; every lab ends with teardown)
 6.1 account safety: MFA, budget alert, IAM user/role · 6.2 EC2 + security groups · 6.3 S3 + RDS for shop · 6.4 Terraform basics (state, plan, apply, destroy) · 6.5 Terraform: VPC + ASG + ALB (module 2 rebuilt in the cloud) · 6.6 GCP: Compute Engine + managed instance group · 6.7 one managed data/AI service · Checks use read-only cloud API calls from the `tools` VM; teardown check verifies nothing billable is left.
@@ -827,7 +842,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 (milestone **M8**, `docs/plans/m8-module4.md`; done when every Module 4 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.4.0` and v0.4.0 are released) · v0.5 Module 5 · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 (milestone **M8**, `docs/plans/m8-module4.md`; done when every Module 4 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.4.0` and v0.4.0 are released) · v0.5 Module 5 (milestone **M9**, `docs/plans/m9-module5.md`; done when every Module 5 lab passes the real-VM cycle in labs-e2e, and locally as far as this machine's connection allows, and v0.5.0 is released) · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
@@ -915,3 +930,11 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D40 | How Module 4 checks prove it | API state (`kubectl get -o json`) plus behaviour from the check's own pods; k6 runs as a Job from its official image. | Grading YAML rejects valid styles and accepts things that don't work (as D31). |
 | D41 | First boot on slow links | Launch and cloud-init limits 20 → 30 minutes, a log line before the wait, and `shop.jar` in `clean` for Module 2's VMs too. | The `k8s` VM downloads about 0.86 GB and creates a cluster; Resets stop downloading the jar. |
 | D42 | Module 4 in labs-e2e | The existing per-module matrix, no registry login; split only above 60 min (as D33). | Nothing new to maintain. |
+| D43 | Where Module 5's pipelines run | A local Gitea with Gitea Actions (GitHub's workflow syntax) in the VM, not the learner's GitHub account. *(D43–D50 were decided while the owner was away, with the order to go on; open for review.)* | No account or token needed, works offline, labs-e2e can test every lab; GitHub advises against own runners on public repositories. |
+| D44 | Module 5 VM | One VM `ci`, fixed 4 CPU / 4 GB / 25 GB, with a one-node cluster to deploy to. | `ci` and `k8s` together would need 8 GB. |
+| D45 | GitLab | Its own VM `gitlab` (4 CPU / 6 GB / 30 GB), used only by 5.6; no lab requires 5.6. | GitLab alone needs more memory than everything else in the module. |
+| D46 | Where jobs run | Directly on the VM, as the user `gitea-runner` (label `ubuntu-latest`), not in containers. | Fast, and no 500 MB job image; the VM is throwaway, and 5.3 explains the risk. |
+| D47 | App in the pipelines | `go-hello`, not shop. | Tests and builds in seconds without Maven Central. |
+| D48 | How Module 5 checks prove it | The server's API plus the check's own commits, branches and pull requests, removed in a `trap`. | Grading the text of a workflow rejects valid solutions and accepts broken ones. |
+| D49 | Module 5 tool versions | Pinned by SHA-256 or digest in `vm-lib/`, as D28 and D35. | Same content for every learner. |
+| D50 | Module 5 in labs-e2e | The existing per-module matrix (D42). | Nothing new to maintain. |

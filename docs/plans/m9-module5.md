@@ -1,0 +1,156 @@
+# Plan: M9 — Module 5 "CI/CD" → v0.5
+
+Status: **started on the owner's word** (2026-12-15: "carry on with the next module, do whatever you
+need to do, do not stop"). The owner was not there to approve D43–D50 one by one, so they are
+decided here with their trade-offs and can still be changed; D43 is the one to look at first.
+
+## Goal
+Learners build the road from `git push` to a running app: a pipeline that tests every change, builds
+an image once, keeps it in a registry, puts it on staging by itself and on production after a
+person said yes. They write it for GitHub Actions' syntax first, then meet the two other systems they
+will find at work, Jenkins and GitLab CI, and finally repair a broken pipeline. Seven labs, released
+as **v0.5**.
+
+**Done when:**
+- every Module 5 lab (5.1–5.7) passes the real-VM cycle `start → check FAIL → solve → check PASS
+  → reset → check FAIL` (`LabCycleVmTest`) in the `labs-e2e` Module 5 job, and locally (Windows/HCS)
+  as far as this machine's connection allows; Modules 1–4 stay green;
+- `devlab lint` and shellcheck are green;
+- every lab has `TUTORIAL.md` (6.7), `README.md`, 3 hints and `solution/`; every `run` command of
+  every tutorial has been run on a real VM as `learner`;
+- v0.5.0 is published by `release.yml`, and 5.1 and 5.7 were done by hand with the packaged app on
+  Windows. macOS/Linux as in D25.
+
+## Design
+
+### Where the pipelines run (D43)
+§13's outline uses the learner's own GitHub account. Three facts speak against it as the base of the
+module:
+- GitHub itself recommends self-hosted runners for **private** repositories only: anyone can open a
+  pull request from a fork and run code on the machine. 5.3 would teach exactly that on a public
+  repository, or need a private one, where environments with approvals cost money.
+- `labs-e2e` can't solve a lab that needs a person's GitHub account and token, so no lab would be
+  tested the way all others are.
+- A token for the learner's real account would have to be stored in a lab VM.
+
+So the VM `ci` runs **Gitea** with **Gitea Actions**. Its documentation says it is designed to be
+compatible with GitHub Actions: the same workflow files in the same syntax, pull requests, protected
+branches, secrets, a container registry, its own runner. Each tutorial ends with "The same on
+GitHub": what is different there. 5.1's last section shows how to push the finished repository to the
+learner's own GitHub account, unchecked and optional.
+
+Known differences (docs.gitea.com, 2026-12): `environment:` (deployment approvals) is ignored, so
+5.4 promotes with a second, manually started workflow; the automatic token can't push images, so 5.2
+uses an access token in a secret, which is the lesson anyway.
+
+### The VMs (D44, D45)
+```
+ci (4 CPU / 4 GB / 25 GB)                          gitlab (4 CPU / 6 GB / 30 GB), 5.6 only
+├── Gitea 28 + SQLite, :3000 (git, UI, registry)   ├── GitLab CE 19, :80, slimmed down (its own
+├── gitea-runner 6, jobs on the host (D46)         │   guide for little memory)
+├── Docker Engine (D27)                            └── gitlab-runner, shell executor
+├── k3d, one node: namespaces staging, production
+└── Jenkins LTS 2.580 (started only in 5.5)
+```
+
+| Part | Pin | Download (amd64) |
+|---|---|---|
+| Gitea | 28.4.0 binary, SHA-256 | 119 MB |
+| gitea-runner | 6.2.0 binary, SHA-256 | to measure |
+| Go | 1.26.12, SHA-256 (go-hello says `go 1.26`) | 67 MB |
+| Node.js | current LTS, SHA-256 (JavaScript actions need it) | ~30 MB |
+| `actions/checkout` | v7 as a repository inside Gitea, by commit | ~1 MB |
+| k3d, k3s, kubectl, k3s system images | Module 4's pins | ~380 MB |
+| Jenkins | `jenkins/jenkins:2.580.3-lts-jdk21` by digest + pinned plugins | 247 MB + ~80 MB |
+| Docker | Docker's apt repository | 94 MB |
+| GitLab CE + runner (VM `gitlab`) | 19.x, Docker image by digest or the apt package | ~1.4 GB |
+
+`ci` downloads ~1 GB once. All services are part of `clean`.
+
+### The app
+**go-hello** in every pipeline (D47), from a small repository `acme/hello`: it tests and builds in
+seconds and needs no packages from the internet. The outline said shop; its Maven build downloads
+150 MB from Maven Central, which already answers our CI runs with errors now and then (3.5).
+
+### Labs (refined §13 table)
+
+| ID | Level / min | Needs | Start state | Task | Check verifies |
+|---|---|---|---|---|---|
+| 5.1-first-pipeline | easy / 40 | 3.2 | Repository `acme/hello` without a pipeline; an open pull request with a bug that a test would find | Workflow: on pull requests and on `main`, `go vet`, `go test`, build; protect `main` so that only green changes can be merged; fix the pull request and merge it | Latest run on `main` is green; the check's own branch with a failing test gets a red status and can't be merged; a good one is green; the bug is fixed on `main` |
+| 5.2-build-push-image | medium / 40 | 5.1, 3.7 | The pipeline of 5.1; a Dockerfile | Job `image` after the tests, only on `main`: build, tag with the commit, push to the registry; login with a token from a secret | The image of the newest commit is in the registry and answers with its version; none for a pull request; no token in the repository or the log; a red test → no image |
+| 5.3-own-runner | medium / 35 | 5.1, 1.6 | No runner: jobs wait forever | Install the runner as a service with its own user and the label `ubuntu-latest`; start a job; read why a runner on a public repository is dangerous | Service enabled, not root, back after a kill; the runner is online with the label; the waiting job is done; the registration token isn't left in a readable file |
+| 5.4-staging-production | hard / 45 | 5.2, 4.3 | Pipeline with the image job; namespaces `staging`, `production`; a kubeconfig limited to them as a secret | After the image job: deploy to staging and test it there; a second workflow, started by a person with a version, puts that image on production | Staging has the newest commit, production doesn't move by itself; after the check starts the promotion, production runs the **same digest**; an unknown version fails and changes nothing |
+| 5.5-jenkins | medium / 45 | 5.2 | Jenkins with a pipeline job that points to `acme/hello`; no Jenkinsfile | `Jenkinsfile`: test, build, push (credentials from Jenkins), a question to a person before "release" | Last build is green with the stages; the check's commit with a failing test stops before the build; the password isn't in the log or the file; the `input` step waits |
+| 5.6-gitlab-ci | medium / 45 | 5.2 | GitLab CE with the project and a runner | `.gitlab-ci.yml`: stages test → build → deploy, an artifact, a manual production job, rules for merge requests | Pipeline on `main` is green, production waits (`manual`); a merge request runs only the tests; a failing test stops the pipeline; the artifact is there |
+| 5.7-push-to-production (B) | boss / 60 | 5.4 | The whole chain, with four faults | Repair it: `git push` is live on Kubernetes in under 5 minutes, and a failing test stays out | The check pushes a change: live on staging within 5 minutes; pushes a failing test: nothing changes; each fault's own line |
+
+Order and IDs follow §13. 5.6 is the only lab that needs 6 GB; no other lab requires it, so a learner
+with a small computer can leave it out.
+
+### Checks for pipelines (D48)
+- Ask the server's API (runs, statuses, packages, branch protection), never grade the text of a
+  workflow file.
+- **Prove it with the check's own commits**: on a branch `devlab-check-…` or, where `main` matters,
+  a commit that is taken back afterwards. The check works in its own clone with its own account
+  (`devlab`), never in the learner's folder. A `trap` closes its pull requests and deletes its
+  branches, tags and images.
+- Waits have limits and say what they waited for.
+
+### CI (D50)
+The Module 5 job appears in `labs-e2e` by itself. `ci` (4 GB) and `gitlab` (6 GB) don't run at the
+same time, so both fit the hosted runner. Split above 60 minutes (D42).
+
+## Files
+- create: `labs/05-cicd/5.1-first-pipeline/` … `5.7-push-to-production/`
+- create: `vms/ci.yaml`, `vms/ci-cloud-init.yaml`, `vms/gitlab.yaml`, `vms/gitlab-cloud-init.yaml`
+- create: `vm-lib/gitea.sh`, `vm-lib/jenkins.sh`, `vm-lib/gitlab.sh`
+- change: `vm-lib/k8s.sh` (number of agents as a setting)
+- change: `labs/course.yaml`, `README.md`, `project.md` (§2, §4, §7, §13, §14, §17)
+
+## Steps (one PR each, in order)
+1. **project.md**: decisions and the Module 5 table. *Done when:* docs PR merged.
+2. **`ci` VM + spike** (security review: downloads, ports, tokens). Measure and write down here:
+   (a) memory with Gitea, the runner and the cluster, and with Jenkins on top; (b) everything is back
+   after a restart and after restoring `clean`, also with a new VM address; (c) `actions/checkout`
+   from the same instance, offline; (d) how long a run takes from push to green; (e) what
+   `workflow_dispatch` and `concurrency` do in Gitea 28; (f) first-boot time and download.
+   *Stop and re-open the decision* if workflows need the internet (D43) or 4 GB isn't enough (D44).
+3. **Labs 5.1, 5.2** + `course.yaml`.
+4. **Labs 5.3, 5.4.**
+5. **Lab 5.5** + Jenkins.
+6. **`gitlab` VM + lab 5.6.** *Re-open D45* if GitLab doesn't run well in 6 GB.
+7. **Lab 5.7** (boss).
+   *Done when (3–7, each):* as in M8: cycle green, lint + shellcheck, tutorials run as `learner`,
+   Check twice, setup on a solved VM, wrong solutions fail only their own lines.
+8. **Release v0.5.**
+
+## Decisions
+
+| # | Topic | Options and trade-offs | Chosen |
+|---|---|---|---|
+| D43 | GitHub or a local server | (a) **Gitea + Gitea Actions in the VM**: GitHub's workflow syntax, no account, offline, every lab tested in CI; looks a little different from github.com; (b) the learner's GitHub account, as §13 outlined: the real thing, but see the three problems above; (c) Forgejo: its docs say it is *not* designed to be compatible. | **(a)**, with "The same on GitHub" in every tutorial |
+| D44 | VM `ci` | (a) **one VM, 4 CPU / 4 GB / 25 GB**, with a one-node cluster as the place to deploy to; (b) `ci` + Module 4's `k8s`: closer to real life, 8 GB of memory; (c) deploy to plain Docker: lighter, but §13's boss ends on Kubernetes. | **(a)** |
+| D45 | GitLab | (a) **its own VM, 6 GB (`big`), only for 5.6**; GitLab's guide for small installs says 2.5 GB + swap, its requirements page 8 GB; (b) leave GitLab out. | **(a)**; nothing depends on 5.6 |
+| D46 | Where jobs run | (a) **directly on the VM** (`ubuntu-latest:host`), as the user `gitea-runner`: fast, no 500 MB job image; jobs aren't isolated, which 5.3 explains; (b) in Docker, as Gitea's default. | **(a)**: the VM is throwaway |
+| D47 | App in the pipelines | (a) **go-hello**: seconds, offline; (b) shop: closer to the Java modules, minutes per run and Maven Central every time. | **(a)** |
+| D48 | How checks prove it | (a) **server API + the check's own commits**; (b) reading the workflow file. | **(a)** |
+| D49 | Tools' versions | All pinned by SHA-256 or digest, as D28/D35. | as before |
+| D50 | CI and limits | Existing matrix (D42). First-boot limits stay at 30 minutes; if `gitlab` needs more on a slow connection, the limit becomes a setting of the VM. | as before |
+
+## Risks / open questions
+- **GitLab's size**: ~1.4 GB to download and minutes to start. If it is too slow or too big, 5.6 waits
+  for a later version instead of holding up v0.5.
+- **Gitea's address**: the VM gets a new address after a computer restart. Inside the VM everything
+  uses the name `ci`; the browser uses the address.
+- **The registry speaks plain HTTP** inside the VM: Docker and the cluster get an exception for
+  exactly `ci:3000`; the tutorial says that this is for the lab only.
+- **Differences between Gitea and GitHub** could confuse someone who later opens github.com: hence
+  the closing section of every tutorial.
+- Memory on 8 GB computers can't be tested here (as D34).
+
+Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
+[Gitea runner](https://docs.gitea.com/runner/registration/),
+[GitHub on self-hosted runners](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners),
+[Forgejo Actions and GitHub](https://forgejo.org/docs/latest/user/actions/github-actions/),
+[GitLab with little memory](https://docs.gitlab.com/omnibus/settings/memory_constrained_envs/),
+[GitLab requirements](https://docs.gitlab.com/install/requirements/).
