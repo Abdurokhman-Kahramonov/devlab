@@ -1,0 +1,31 @@
+# For the tutorial of lab 4.5: prints its settings, then sleeps.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo
+  template:
+    metadata:
+      labels:
+        app: demo
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: demo
+          image: alpine:3.25
+          command: ["sh", "-c", "echo \"color=$COLOR user=$DEMO_USER\"; exec sleep infinity"]
+          env:
+            - name: COLOR
+              valueFrom:
+                configMapKeyRef:
+                  name: demo-config
+                  key: color
+            - name: DEMO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: demo-login
+                  key: user

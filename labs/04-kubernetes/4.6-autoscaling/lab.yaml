@@ -1,0 +1,21 @@
+id: 4.6-autoscaling
+module: 4
+order: 6
+title:
+  en: Scale with the load
+  uz: Yuklamaga qarab kengaytiring
+difficulty: hard
+minutes: 40
+requires: [4.4-probes]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [kubernetes, autoscaling, hpa, load-testing, k6]
