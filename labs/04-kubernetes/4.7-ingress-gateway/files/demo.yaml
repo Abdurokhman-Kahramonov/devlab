@@ -1,0 +1,58 @@
+# For the tutorial of lab 4.7: two small web servers with different pages.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-red
+spec:
+  selector:
+    matchLabels:
+      app: demo-red
+  template:
+    metadata:
+      labels:
+        app: demo-red
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: web
+          image: nginx:1.30-alpine
+          command: ["sh", "-c", "echo red > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-red
+spec:
+  selector:
+    app: demo-red
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-blue
+spec:
+  selector:
+    matchLabels:
+      app: demo-blue
+  template:
+    metadata:
+      labels:
+        app: demo-blue
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: web
+          image: nginx:1.30-alpine
+          command: ["sh", "-c", "echo blue > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-blue
+spec:
+  selector:
+    app: demo-blue
+  ports:
+    - port: 80

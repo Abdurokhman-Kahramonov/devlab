@@ -1,0 +1,21 @@
+id: 4.8-share-the-cluster
+module: 4
+order: 8
+title:
+  en: Share the cluster, empty a node
+  uz: Klasterni bo'lishing, tugunni bo'shating
+difficulty: hard
+minutes: 40
+requires: [4.2-deployment-service]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 240
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [kubernetes, namespaces, quota, disruption-budget, drain]
