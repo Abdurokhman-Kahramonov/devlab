@@ -1,0 +1,394 @@
+#!/usr/bin/env bash
+# devlab Kubernetes helpers, installed at /opt/devlab/lib/k8s.sh in every VM (decisions D34-D40).
+# The `k8s` VM's cloud-init (vms/k8s-cloud-init.yaml) runs devlab_k8s_provision, so Docker, k3d,
+# kubectl, a local registry with every image the labs use, and a ready three-node cluster are part
+# of the `clean` snapshot. Lab setups call devlab_k8s_reset.
+#
+# Everything comes from official sources and is checked against a pinned SHA-256 or image digest:
+# k3d and k3s releases on GitHub, kubectl from dl.k8s.io, images from Docker Hub or ghcr.io. No
+# credentials; devlab redistributes nothing.
+# Every step returns on failure by itself, so the helpers are safe in `if` / `||` too.
+
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/docker.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/shop.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/apps.sh"
+
+# Pinned versions (2026-12-15). Bump by PR, all together (D35). kubectl follows the k3s version.
+DEVLAB_K3D_VERSION=5.9.0
+DEVLAB_K3D_SHA256_amd64=06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+DEVLAB_K3D_SHA256_arm64=03cde5cf23e6e8e67de5a039ecf26e5b85aca82fba3e5d13dadf904cd218a250
+DEVLAB_K3S_VERSION=1.37.3
+DEVLAB_KUBECTL_SHA256_amd64=9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
+DEVLAB_KUBECTL_SHA256_arm64=da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f
+# k3s's own images (CoreDNS, Traefik, metrics-server, ...), one archive of the k3s release.
+DEVLAB_K3S_AIRGAP_SHA256_amd64=0dc2fb9892e27f19c72ef640310afa20ee418b653a0049b44dce21bafbd8a308
+DEVLAB_K3S_AIRGAP_SHA256_arm64=d1f97e2557ce29a9a0260482549068d1e07e5bb9c3061bca8e72b38174087f84
+
+DEVLAB_K3S_IMAGE="rancher/k3s:v$DEVLAB_K3S_VERSION-k3s1"
+DEVLAB_K6_IMAGE=grafana/k6:2.4.0
+# "<local tag> <multi-arch index digest> <source repository>..." (sources tried in order; ghcr.io
+# first, since Docker Hub limits or crawls on some networks; the digest is the same on both).
+DEVLAB_K8S_OTHER_IMAGES=(
+  "$DEVLAB_K3S_IMAGE sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956 ghcr.io/k3s-io/k3s docker.io/rancher/k3s"
+  "ghcr.io/k3d-io/k3d-proxy:$DEVLAB_K3D_VERSION sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177 ghcr.io/k3d-io/k3d-proxy"
+  "ghcr.io/k3d-io/k3d-tools:$DEVLAB_K3D_VERSION sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d ghcr.io/k3d-io/k3d-tools"
+  "$DEVLAB_K6_IMAGE sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 ghcr.io/grafana/k6 docker.io/grafana/k6"
+)
+# Docker Official Images the labs run in the cluster; digests in docker.sh (D28).
+DEVLAB_K8S_LIBRARY_IMAGES=("alpine:3.25" "nginx:1.30-alpine" "postgres:17-alpine")
+
+DEVLAB_K8S_CLUSTER=devlab
+DEVLAB_K8S_NETWORK=k3d-devlab
+# The nodes' network, away from Multipass's. Every container on it keeps its address: Docker
+# otherwise hands them out in start order, so each VM boot would shuffle the nodes' IPs and
+# Kubernetes needs up to 3 minutes to recover from that (M8 spike). The registry's address is
+# outside Docker's own pool (--ip-range); the nodes keep the ones they got first.
+DEVLAB_K8S_SUBNET=172.28.0.0/16
+DEVLAB_K8S_DYNAMIC=172.28.1.0/24
+DEVLAB_K8S_REGISTRY_IP=172.28.0.5
+# How the labs name our own images; the nodes find that name through registries.yaml. Docker on
+# the VM pushes to the same registry as localhost:5000: plain HTTP is allowed for that exact name
+# only, not for *.localhost.
+DEVLAB_K8S_REGISTRY=registry.localhost:5000
+DEVLAB_K8S_PUSH=localhost:5000
+DEVLAB_K8S_ETC=/etc/devlab-k8s
+DEVLAB_K8S_STATE=/var/lib/devlab/k8s
+# Present while no lab has used the cluster since it was created (D36).
+DEVLAB_K8S_PRISTINE=$DEVLAB_K8S_STATE/pristine
+DEVLAB_K8S_CACHE=/var/cache/devlab
+
+# Root's kubectl (setup and check) never depends on the learner's kubeconfig.
+export KUBECONFIG=/root/.kube/config
+
+# ---------------------------------------------------------------------------------------------
+# Install
+
+# devlab_k8s_fetch <url> <sha256> <dest>: downloads a file unless <dest> already has that checksum.
+devlab_k8s_fetch() {
+  local url=$1 sha=$2 dest=$3
+  if test -f "$dest" && echo "$sha  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Downloading ${url##*/}..."
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
+    --max-time 900 -o "$dest.tmp" "$url"; then
+    rm -f "$dest.tmp"
+    return 1
+  fi
+  if ! echo "$sha  $dest.tmp" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    rm -f "$dest.tmp"
+    echo "devlab: ${url##*/} does not match its pinned SHA-256; refusing it" >&2
+    return 1
+  fi
+  mv "$dest.tmp" "$dest"
+}
+
+# devlab_k8s_tools: k3d and kubectl in /usr/local/bin, with bash completion.
+devlab_k8s_tools() {
+  local arch k3d_sha kubectl_sha
+  arch=$(dpkg --print-architecture) || return 1
+  case "$arch" in
+  amd64) k3d_sha=$DEVLAB_K3D_SHA256_amd64 kubectl_sha=$DEVLAB_KUBECTL_SHA256_amd64 ;;
+  arm64) k3d_sha=$DEVLAB_K3D_SHA256_arm64 kubectl_sha=$DEVLAB_KUBECTL_SHA256_arm64 ;;
+  *)
+    echo "devlab: no k3d build for $arch" >&2
+    return 1
+    ;;
+  esac
+  devlab_k8s_fetch "https://github.com/k3d-io/k3d/releases/download/v$DEVLAB_K3D_VERSION/k3d-linux-$arch" \
+    "$k3d_sha" /usr/local/bin/k3d || return 1
+  devlab_k8s_fetch "https://dl.k8s.io/release/v$DEVLAB_K3S_VERSION/bin/linux/$arch/kubectl" \
+    "$kubectl_sha" /usr/local/bin/kubectl || return 1
+  chmod 755 /usr/local/bin/k3d /usr/local/bin/kubectl || return 1
+  install -d -m 755 /etc/bash_completion.d || return 1
+  kubectl completion bash >/etc/bash_completion.d/kubectl || return 1
+  # `k` is the alias every guide uses; completion works for it too.
+  cat >/etc/profile.d/devlab-k8s.sh <<'PROFILE' || return 1
+if [ -n "$BASH_VERSION" ] && [ -n "$PS1" ]; then
+  alias k=kubectl
+  complete -o default -F __start_kubectl k 2>/dev/null
+fi
+PROFILE
+  # Three nodes' worth of file watchers; Ubuntu's default of 128 instances is too low for that.
+  printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 524288\n' \
+    >/etc/sysctl.d/90-devlab-k8s.conf || return 1
+  sysctl -q -p /etc/sysctl.d/90-devlab-k8s.conf
+}
+
+# ---------------------------------------------------------------------------------------------
+# Images: pulled (or built) once with Docker, then pushed to the VM's own registry, which is the
+# nodes' first mirror for docker.io (D37).
+
+# devlab_k8s_registry <writable|readonly>: (re)starts the registry container. Labs get it
+# read-only, so nothing a learner does changes the images.
+devlab_k8s_registry() {
+  local readonly=true
+  if [ "$1" = writable ]; then readonly=false; fi
+  if ! docker network inspect "$DEVLAB_K8S_NETWORK" >/dev/null 2>&1; then
+    docker network create --subnet "$DEVLAB_K8S_SUBNET" --ip-range "$DEVLAB_K8S_DYNAMIC" \
+      "$DEVLAB_K8S_NETWORK" >/dev/null || return 1
+  fi
+  docker rm -f registry >/dev/null 2>&1
+  docker run -d --pull=never --name registry --restart unless-stopped \
+    --network "$DEVLAB_K8S_NETWORK" --ip "$DEVLAB_K8S_REGISTRY_IP" -p 127.0.0.1:5000:5000 \
+    -v devlab-registry:/var/lib/registry \
+    -e "REGISTRY_STORAGE_MAINTENANCE_READONLY={\"enabled\": $readonly}" \
+    registry:3 >/dev/null || return 1
+  devlab_wait_http http://127.0.0.1:5000/v2/ 30
+}
+
+# devlab_k8s_push <local image> [name in the registry]: pushes this VM's platform (the others
+# were never downloaded) and drops both local names, so the image isn't stored twice.
+devlab_k8s_push() {
+  local target="$DEVLAB_K8S_PUSH/${2:-$1}"
+  docker tag "$1" "$target" || return 1
+  docker push -q --platform "linux/$(dpkg --print-architecture)" "$target" >/dev/null || return 1
+  docker image rm "$target" "$1" >/dev/null
+}
+
+# devlab_k8s_app_images: hello 1.0, 1.1 and the broken 1.2 (it listens on the wrong port), and
+# shop 1.0, built here from released artifacts (D38).
+devlab_k8s_app_images() {
+  local dir rc=0
+  dir=$(mktemp -d) || return 1
+  devlab_k8s_build_apps "$dir" || rc=1
+  rm -rf "$dir"
+  return "$rc"
+}
+
+devlab_k8s_build_apps() {
+  local dir=$1 version port
+  devlab_fetch_go_hello "$dir/go-hello" || return 1
+  devlab_fetch_shop_jar "$dir/shop.jar" || return 1
+  cat >"$dir/Dockerfile.hello" <<'DOCKERFILE' || return 1
+FROM scratch
+ARG VERSION
+ARG PORT
+ENV APP_VERSION=$VERSION PORT=$PORT
+COPY go-hello /go-hello
+USER 65534
+EXPOSE 8080
+ENTRYPOINT ["/go-hello"]
+DOCKERFILE
+  cat >"$dir/Dockerfile.shop" <<'DOCKERFILE' || return 1
+FROM eclipse-temurin:21-jre-noble
+RUN useradd --system --uid 10001 --no-create-home shop
+WORKDIR /app
+COPY shop.jar /app/shop.jar
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/shop.jar"]
+DOCKERFILE
+  for version in 1.0 1.1 1.2; do
+    port=8080
+    if [ "$version" = 1.2 ]; then port=9999; fi
+    docker build -q -f "$dir/Dockerfile.hello" --build-arg "VERSION=$version" \
+      --build-arg "PORT=$port" -t "hello:$version" "$dir" >/dev/null || return 1
+    devlab_k8s_push "hello:$version" || return 1
+  done
+  docker build -q -f "$dir/Dockerfile.shop" -t shop:1.0 "$dir" >/dev/null || return 1
+  devlab_k8s_push shop:1.0
+}
+
+# devlab_k8s_pull_other [word]: the images of DEVLAB_K8S_OTHER_IMAGES (only those whose tag
+# contains the word), by digest. Needs no network for images that are there.
+devlab_k8s_pull_other() {
+  local entry ref digest
+  local -a sources
+  for entry in "${DEVLAB_K8S_OTHER_IMAGES[@]}"; do
+    read -r ref digest entry <<<"$entry"
+    if [[ "$ref" != *"${1:-}"* ]]; then continue; fi
+    read -ra sources <<<"$entry"
+    devlab_docker_pull "$ref" "$digest" "${sources[@]}" || return 1
+  done
+}
+
+# devlab_k8s_images: fills the registry. Afterwards Docker itself only keeps the images that k3d
+# and the registry run from.
+devlab_k8s_images() {
+  local arch sha ref archive loaded
+  arch=$(dpkg --print-architecture) || return 1
+  case "$arch" in
+  amd64) sha=$DEVLAB_K3S_AIRGAP_SHA256_amd64 ;;
+  arm64) sha=$DEVLAB_K3S_AIRGAP_SHA256_arm64 ;;
+  *) return 1 ;;
+  esac
+  devlab_docker_pull_all registry:3 eclipse-temurin:21-jre-noble "${DEVLAB_K8S_LIBRARY_IMAGES[@]}" ||
+    return 1
+  devlab_k8s_pull_other || return 1
+  devlab_k8s_registry writable || return 1
+
+  install -d -m 755 "$DEVLAB_K8S_CACHE" || return 1
+  archive=$DEVLAB_K8S_CACHE/k3s-airgap-images.tar.zst
+  devlab_k8s_fetch \
+    "https://github.com/k3s-io/k3s/releases/download/v$DEVLAB_K3S_VERSION%2Bk3s1/k3s-airgap-images-$arch.tar.zst" \
+    "$sha" "$archive" || return 1
+  loaded=$(docker load -i "$archive") || return 1
+  rm -f "$archive"
+  # Without this, a changed output of `docker load` would push nothing and the nodes would quietly
+  # get the system images from Docker Hub, by tag.
+  if ! grep -q '^Loaded image: ' <<<"$loaded"; then
+    echo "devlab: found no images in $archive" >&2
+    return 1
+  fi
+  while read -r ref; do
+    devlab_k8s_push "${ref#docker.io/}" || return 1
+  done < <(sed -n 's/^Loaded image: //p' <<<"$loaded")
+
+  # docker.io/library/<name> is the full name of an official image.
+  for ref in "${DEVLAB_K8S_LIBRARY_IMAGES[@]}"; do
+    devlab_k8s_push "$ref" "library/$ref" || return 1
+  done
+  devlab_k8s_push "$DEVLAB_K6_IMAGE" || return 1
+  devlab_k8s_app_images || return 1
+  docker image rm eclipse-temurin:21-jre-noble >/dev/null || return 1
+  docker builder prune -a -f >/dev/null 2>&1
+  devlab_k8s_registry readonly
+}
+
+# ---------------------------------------------------------------------------------------------
+# Cluster
+
+# devlab_k8s_config: what the cluster reads at creation: the registry mirror (D37) and Traefik
+# with its Gateway API provider on (D39). Traefik's chart then creates the GatewayClass "traefik"
+# and the Gateway "traefik-gateway" in kube-system, here open to routes from every namespace.
+devlab_k8s_config() {
+  install -d -m 755 "$DEVLAB_K8S_ETC" || return 1
+  cat >"$DEVLAB_K8S_ETC/registries.yaml" <<REGISTRIES || return 1
+mirrors:
+  docker.io:
+    endpoint: ["http://registry:5000"]
+  "$DEVLAB_K8S_REGISTRY":
+    endpoint: ["http://registry:5000"]
+REGISTRIES
+  cat >"$DEVLAB_K8S_ETC/traefik.yaml" <<'TRAEFIK' || return 1
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      listeners:
+        web:
+          port: 8000
+          protocol: HTTP
+          namespacePolicy:
+            from: All
+TRAEFIK
+}
+
+# devlab_k8s_kubeconfig: cluster-admin for root and for the learner, each in their own file.
+devlab_k8s_kubeconfig() {
+  install -d -m 700 /root/.kube || return 1
+  (umask 077 && k3d kubeconfig get "$DEVLAB_K8S_CLUSTER" >/root/.kube/config) || return 1
+  if id learner >/dev/null 2>&1; then
+    install -d -o learner -g learner -m 700 /home/learner/.kube || return 1
+    install -o learner -g learner -m 600 /root/.kube/config /home/learner/.kube/config || return 1
+  fi
+}
+
+# devlab_k8s_pin_addresses: makes the addresses the cluster's containers got at creation permanent
+# (k3d can't do that on an existing network). Stopped meanwhile, so k3s never sees them change.
+devlab_k8s_pin_addresses() {
+  local name ip i
+  local -a names ips=()
+  names=("k3d-$DEVLAB_K8S_CLUSTER-server-0" "k3d-$DEVLAB_K8S_CLUSTER-agent-0"
+    "k3d-$DEVLAB_K8S_CLUSTER-agent-1" "k3d-$DEVLAB_K8S_CLUSTER-serverlb")
+  for name in "${names[@]}"; do
+    ip=$(devlab_container_ip "$name" "$DEVLAB_K8S_NETWORK") || return 1
+    ips+=("$ip")
+  done
+  docker stop -t 20 "${names[@]}" >/dev/null || return 1
+  for i in "${!names[@]}"; do
+    docker network disconnect "$DEVLAB_K8S_NETWORK" "${names[$i]}" || return 1
+    docker network connect --ip "${ips[$i]}" "$DEVLAB_K8S_NETWORK" "${names[$i]}" || return 1
+  done
+  docker start "${names[@]}" >/dev/null
+}
+
+# devlab_k8s_create: deletes the cluster if there is one, creates it again and waits for it.
+devlab_k8s_create() {
+  k3d cluster delete "$DEVLAB_K8S_CLUSTER" >/dev/null 2>&1
+  devlab_k8s_registry readonly || return 1
+  # k3d pulls what is missing by tag, for example after `docker image prune -a`; so make sure that
+  # its images (rancher/k3s, k3d-proxy, k3d-tools) are there with their digests first.
+  devlab_k8s_pull_other k3 || return 1
+  devlab_k8s_config || return 1
+  k3d cluster create "$DEVLAB_K8S_CLUSTER" \
+    --image "$DEVLAB_K3S_IMAGE" --servers 1 --agents 2 \
+    --network "$DEVLAB_K8S_NETWORK" --api-port 127.0.0.1:6443 --port 80:80@loadbalancer \
+    --registry-config "$DEVLAB_K8S_ETC/registries.yaml" \
+    --volume "$DEVLAB_K8S_ETC/traefik.yaml:/var/lib/rancher/k3s/server/manifests/devlab-traefik.yaml@server:0" \
+    --kubeconfig-update-default=false --wait --timeout 300s >/dev/null || return 1
+  devlab_k8s_kubeconfig || return 1
+  devlab_k8s_pin_addresses || return 1
+  devlab_k8s_wait 300
+}
+
+# devlab_k8s_ready: all three nodes, DNS, metrics, storage, Traefik and its Gateway work, and the
+# VM's port 80 reaches Traefik (any HTTP answer: 404 as long as nothing is routed).
+devlab_k8s_ready() {
+  local nodes code
+  nodes=$(kubectl get nodes -o json 2>/dev/null |
+    jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')
+  [ "$nodes" = 3 ] || return 1
+  kubectl -n kube-system wait --for=condition=Available --timeout=1s deploy/coredns \
+    deploy/metrics-server deploy/traefik deploy/local-path-provisioner >/dev/null 2>&1 || return 1
+  kubectl wait --for=condition=Available --timeout=1s apiservice/v1beta1.metrics.k8s.io \
+    >/dev/null 2>&1 || return 1
+  kubectl -n kube-system wait --for=condition=Programmed --timeout=1s gateway/traefik-gateway \
+    >/dev/null 2>&1 || return 1
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1/)
+  [ -n "$code" ] && [ "$code" != 000 ]
+}
+
+# devlab_k8s_wait <seconds>: until devlab_k8s_ready; shows the cluster's state when time is up.
+devlab_k8s_wait() {
+  local deadline=$((SECONDS + ${1:-180}))
+  until devlab_k8s_ready; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "devlab: the cluster is not ready:" >&2
+      kubectl get nodes >&2
+      kubectl get pods,gateways -A >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+# devlab_k8s_provision: everything, once, from cloud-init.
+devlab_k8s_provision() {
+  devlab_docker_install || return 1
+  devlab_k8s_tools || return 1
+  devlab_k8s_images || return 1
+  devlab_k8s_create || return 1
+  install -d -m 700 "$DEVLAB_K8S_STATE" || return 1
+  touch "$DEVLAB_K8S_PRISTINE" || return 1
+  echo "devlab: cluster $DEVLAB_K8S_CLUSTER ready"
+}
+
+# devlab_k8s_reset: for setup scripts. The untouched cluster from `clean` is used as it is; after
+# a lab has used it, it is created again (D36). Also empties the learner's ~/k8s and ~/answers.
+devlab_k8s_reset() {
+  if [ -e "$DEVLAB_K8S_PRISTINE" ]; then
+    rm -f "$DEVLAB_K8S_PRISTINE" || return 1
+    echo "Waiting for the cluster..."
+    if ! devlab_k8s_wait 240; then
+      echo "Creating the cluster again (about a minute)..."
+      devlab_k8s_create || return 1
+    fi
+  else
+    echo "Creating a clean cluster (about a minute)..."
+    devlab_k8s_create || return 1
+  fi
+  rm -rf /home/learner/k8s /home/learner/answers
+  install -d -o learner -g learner -m 755 /home/learner/k8s /home/learner/answers
+}

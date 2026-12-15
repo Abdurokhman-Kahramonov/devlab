@@ -3,10 +3,11 @@
 # /opt/devlab/lib/apps.sh. Setup scripts: `source /opt/devlab/lib/apps.sh; devlab_install_go_hello`.
 #
 # Module 2's apps come from the pinned apps-v0.2.0 GitHub Release, Module 3's source tarballs from
-# apps-v0.3.0 (django-blog, shop-src; D29, D30), all checked against SHA-256 (D4). The helpers
-# only put the files in place (owned by root, readable by all); creating the user, the systemd unit
-# and the nginx site is the learner's job in the labs that teach it. Labs that start where an
-# earlier one ended use the finished pieces below (2.10's go-hello unit and lb site, for 2.11).
+# apps-v0.3.0 (django-blog, shop-src; D29, D30), Module 4's go-hello from apps-v0.4.0 (D38), all
+# checked against SHA-256 (D4). The helpers only put the files in place (owned by root, readable by
+# all); creating the user, the systemd unit and the nginx site is the learner's job in the labs that
+# teach it. Labs that start where an earlier one ended use the finished pieces below (2.10's
+# go-hello unit and lb site, for 2.11).
 # A download that already verifies is kept.
 # Every step returns on failure by itself, so the helpers are safe even in `if` / `||`, where
 # bash ignores `set -e`. The target dir must be root-owned (it is, by default): curl and chmod
@@ -24,6 +25,11 @@ DEVLAB_PY_HELLO_SHA256=ef0b510961b2579d273b29d07e516f01bf2a7f66019759ad2b81854a3
 DEVLAB_APPS3_VERSION=apps-v0.3.0
 DEVLAB_DJANGO_BLOG_SHA256=6a6ed34508bc9dcf7f5f1cb1d6da7d34c8cfaabbfa52f2441b6ede6ddb184516
 DEVLAB_SHOP_SRC_SHA256=76ceaee1617d79a2e766d48382f3ee8e9e4b409be1fa73140f8bb581d5baaefa
+
+# Module 4: go-hello that names its APP_VERSION in / (D38).
+DEVLAB_APPS4_VERSION=apps-v0.4.0
+DEVLAB_GO_HELLO4_SHA256_amd64=99fdfb6294cf12c4f92bfa51f5db6b1e4f51a9fc4e89ed939be54615c69ae24b
+DEVLAB_GO_HELLO4_SHA256_arm64=9423ecfa9872892289e62de887e9ea6c7c1a6e86c30ffbde8bdfd76ed0d4a384
 
 # devlab_apps_fetch <release file> <sha256> <destination> [release]
 # Downloads a file of the apps release (default $DEVLAB_APPS_VERSION) unless the destination already
@@ -63,6 +69,22 @@ devlab_install_go_hello() {
   install -d -m 755 "$dir" || return 1
   devlab_apps_fetch "go-hello-linux-$arch" "$sha" "$dir/go-hello" || return 1
   chown root:root "$dir/go-hello" && chmod 755 "$dir/go-hello"
+}
+
+# devlab_fetch_go_hello <dest>: the apps-v0.4.0 binary at <dest>, mode 755 (Module 4's images).
+devlab_fetch_go_hello() {
+  local dest=$1 arch sha
+  arch=$(dpkg --print-architecture) || return 1
+  case "$arch" in
+    amd64) sha=$DEVLAB_GO_HELLO4_SHA256_amd64 ;;
+    arm64) sha=$DEVLAB_GO_HELLO4_SHA256_arm64 ;;
+    *)
+      echo "go-hello has no build for $arch." >&2
+      return 1
+      ;;
+  esac
+  devlab_apps_fetch "go-hello-linux-$arch" "$sha" "$dest" "$DEVLAB_APPS4_VERSION" || return 1
+  chmod 755 "$dest"
 }
 
 # devlab_install_py_hello [dir]  (default /opt/py-hello): app.py and requirements.txt in <dir>

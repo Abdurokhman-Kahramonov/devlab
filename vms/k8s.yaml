@@ -1,0 +1,6 @@
+name: k8s
+image: "24.04"
+# Fixed on both profiles (D34): three Kubernetes nodes, PostgreSQL and up to four shop replicas
+# (4.6) don't fit in a standard or lite VM.
+size: { cpus: 4, memory: 4G, disk: 25G }
+cloudInit: [base-cloud-init.yaml, k8s-cloud-init.yaml]

@@ -145,6 +145,7 @@ job only if it passes 60 minutes (as D33).
    - (f) time for HPA to react and for a frozen JVM to be restarted → check timeouts;
    - (g) does a quota refuse a server-side dry run; do Docker's and the cluster's subnets clash with Multipass's network.
 
+   *Status (2026-12-15):* done, see "Spike results (step 4)"; no stop condition hit.
    *Done when:* the VM launches cleanly on both and the numbers are recorded. **Stop and re-open
    the decision** if 4 GB isn't enough (D34), the cluster doesn't survive a restart (D36), or
    nodes still need Docker Hub (D37).
@@ -203,6 +204,53 @@ module; no TLS/cert-manager; README shows `kubectl` in full, the tutorial mentio
 - **arm64**: every pin has an arm64 build, but none is tested (as D25).
 - Versions older than three weeks at release time are re-checked in step 10 (a k3s 1.37.4 release
   candidate is already out).
+
+## Spike results (step 4)
+
+Run 2026-12-15 on the main Windows dev machine (Windows 11 Pro, 32 GB RAM, Multipass 1.17.0, HCS) in
+a throwaway VM `k8s-spike` (4 CPU / 4 GB / 25 GB, the helpers copied in), deleted afterwards.
+
+- **(a) Memory (D34 holds).** Idle cluster: 1.4 GB used, 2.5 GB available. PostgreSQL + one shop:
+  1.8 GB used. Four shop replicas (320-330 MiB each) + PostgreSQL + k6 at 1400 requests/s: lowest
+  available 992 MB, no OOM kill. That is about 2.9 GB in use, so a 3 GB VM has no room left and was
+  not tried.
+- **(b) The cluster comes back (D36 holds), with one fix.** Docker gives containers addresses in
+  start order, so every boot shuffled the nodes' IPs: ready after 45, 122 and 177 s. With each
+  container's address pinned (`devlab_k8s_pin_addresses`; the registry outside Docker's pool): 30-35 s
+  in 6 of 6 boots (four after stop/start, two after a restore), and 29-35 s in 5 of 5 with an
+  earlier variant of the pinning. Pinning only the nodes
+  isn't enough: the registry then took the control plane's address once and the cluster stayed down.
+  Creating a cluster takes 70-75 s, so using the one in `clean` is also the faster way.
+- **(d) Versions and images (D35, D37 hold).** k3d 5.9.0 + k3s 1.37.3 + Docker 29.10.1 work. Images
+  pulled by digest push with `--platform`. Docker allows plain HTTP for the exact name `localhost`
+  only, so devlab pushes to `localhost:5000`; the nodes use `registry.localhost:5000`. With outbound
+  ports 80/443 rejected, hello, nginx, alpine, PostgreSQL and k6 all start (hello: 13 s), and a wrong
+  tag gives a clean "not found" in the events, offline too.
+- **(e) Gateway (D39 holds).** The provider is on through `HelmChartConfig`; k3s creates GatewayClass
+  `traefik` and Gateway `kube-system/traefik-gateway`. A 90/10 HTTPRoute sent exactly 20 of 200
+  requests to the second backend, the header rule 20 of 20; an unknown host gets 404.
+- **(f) Times for the checks.** HPA: first CPU value 39 s after creation; under load 1 -> 2 replicas
+  after 29 s, 4 ready after 61 s. A frozen JVM (`SIGSTOP` from the VM): not ready after 9 s, restarted
+  after 46 s (a frozen process ignores SIGTERM, so the 30 s grace period passes first), ready again
+  after 66 s. Check timeouts of 240 s fit.
+- **(g) Quota.** A server-side dry run is refused with "exceeded quota". The nodes' network is
+  172.28.0.0/16, pods 10.42.0.0/16, services 10.43.0.0/16; no overlap with Multipass.
+- The broken hello 1.2 stalls a rollout as intended: its pod runs but never gets ready, the three old
+  pods keep serving.
+- **(c) First boot and disk.** 4.3 GB used in the VM after creation; 7.1 GB after the spike's
+  workloads. Whole engine cycle with a temporary lab (create, setup, check, solve, setup again,
+  Reset): 776 s on HCS, 598 s in labs-e2e (QEMU/KVM), where creating the VM took 2 min 39 s.
+  Waiting for the cluster in Start/Reset: 18 s / 22 s on HCS, 27 s / 27 s in CI. A throttled
+  20 Mbit/s run was not made: the pinned downloads add up to ~0.86 GB, about 6 minutes at that
+  speed, well inside the new 30-minute limit (D41).
+- **Helper failure cases** (run in CI, 49613838599): a wrong SHA-256 and a wrong image digest are
+  refused and leave nothing behind; a push to the registry is refused (read-only); after CoreDNS
+  was deleted and a node cordoned, and after the whole cluster was deleted, `devlab_k8s_reset` gives
+  a clean, ready cluster (73-75 s); after `systemctl restart docker` the cluster is ready in 30-31 s,
+  3 of 3; shellcheck clean.
+- Good to know for the labs: after `set image`, `rollout undo` on an applied Deployment prints a
+  warning that the next `kubectl apply` may behave unexpectedly; 4.3 teaches editing the file and
+  applying it. `kubectl get events -A` shows a "node has been rebooted" warning per VM start.
 
 Sources: [k3d releases](https://github.com/k3d-io/k3d/releases),
 [k3s release channels](https://update.k3s.io/v1-release/channels),
