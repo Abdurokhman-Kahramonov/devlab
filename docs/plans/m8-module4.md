@@ -1,5 +1,7 @@
 # Plan: M8 — Module 4 "Kubernetes" → v0.4
 
+**Done (2026-12-16):** v0.4.0 released (steps 1–10 below).
+
 Status: **approved** (2026-12-15): the owner took D34–D42 and the smaller choices as recommended.
 Step 1 wrote them into project.md (§2, §4, §5, §7, §11, §12.2, §13, §14, §17).
 
@@ -172,6 +174,8 @@ job only if it passes 60 minutes (as D33).
     listens on 127.0.0.1 only. Security review of everything since 0.3.0: nothing to fix (server,
     token, terminal and SSH code unchanged; every new download is checked by SHA-256 or digest).
     All pins are the newest stable versions.
+    *Released (2026-12-16):* tag `v0.4.0` → `release.yml` built, smoke-tested and published all eight
+    packages and `SHA256SUMS`; the downloaded files all match it.
 
 ## Tests
 - Unit: the two new limits; the first-boot line appears only when a VM is created; go-hello with and
