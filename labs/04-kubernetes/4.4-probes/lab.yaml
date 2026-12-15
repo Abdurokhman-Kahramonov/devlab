@@ -1,0 +1,21 @@
+id: 4.4-probes
+module: 4
+order: 4
+title:
+  en: Tell Kubernetes when your app is healthy
+  uz: Kubernetesga dastur sog'lom ekanini bildiring
+difficulty: medium
+minutes: 35
+requires: [4.3-rolling-update]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 420
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [kubernetes, probes, health-checks, self-healing]
