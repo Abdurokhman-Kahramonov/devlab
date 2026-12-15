@@ -193,11 +193,23 @@ DOCKERFILE
   devlab_k8s_push shop:1.0
 }
 
+# devlab_k8s_pull_other [word]: the images of DEVLAB_K8S_OTHER_IMAGES (only those whose tag
+# contains the word), by digest. Needs no network for images that are there.
+devlab_k8s_pull_other() {
+  local entry ref digest
+  local -a sources
+  for entry in "${DEVLAB_K8S_OTHER_IMAGES[@]}"; do
+    read -r ref digest entry <<<"$entry"
+    if [[ "$ref" != *"${1:-}"* ]]; then continue; fi
+    read -ra sources <<<"$entry"
+    devlab_docker_pull "$ref" "$digest" "${sources[@]}" || return 1
+  done
+}
+
 # devlab_k8s_images: fills the registry. Afterwards Docker itself only keeps the images that k3d
 # and the registry run from.
 devlab_k8s_images() {
-  local arch sha entry ref digest archive loaded
-  local -a sources
+  local arch sha ref archive loaded
   arch=$(dpkg --print-architecture) || return 1
   case "$arch" in
   amd64) sha=$DEVLAB_K3S_AIRGAP_SHA256_amd64 ;;
@@ -206,11 +218,7 @@ devlab_k8s_images() {
   esac
   devlab_docker_pull_all registry:3 eclipse-temurin:21-jre-noble "${DEVLAB_K8S_LIBRARY_IMAGES[@]}" ||
     return 1
-  for entry in "${DEVLAB_K8S_OTHER_IMAGES[@]}"; do
-    read -r ref digest entry <<<"$entry"
-    read -ra sources <<<"$entry"
-    devlab_docker_pull "$ref" "$digest" "${sources[@]}" || return 1
-  done
+  devlab_k8s_pull_other || return 1
   devlab_k8s_registry writable || return 1
 
   install -d -m 755 "$DEVLAB_K8S_CACHE" || return 1
@@ -220,6 +228,12 @@ devlab_k8s_images() {
     "$sha" "$archive" || return 1
   loaded=$(docker load -i "$archive") || return 1
   rm -f "$archive"
+  # Without this, a changed output of `docker load` would push nothing and the nodes would quietly
+  # get the system images from Docker Hub, by tag.
+  if ! grep -q '^Loaded image: ' <<<"$loaded"; then
+    echo "devlab: found no images in $archive" >&2
+    return 1
+  fi
   while read -r ref; do
     devlab_k8s_push "${ref#docker.io/}" || return 1
   done < <(sed -n 's/^Loaded image: //p' <<<"$loaded")
@@ -304,6 +318,9 @@ devlab_k8s_pin_addresses() {
 devlab_k8s_create() {
   k3d cluster delete "$DEVLAB_K8S_CLUSTER" >/dev/null 2>&1
   devlab_k8s_registry readonly || return 1
+  # k3d pulls what is missing by tag, for example after `docker image prune -a`; so make sure that
+  # its images (rancher/k3s, k3d-proxy, k3d-tools) are there with their digests first.
+  devlab_k8s_pull_other k3 || return 1
   devlab_k8s_config || return 1
   k3d cluster create "$DEVLAB_K8S_CLUSTER" \
     --image "$DEVLAB_K3S_IMAGE" --servers 1 --agents 2 \
