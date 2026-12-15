@@ -1,0 +1,5 @@
+name: ci
+image: "24.04"
+# Fixed on both profiles (D44): a git server with pipelines, Docker builds and a one-node cluster.
+size: { cpus: 4, memory: 4G, disk: 25G }
+cloudInit: [base-cloud-init.yaml, ci-cloud-init.yaml]

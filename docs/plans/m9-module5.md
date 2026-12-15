@@ -56,7 +56,7 @@ ci (4 CPU / 4 GB / 25 GB)                          gitlab (4 CPU / 6 GB / 30 GB)
 | Part | Pin | Download (amd64) |
 |---|---|---|
 | Gitea | 28.4.0 binary, SHA-256 | 119 MB |
-| gitea-runner | 6.2.0 binary, SHA-256 | to measure |
+| gitea-runner | 6.2.0 binary, SHA-256 | 17 MB |
 | Go | 1.26.12, SHA-256 (go-hello says `go 1.26`) | 67 MB |
 | Node.js | current LTS, SHA-256 (JavaScript actions need it) | ~30 MB |
 | `actions/checkout` | v7 as a repository inside Gitea, by commit | ~1 MB |
@@ -115,6 +115,7 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    from the same instance, offline; (d) how long a run takes from push to green; (e) what
    `workflow_dispatch` and `concurrency` do in Gitea 28; (f) first-boot time and download.
    *Stop and re-open the decision* if workflows need the internet (D43) or 4 GB isn't enough (D44).
+   *Status (2026-12-16):* done on Windows (HCS); see "Spike results (step 2)". No stop condition hit.
 3. **Labs 5.1, 5.2** + `course.yaml`.
 4. **Labs 5.3, 5.4.**
 5. **Lab 5.5** + Jenkins.
@@ -136,6 +137,32 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
 | D48 | How checks prove it | (a) **server API + the check's own commits**; (b) reading the workflow file. | **(a)** |
 | D49 | Tools' versions | All pinned by SHA-256 or digest, as D28/D35. | as before |
 | D50 | CI and limits | Existing matrix (D42). First-boot limits stay at 30 minutes; if `gitlab` needs more on a slow connection, the limit becomes a setting of the VM. | as before |
+
+## Spike results (step 2)
+Measured on 2026-12-16 in the VM `ci` (4 CPU / 4 GB, Windows 11, HCS):
+
+| Question | Result |
+|---|---|
+| (a) Memory | Gitea, the runner, Docker and the idle cluster use 1.3 to 1.4 GB of 3.9 GB; 2.5 GB are free for jobs and for Jenkins (measured again in step 5). Disk: 5.4 GB used. |
+| (b) Restart | Gitea answers at once, the runner is online and the cluster ready 20 s after the VM's boot. Everything inside uses the name `ci`, so a new address changes nothing; `PUBLIC_URL_DETECTION = auto` makes the web page show links with whatever address the browser used. |
+| (c) `actions/checkout` from this server | Works: `DEFAULT_ACTIONS_URL = self` and a repository `actions/checkout` with the pinned commit's files. Its own workflows have to be switched off (`has_actions: false`), or they keep the only runner busy. Go is in the VM and the app has no dependencies, so a run downloads nothing. |
+| (d) Speed | Push to tested, built and pushed image: 16 s the first time, 5 to 8 s later. |
+| (e) Syntax | `workflow_dispatch` with inputs, `concurrency` and `needs`/`if` work; `environment:` is accepted and ignored. |
+| (f) First boot | 337 s for the whole `multipass launch` on a good connection. |
+
+More that the labs rely on:
+- **Reset** restores Gitea, its registry and the runner from an archive made at first boot and deletes
+  the namespaces; the cluster itself stays. A setup takes 4 s.
+- A list of `insecure-registries` switches off Docker's exception for `localhost`, so
+  `localhost:5000` (the cluster's registry) has to be in it next to `ci:3000`.
+- **Asking without merging**: a merge request with a wrong `head_commit_id` gets 405 when the branch
+  protection forbids the merge and 409 when only the commit is wrong. Checks use that.
+
+Security review of the step: every download has a pinned SHA-256 or digest; the accounts' passwords
+and tokens are random except the learner's, which is public on purpose (the VM is only reachable
+from the learner's computer); administrator tokens are readable by root only and never on a command
+line; nothing listens on the learner's computer itself. Jobs run as `gitea-runner`, which may use
+Docker and is therefore as good as root **inside the VM** (D46); 5.3 teaches exactly that.
 
 ## Risks / open questions
 - **GitLab's size**: ~1.4 GB to download and minutes to start. If it is too slow or too big, 5.6 waits
