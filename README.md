@@ -7,7 +7,7 @@ click.
 
 ![The lesson page: task on the left, a terminal into the lab VM on the right](docs/images/lesson.png)
 
-**v0.3 covers three modules, 29 labs.**
+**v0.4 covers four modules, 38 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -48,8 +48,20 @@ three at a time):
 7. your own image registry
 8. the stack on a fresh server (boss: install Docker the safe way, four faults)
 
-Later modules add Kubernetes, CI/CD, AWS/GCP, observability and security. See
-[project.md](project.md) for the plan.
+**Module 4, Kubernetes** (one VM with a small cluster of three nodes ready to use):
+
+1. looking around a cluster: nodes, namespaces, logs, labels
+2. an app that heals itself, behind one address (Deployment, Service)
+3. rolling out a new version, and back
+4. health probes for a slow starter
+5. settings, passwords and a database (ConfigMap, Secret, StatefulSet)
+6. scaling with the load
+7. a front door: Ingress, and a canary release with the Gateway API
+8. sharing the cluster between teams, and emptying a node for maintenance
+9. four broken apps (boss)
+
+Later modules add CI/CD, AWS/GCP, observability and security. See [project.md](project.md) for the
+plan.
 
 ## What you need
 
@@ -71,6 +83,12 @@ a four-container stack). Creating it the first time downloads about 0.7 GB (Dock
 images) and takes about 8 to 10 minutes; later starts and resets take under a minute. It needs
 about 8 GB of disk. If you finished Modules 1 and 2,
 free their disk first: Settings → **Delete all devlab VMs** (your progress stays).
+
+Module 4 runs one VM with 4 GB of memory and 4 CPUs on both profiles (three Kubernetes nodes and the
+apps on them). 16 GB of memory is recommended; on an 8 GB computer close other programs, above all
+the browser's other tabs. Creating the VM the first time downloads about 0.9 GB (Docker, Kubernetes
+and the images) and takes about 5 to 15 minutes, depending on your connection; later, starting a lab
+takes one to two minutes. It needs about 8 GB of disk.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -171,6 +189,8 @@ devlab quit            # stop devlab (VMs keep running)
 - **Module 3: a build fails while downloading** (Maven or pip packages): run it again; the
   download servers fail now and then. Docker's base images are already in the VM, so labs never
   need Docker Hub.
+- **Module 4: `kubectl` says "connection refused":** the cluster needs about half a minute after the VM
+  has started. Wait a moment and try again; if it stays like that, click **Reset**.
 - **Windows: "virtualization is not enabled":** turn on Intel VT-x / AMD-V (SVM) in the BIOS/UEFI.
 
 ## Uninstall
@@ -187,8 +207,9 @@ devlab quit            # stop devlab (VMs keep running)
   other websites can't talk to it.
 - Lab scripts run only inside the lab VMs, never on your computer.
 - No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages, the demo apps
-  from this repository's releases and, for Module 3, Docker's packages and official images (pinned
-  by digest) and the Maven and Python packages the labs build with.
+  from this repository's releases, for Modules 3 and 4 Docker's packages and official images (pinned
+  by digest), for Module 3 the Maven and Python packages the labs build with, and for Module 4
+  Kubernetes (k3s, k3d, kubectl) and k6, pinned by checksum or digest.
 
 ## Building from source
 
@@ -198,7 +219,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.3.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.4.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
