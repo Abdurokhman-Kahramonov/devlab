@@ -1,0 +1,21 @@
+id: 5.2-build-push-image
+module: 5
+order: 2
+title:
+  en: Build once, keep it in a registry
+  uz: Bir marta yig'ing, registrda saqlang
+difficulty: medium
+minutes: 40
+requires: [5.1-first-pipeline, 3.7-local-registry]
+profile: lite
+vms: [ci]
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 420
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, docker, registry, secrets, github-actions]

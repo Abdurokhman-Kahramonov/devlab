@@ -1,0 +1,20 @@
+name: ci
+on:
+  push:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: test -f Dockerfile
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-arg VERSION=${{ github.sha }} -t ci:3000/learner/practice:${{ github.sha }} .
+      - run: echo "$TOKEN" | docker login ci:3000 -u learner --password-stdin
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      - run: docker push ci:3000/learner/practice:${{ github.sha }}

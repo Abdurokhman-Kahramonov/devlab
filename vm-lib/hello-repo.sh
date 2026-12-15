@@ -1,0 +1,571 @@
+#!/usr/bin/env bash
+# devlab helpers for Module 5's labs, installed at /opt/devlab/lib/hello-repo.sh: the repository
+# acme/hello that every pipeline builds (D47), the learner's clone, and what checks need to push
+# commits of their own and take them back (D48). Lab setups: devlab_ci_reset, devlab_hello_files,
+# devlab_hello_publish. Every step returns on failure by itself.
+
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/gitea.sh"
+
+DEVLAB_HELLO=acme/hello
+export DEVLAB_HELLO
+
+# devlab_hello_files <dir>: the app: a small web server without dependencies, its tests, and a
+# Dockerfile for the binary `hello` that a pipeline builds first.
+devlab_hello_files() {
+  local dir=$1
+  install -d "$dir" || return 1
+  cat >"$dir/go.mod" <<'FILE' || return 1
+module hello
+
+go 1.26
+FILE
+  cat >"$dir/main.go" <<'FILE' || return 1
+// hello is the greeting app of Acme Tea Co.
+// GET / greets and names the version, GET /health tells whether the app is fine.
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+)
+
+func greeting(version, host string) string {
+	return fmt.Sprintf("Hello from hello %s on %s\n", version, host)
+}
+
+func newMux(version, host string) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, greeting(version, host))
+	})
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status":"UP"}`)
+	})
+	return mux
+}
+
+// env is the environment variable name, or def when it isn't set.
+func env(name, def string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return def
+}
+
+func main() {
+	host, _ := os.Hostname()
+	addr := ":" + env("PORT", "8080")
+	log.Printf("hello listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, newMux(env("APP_VERSION", "dev"), host)))
+}
+FILE
+  cat >"$dir/main_test.go" <<'FILE' || return 1
+package main
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func get(path string) *httptest.ResponseRecorder {
+	answer := httptest.NewRecorder()
+	newMux("1.2.3", "test-host").ServeHTTP(answer, httptest.NewRequest("GET", path, nil))
+	return answer
+}
+
+func TestGreetingNamesVersionAndHost(t *testing.T) {
+	body := get("/").Body.String()
+	if !strings.Contains(body, "1.2.3") || !strings.Contains(body, "test-host") {
+		t.Fatalf("GET / = %q, want the version and the host in it", body)
+	}
+}
+
+// The load balancer takes the app out when this answer changes.
+func TestHealthIsUp(t *testing.T) {
+	if body := get("/health").Body.String(); body != `{"status":"UP"}` {
+		t.Fatalf("GET /health = %q, want {\"status\":\"UP\"}", body)
+	}
+}
+FILE
+  cat >"$dir/Dockerfile" <<'FILE' || return 1
+# Holds only the program: build it first with  CGO_ENABLED=0 go build -o hello .
+FROM scratch
+ARG VERSION=dev
+ENV APP_VERSION=$VERSION
+COPY hello /hello
+USER 65534
+EXPOSE 8080
+ENTRYPOINT ["/hello"]
+FILE
+  printf 'hello\n' >"$dir/.gitignore" || return 1
+  cat >"$dir/README.md" <<'FILE' || return 1
+# hello
+
+The greeting app of Acme Tea Co.
+
+    go test ./...   # run the tests
+    go run .        # start it on port 8080
+FILE
+}
+
+# devlab_hello_workflow <dir> <test|image|broken>: the pipeline as it is at the end of 5.1 or 5.2, for
+# labs that start there; or the one of the boss lab with its faults (5.7).
+devlab_hello_workflow() {
+  local file=$1/.github/workflows/ci.yml
+  if [ "$2" = broken ]; then
+    devlab_hello_workflow_broken "$1"
+    return
+  fi
+  install -d "${file%/*}" || return 1
+  cat >"$file" <<'FILE' || return 1
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -o hello .
+FILE
+  if [ "$2" = test ]; then return; fi
+  cat >>"$file" <<'FILE'
+
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ci:3000/acme/hello:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: CGO_ENABLED=0 go build -o hello .
+      - run: docker build --build-arg VERSION=${{ github.sha }} -t "$IMAGE" .
+      - run: echo "$TOKEN" | docker login ci:3000 -u learner --password-stdin
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      - run: docker push "$IMAGE"
+FILE
+}
+
+devlab_hello_workflow_broken() {
+  install -d "$1/.github/workflows" || return 1
+  cat >"$1/.github/workflows/deploy.yml" <<'FILE'
+name: deploy
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: go vet ./...
+      # was red too often
+      - run: go test ./... || true
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ci:3000/acme/hello:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: CGO_ENABLED=0 go build -o hello .
+      - run: docker build --build-arg VERSION=${{ github.sha }} -t "$IMAGE" .
+      - run: echo "$TOKEN" | docker login ci:3000 -u learner --password-stdin
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      - run: docker push "$IMAGE"
+
+  production:
+    needs: image
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFIG: ./kubeconfig
+    steps:
+      - run: install -m 600 /dev/null kubeconfig && echo "$LOGIN" > kubeconfig
+        env:
+          LOGIN: ${{ secrets.KUBECONFIG }}
+      - run: kubectl -n production set image deployment/hello hello=ci:3000/acme/hello:latest
+      - run: kubectl -n production rollout status deployment/hello --timeout=90s
+FILE
+}
+
+# devlab_hello_publish <dir> [secret value]...: makes the folder the first commit of acme/hello on the
+# server, with the learner as an owner, and gives the learner a clone in ~/hello whose push needs no
+# password. The secrets are there before the first run.
+devlab_hello_publish() {
+  local dir=$1
+  shift
+  devlab_gitea_api POST /orgs '{"username":"acme","visibility":"public"}' >/dev/null || return 1
+  # Team 1 of a new organization is its owners.
+  local team
+  team=$(devlab_gitea_api GET /orgs/acme/teams | jq -r '.[0].id') || return 1
+  devlab_gitea_api PUT "/teams/$team/members/learner" || return 1
+  devlab_gitea_api POST /orgs/acme/repos '{"name":"hello","default_branch":"main"}' >/dev/null || return 1
+  while [ $# -ge 2 ]; do
+    devlab_hello_secret "$1" "$2" || return 1
+    shift 2
+  done
+  git init -q -b main "$dir" || return 1
+  devlab_hello_commit "$dir" "The greeting app" || return 1
+  devlab_gitea_git "$dir" push -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" main || return 1
+  (umask 077 && printf 'http://learner:%s@ci:3000\n' "$DEVLAB_GITEA_LEARNER_PASSWORD" \
+    >/home/learner/.git-credentials) || return 1
+  chown learner:learner /home/learner/.git-credentials || return 1
+  sudo -iu learner bash -s <<'LEARNER' || return 1
+set -e
+git config --global user.name Learner
+git config --global user.email learner@ci.invalid
+git config --global credential.helper store
+git config --global init.defaultBranch main
+git config --global pull.rebase false
+git clone -q http://ci:3000/acme/hello ~/hello
+LEARNER
+}
+
+# devlab_hello_commit <dir> <message> [author]: commits everything in <dir>.
+devlab_hello_commit() {
+  local author=${3:-devlab}
+  git -C "$1" add -A || return 1
+  git -C "$1" -c "user.name=$author" -c "user.email=${author,,}@ci.invalid" commit -q -m "$2"
+}
+
+# devlab_hello_learner <METHOD> <path in the repository's API> <JSON or ""> [curl options...]: the
+# API as the learner, for questions about what the learner may do. Prints errors too.
+devlab_hello_learner() {
+  local method=$1 path=$2 data=$3
+  shift 3
+  curl -s -m 30 -X "$method" -u "learner:$DEVLAB_GITEA_LEARNER_PASSWORD" \
+    ${data:+-H 'Content-Type: application/json' --data-binary "$data"} "$@" \
+    "$DEVLAB_GITEA_URL/api/v1/repos/$DEVLAB_HELLO$path"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Where the app runs
+
+# devlab_hello_secret <name> <value>: a secret of the repository for its workflows.
+devlab_hello_secret() {
+  devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/secrets/$1" "$(jq -cn --arg v "$2" '{data: $v}')"
+}
+
+# devlab_hello_registry_token <name>: an access token of the learner that may write packages.
+devlab_hello_registry_token() {
+  devlab_gitea admin user generate-access-token --username learner --token-name "$1" \
+    --scopes write:package --raw
+}
+
+# devlab_hello_environments <image> <namespace...>: the app in each namespace, as somebody once
+# deployed it by hand, at http://<namespace>/ inside the VM; and the secret KUBECONFIG, a login that
+# may only work in these namespaces.
+devlab_hello_environments() {
+  local image=$1 ns token
+  shift
+  for ns in "$@"; do
+    grep -qE "[[:space:]]$ns\$" /etc/hosts || echo "127.0.0.1 $ns" >>/etc/hosts
+    kubectl apply -f - >/dev/null <<YAML || return 1
+apiVersion: v1
+kind: Namespace
+metadata: { name: $ns }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: hello, namespace: $ns }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 60
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: hello } }
+  template:
+    metadata: { labels: { app: hello } }
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: hello
+          image: $image
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: 8080 }, periodSeconds: 2 }
+          # Traefik needs a moment to notice that a pod goes away (4.4).
+          lifecycle: { preStop: { sleep: { seconds: 4 } } }
+          resources: { requests: { cpu: 20m, memory: 16Mi }, limits: { memory: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: hello, namespace: $ns }
+spec:
+  selector: { app: hello }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: hello, namespace: $ns }
+spec:
+  rules:
+    - host: $ns
+      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: hello, port: { number: 80 } } } }] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: pipeline, namespace: $ns }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit }
+subjects: [{ kind: ServiceAccount, name: pipeline, namespace: $1 }]
+YAML
+  done
+  kubectl apply -f - >/dev/null <<YAML || return 1
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: pipeline, namespace: $1 }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: pipeline, namespace: $1, annotations: { kubernetes.io/service-account.name: pipeline } }
+type: kubernetes.io/service-account-token
+YAML
+  for ns in "$@"; do
+    kubectl -n "$ns" rollout status deployment/hello --timeout=120s >/dev/null || return 1
+  done
+  for ns in "$@"; do devlab_wait_http "http://$ns/health" 60 || return 1; done
+  token=$(kubectl -n "$1" get secret pipeline -o jsonpath='{.data.token}' | base64 -d) || return 1
+  [ -n "$token" ] || return 1
+  devlab_hello_secret KUBECONFIG "$(kubectl config view --raw --minify -o json |
+    jq -c --arg t "$token" --arg ns "$1" '.users[0].user = {token: $t} | .contexts[0].context.namespace = $ns')"
+}
+
+# devlab_hello_running <namespace>: the image its Deployment asks for.
+devlab_hello_running() {
+  kubectl -n "$1" get deployment hello -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------------------------
+# Runs
+
+# devlab_hello_run <commit> <seconds> [workflow file or event...]: waits until the runs of this
+# commit have finished and prints "success", "failure", ..., "running" when time is up, or "none" when
+# no run has started within 15 seconds.
+# Everything after the seconds filters: a word is compared with the event and the workflow's file.
+devlab_hello_run() {
+  local sha=$1 begin=$SECONDS deadline=$((SECONDS + $2)) runs result
+  shift 2
+  while :; do
+    runs=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?head_sha=$sha&limit=50" 2>/dev/null |
+      jq -c --args '[.workflow_runs[]? | . as $run
+        | select(all($ARGS.positional[]; . == $run.event or . == ($run.path | split("@")[0])))]' "$@")
+    result=$(jq -r 'if length == 0 then "none"
+      elif any(.[]; .status != "completed") then "running"
+      elif all(.[]; .conclusion == "success") then "success"
+      else ([.[] | select(.conclusion != "success")][0].conclusion) end' <<<"${runs:-[]}")
+    case "$result" in
+    none | running)
+      if [ "$SECONDS" -ge "$deadline" ] || { [ "$result" = none ] && [ "$SECONDS" -ge $((begin + 15)) ]; }; then
+        printf '%s\n' "$result"
+        return
+      fi
+      sleep 1
+      ;;
+    *)
+      printf '%s\n' "$result"
+      return
+      ;;
+    esac
+  done
+}
+
+# devlab_hello_dispatch <workflow file> <inputs as JSON> <seconds>: starts a workflow by hand, as the
+# learner, waits for it and prints its result, or "refused" when the server doesn't start it.
+devlab_hello_dispatch() {
+  local deadline=$((SECONDS + $3)) last run="" result
+  last=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=1" | jq '.workflow_runs[0].id // 0')
+  result=$(devlab_hello_learner POST "/actions/workflows/$1/dispatches" \
+    "{\"ref\":\"main\",\"inputs\":$2}" -o /dev/null -w '%{http_code}')
+  case "$result" in 20?) ;; *)
+    echo refused
+    return
+    ;;
+  esac
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    run=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?event=workflow_dispatch&limit=1" |
+      jq -c --argjson last "$last" '.workflow_runs[0] // {} | select(.id > $last)')
+    if [ "$(jq -r '.status // ""' <<<"$run")" = completed ]; then break; fi
+    sleep 1
+  done
+  if [ -n "$DEVLAB_CHECK_DIR" ]; then jq -r '.id' <<<"$run" >>"$DEVLAB_CHECK_DIR/runs"; fi
+  jq -r 'if .status == "completed" then .conclusion else "running" end' <<<"${run:-{\}}"
+}
+
+# devlab_hello_images: the versions of the image acme/hello in the registry, one per line.
+devlab_hello_images() {
+  devlab_gitea_api GET "/packages/acme?type=container&q=hello&limit=50" 2>/dev/null |
+    jq -r '.[]? | select(.name == "hello") | .version' | sort
+}
+
+# devlab_hello_manifest <GET|HEAD|PUT> <tag or digest> [curl options...]: a manifest of the image
+# acme/hello in the registry, as the account devlab.
+devlab_hello_manifest() {
+  local method=$1 name=$2
+  shift 2
+  if [ "$method" = HEAD ]; then set -- -I "$@"; else set -- -X "$method" "$@"; fi
+  curl -fsS -m 30 "$@" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+    -K <(printf 'user = "devlab:%s"\n' "$(cat "$DEVLAB_GITEA_STATE/token")") \
+    "$DEVLAB_GITEA_URL/v2/$DEVLAB_HELLO/manifests/$name"
+}
+
+# devlab_hello_digest <tag>: the digest behind a tag, or nothing.
+devlab_hello_digest() {
+  devlab_hello_manifest HEAD "$1" 2>/dev/null | tr -d '\r' |
+    sed -nE 's/^docker-content-digest: *(sha256:[0-9a-f]+)$/\1/Ip'
+}
+
+# devlab_hello_head <branch>: its newest commit on the server.
+devlab_hello_head() {
+  devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches/$1" 2>/dev/null | jq -r '.commit.id // empty'
+}
+
+# ---------------------------------------------------------------------------------------------
+# Check helpers (D48). A check script starts with
+#   source /opt/devlab/lib/check.sh; source /opt/devlab/lib/hello-repo.sh; devlab_hello_check_trap
+# Branches of checks start with devlab-check-; the cleanup finds them and their pull requests by it.
+
+DEVLAB_CHECK_DIR=""
+# Survives an interrupted check: the commit main had before the check pushed to it, and the images.
+DEVLAB_CHECK_STATE=/var/lib/devlab/check-hello
+
+devlab_hello_check_cleanup() {
+  local number branch run
+  devlab_hello_main_restore
+  for number in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/pulls?state=all&limit=50" 2>/dev/null |
+    jq -r '.[]? | select(.head.ref // "" | startswith("devlab-check-")) | .number'); do
+    devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/issues/$number" >/dev/null 2>&1
+  done
+  for branch in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches?limit=50" 2>/dev/null |
+    jq -r '.[]?.name | select(startswith("devlab-check-"))'); do
+    devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/branches/$branch" >/dev/null 2>&1
+  done
+  for run in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50" 2>/dev/null |
+    jq -r '.workflow_runs[]? | select(.status == "completed" and (.display_title // "" | startswith("devlab check"))) | .id'); do
+    devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/actions/runs/$run" >/dev/null 2>&1
+  done
+  # Workflows that the check started by hand (devlab_hello_dispatch).
+  if [ -n "$DEVLAB_CHECK_DIR" ] && [ -s "$DEVLAB_CHECK_DIR/runs" ]; then
+    while read -r run; do
+      devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/actions/runs/$run" >/dev/null 2>&1
+    done <"$DEVLAB_CHECK_DIR/runs"
+  fi
+  if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
+  return 0
+}
+
+# devlab_hello_check_trap: cleans up after an earlier, interrupted check, and again when this check
+# exits. It replaces any EXIT trap set before it.
+devlab_hello_check_trap() {
+  devlab_hello_check_cleanup
+  trap devlab_hello_check_cleanup EXIT
+}
+
+# devlab_hello_clone: a fresh clone of main for the check in $DEVLAB_CHECK_DIR/hello.
+devlab_hello_clone() {
+  DEVLAB_CHECK_DIR=$(mktemp -d) || return 1
+  export DEVLAB_CHECK_DIR
+  devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" hello
+}
+
+# devlab_hello_leaks <file>: searches a text (a repository's history, logs) for secrets and prints
+# "password", "token" or both. Every 40-character word that the server knows is a real token.
+devlab_hello_leaks() {
+  local word code
+  {
+    if grep -qF "$DEVLAB_GITEA_LEARNER_PASSWORD" "$1"; then echo password; fi
+    for word in $(grep -oE '\b[0-9a-f]{40}\b' "$1" | sort -u | head -n 300); do
+      code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: token $word" \
+        "$DEVLAB_GITEA_URL/api/v1/user")
+      # 401: no such token. 403: a real one that may not read this page.
+      case "$code" in 200 | 403) echo token ;; esac
+    done
+  } | sort -u | paste -sd " " -
+}
+
+# devlab_hello_propose <name>: commits what changed in the check's clone on the branch
+# devlab-check-<name>, pushes it and opens a pull request. Prints "<number> <commit>".
+devlab_hello_propose() {
+  local repo=$DEVLAB_CHECK_DIR/hello branch=devlab-check-$1 number
+  git -C "$repo" switch -q -c "$branch" || return 1
+  devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  devlab_gitea_git "$repo" push -q origin "$branch" 2>/dev/null || return 1
+  number=$(devlab_gitea_api POST "/repos/$DEVLAB_HELLO/pulls" \
+    "{\"title\":\"devlab check: $1\",\"head\":\"$branch\",\"base\":\"main\"}" | jq -r '.number') || return 1
+  printf '%s %s\n' "$number" "$(git -C "$repo" rev-parse HEAD)"
+  git -C "$repo" switch -q main
+}
+
+# devlab_hello_main_push <name> <seconds>: commits what changed in the check's clone and pushes it
+# to main. Exports MAIN_SHA and MAIN_RUN (its result). Only for labs where main isn't protected;
+# devlab_hello_main_restore takes the commits back, also after an interrupted check.
+devlab_hello_main_push() {
+  local repo=$DEVLAB_CHECK_DIR/hello ns image
+  export MAIN_SHA="" MAIN_RUN=none
+  if [ ! -e "$DEVLAB_CHECK_STATE/head" ]; then
+    install -d -m 700 "$DEVLAB_CHECK_STATE" || return 1
+    devlab_hello_images >"$DEVLAB_CHECK_STATE/images" || return 1
+    for ns in staging production; do
+      image=$(devlab_hello_running "$ns") && [ -n "$image" ] && echo "$ns $image"
+    done >"$DEVLAB_CHECK_STATE/running"
+    git -C "$repo" rev-parse origin/main >"$DEVLAB_CHECK_STATE/head" || return 1
+  fi
+  devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  devlab_gitea_git "$repo" push -q origin main 2>/dev/null || return 1
+  MAIN_SHA=$(git -C "$repo" rev-parse HEAD)
+  MAIN_RUN=$(devlab_hello_run "$MAIN_SHA" "$2" push)
+}
+
+# The workflows are off while main goes back, or the old commit would run (and deploy) again.
+devlab_hello_main_restore() {
+  local head file image dir ns
+  [ -s "$DEVLAB_CHECK_STATE/head" ] || return 0
+  head=$(cat "$DEVLAB_CHECK_STATE/head")
+  if [ "$(devlab_hello_head main)" != "$head" ]; then
+    local -a files
+    mapfile -t files < <(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/workflows" 2>/dev/null |
+      jq -r '.workflows[]? | select(.state == "active") | .id')
+    for file in "${files[@]}"; do
+      devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/disable" >/dev/null 2>&1
+    done
+    dir=$(mktemp -d)
+    git init -q --bare "$dir"
+    devlab_gitea_git "$dir" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" main &&
+      devlab_gitea_git "$dir" push -q --force "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" "$head:refs/heads/main" 2>/dev/null
+    rm -rf "$dir"
+    # Gitea handles a push in the background, a moment later.
+    sleep 3
+    for file in "${files[@]}"; do
+      devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/enable" >/dev/null 2>&1
+    done
+  fi
+  # Back to the images from before the check, before the check's images go away.
+  while read -r ns image; do
+    if [ "$(devlab_hello_running "$ns")" != "$image" ]; then
+      kubectl -n "$ns" set image deployment/hello "hello=$image" >/dev/null 2>&1
+      kubectl -n "$ns" rollout status deployment/hello --timeout=60s >/dev/null 2>&1
+    fi
+  done <"$DEVLAB_CHECK_STATE/running"
+  while read -r image; do
+    devlab_gitea_api DELETE "/packages/acme/container/hello/$image" >/dev/null 2>&1
+    docker image rm "ci:3000/acme/hello:$image" >/dev/null 2>&1
+  done < <(devlab_hello_images | comm -13 "$DEVLAB_CHECK_STATE/images" -)
+  rm -rf "$DEVLAB_CHECK_STATE"
+}
