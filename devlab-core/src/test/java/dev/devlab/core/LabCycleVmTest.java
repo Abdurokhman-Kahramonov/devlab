@@ -76,7 +76,8 @@ class LabCycleVmTest {
   @ParameterizedTest(name = "{0}", allowZeroInvocations = true)
   @MethodSource("labs")
   void fullCycle(String labId) throws Exception {
-    Job started = await(core.engine().start(labId), Duration.ofMinutes(30));
+    // Longer than the engine's own first-boot limit, so its error message is the one reported.
+    Job started = await(core.engine().start(labId), Duration.ofMinutes(40));
     assertThat(started.status()).as("start: " + started.message()).isEqualTo(JobStatus.SUCCEEDED);
 
     CheckReport before = core.engine().check(labId);
@@ -86,7 +87,7 @@ class LabCycleVmTest {
     CheckReport after = core.engine().check(labId);
     assertThat(after.passed()).as("check must PASS after solve.sh: " + after.items()).isTrue();
 
-    Job reset = await(core.engine().reset(labId), Duration.ofMinutes(30));
+    Job reset = await(core.engine().reset(labId), Duration.ofMinutes(40));
     assertThat(reset.status()).as("reset: " + reset.message()).isEqualTo(JobStatus.SUCCEEDED);
     CheckReport afterReset = core.engine().check(labId);
     assertThat(afterReset.passed())

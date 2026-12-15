@@ -26,7 +26,8 @@ public final class MultipassProvider implements VmProvider {
 
   static final Duration QUICK = Duration.ofSeconds(60);
   static final Duration START_STOP = Duration.ofMinutes(5);
-  static final Duration LAUNCH = Duration.ofMinutes(20);
+  // Multipass waits for cloud-init too; module VMs download up to ~0.9 GB there (D41).
+  static final Duration LAUNCH = Duration.ofMinutes(30);
 
   private static final java.util.regex.Pattern ANSI =
       java.util.regex.Pattern.compile("\u001B\\[[0-9;?]*[A-Za-z]");

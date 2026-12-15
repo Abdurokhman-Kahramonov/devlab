@@ -12,17 +12,28 @@ DEVLAB_SHOP_VERSION=apps-v0.1.0
 DEVLAB_SHOP_URL="https://github.com/Abdurokhman-Kahramonov/devlab/releases/download/${DEVLAB_SHOP_VERSION}/shop.jar"
 DEVLAB_SHOP_SHA256=c0f928c89a946fa04a18a44cdfc2d9ab4cd0d417e2fcbe0873229a2549e0d3d3
 DEVLAB_SHOP_JAR=/opt/shop/shop.jar
+# Module 2's web VMs and the docker VM download the jar here once in cloud-init, so it is part of
+# `clean` and no Start or Reset downloads it again (D28, D41). Root-owned.
+DEVLAB_SHOP_CACHE=/var/cache/devlab/shop-$DEVLAB_SHOP_VERSION.jar
+
+# devlab_shop_jar_ok <file>: true if <file> is the pinned jar.
+devlab_shop_jar_ok() {
+  test -f "$1" && echo "$DEVLAB_SHOP_SHA256  $1" | sha256sum -c --quiet - >/dev/null 2>&1
+}
 
 # devlab_fetch_shop_jar <dest>: the released shop.jar at <dest> (mode 644, owned by root), checked
-# against its SHA-256 (D4); a file that already verifies is kept. No Java, no user: Module 3 copies
+# against its SHA-256 (D4); a file that already verifies is kept, and the VM's cached copy is used
+# instead of a download when there is one. No Java, no user: Module 3 copies
 # the jar into images (D30). Returns non-zero on failure, so it is safe in `if` / `||`.
 devlab_fetch_shop_jar() {
   local dest=$1
-  if ! { test -f "$dest" && echo "$DEVLAB_SHOP_SHA256  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; }; then
+  if ! devlab_shop_jar_ok "$dest" && devlab_shop_jar_ok "$DEVLAB_SHOP_CACHE"; then
+    cp "$DEVLAB_SHOP_CACHE" "$dest" || return 1
+  elif ! devlab_shop_jar_ok "$dest"; then
     echo "Downloading shop.jar ($DEVLAB_SHOP_VERSION)..."
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
       --max-time 600 -o "$dest.tmp" "$DEVLAB_SHOP_URL" || { rm -f "$dest.tmp"; return 1; }
-    if ! echo "$DEVLAB_SHOP_SHA256  $dest.tmp" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    if ! devlab_shop_jar_ok "$dest.tmp"; then
       rm -f "$dest.tmp"
       echo "shop.jar download is corrupt (SHA-256 mismatch)." >&2
       return 1

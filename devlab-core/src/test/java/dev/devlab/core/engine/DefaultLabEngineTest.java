@@ -403,6 +403,15 @@ class DefaultLabEngineTest {
   }
 
   @Test
+  void start_warnsAboutTheSlowFirstStart_onlyWhenAVmIsCreated() {
+    Job first = run(engine.start(LAB));
+    Job second = run(engine.start(LAB));
+
+    assertThat(jobs.lines(first.id())).containsOnlyOnce(DefaultLabEngine.firstStart("lab1"));
+    assertThat(jobs.lines(second.id())).noneMatch(l -> l.startsWith("First start of"));
+  }
+
+  @Test
   void start_multiVm_countsTheVms_whileCreatingThem() {
     twoVmLab();
 
