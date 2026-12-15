@@ -1,0 +1,13 @@
+#cloud-config
+# Module 4 Kubernetes VM (k8s): Docker Engine (D27), k3d and kubectl, a local registry with every
+# image the labs use (D37), and a running three-node cluster (D35), all part of the `clean`
+# snapshot (D36). Merged after base-cloud-init.yaml; runcmd runs after the base packages, and Start
+# waits for it. Any failed step fails cloud-init, so a VM never silently lacks a part.
+# HOME: cloud-init's runcmd may not set it, and docker, k3d and kubectl keep their config there.
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/k8s.sh &&
+      devlab_k8s_provision

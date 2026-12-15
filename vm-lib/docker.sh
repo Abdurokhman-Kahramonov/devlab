@@ -126,9 +126,17 @@ devlab_docker_install() {
 # ---------------------------------------------------------------------------------------------
 # Images
 
-# devlab_docker_images: the pinned list, one "<tag> <digest>" per line.
+# devlab_docker_images [tag...]: the pinned list, one "<tag> <digest>" per line; with tags, only
+# those (the k8s VM needs some of them). Fails for a tag that isn't pinned.
 devlab_docker_images() {
-  printf '%s\n' "${DEVLAB_DOCKER_IMAGES[@]}"
+  local tag
+  if [ $# -eq 0 ]; then
+    printf '%s\n' "${DEVLAB_DOCKER_IMAGES[@]}"
+    return
+  fi
+  for tag in "$@"; do
+    printf '%s\n' "${DEVLAB_DOCKER_IMAGES[@]}" | grep -F -- "$tag " || return 1
+  done
 }
 
 # devlab_docker_fetch <registry/name@digest>: `docker pull` that gives up when the download
@@ -169,13 +177,15 @@ devlab_docker_fetch() {
   wait "$pid"
 }
 
-# devlab_docker_pull <name:tag> <sha256:index digest>
+# devlab_docker_pull <name:tag> <sha256:index digest> [source repository...]
+# Source repositories (e.g. ghcr.io/k3s-io/k3s) are for images that aren't Docker Official Images.
 # Pulls name@digest (Docker Hub, else ECR Public; a digest is the same content wherever it comes
 # from), tags it name:tag and removes the extra by-digest name. Does nothing when name:tag already
 # is that image, and only re-tags (no network) when the image is still there under another name.
 # Fails, leaving no tag, if neither registry has the digest.
 devlab_docker_pull() {
   local ref=$1 digest=$2 name src="" repo attempt
+  local -a repos=("${@:3}")
   name=${ref%:*}
   if [ "$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)" = "$digest" ]; then
     return 0
@@ -187,16 +197,19 @@ devlab_docker_pull() {
     return
   fi
   for attempt in 1 2 3; do
-    for repo in "${DEVLAB_DOCKER_REGISTRIES[@]}"; do
-      if devlab_docker_fetch "$repo/$name@$digest"; then
-        src="$repo/$name@$digest"
+    if [ $# -le 2 ]; then
+      repos=("${DEVLAB_DOCKER_REGISTRIES[0]}/$name" "${DEVLAB_DOCKER_REGISTRIES[1]}/$name")
+    fi
+    for repo in "${repos[@]}"; do
+      if devlab_docker_fetch "$repo@$digest"; then
+        src="$repo@$digest"
         break 2
       fi
       # The first-choice registry failed or crawled: this loop still tries the other one next
       # (the list was expanded before the swap), and later pulls in the same shell start with
       # the other one (cloud-init pulls all 8 images in one shell), so a slow Docker Hub costs
       # one stall window, not one per image.
-      if [ "$repo" = "${DEVLAB_DOCKER_REGISTRIES[0]}" ]; then
+      if [ "$repo" = "${DEVLAB_DOCKER_REGISTRIES[0]}/$name" ]; then
         DEVLAB_DOCKER_REGISTRIES=("${DEVLAB_DOCKER_REGISTRIES[1]}" "${DEVLAB_DOCKER_REGISTRIES[0]}")
       fi
     done
@@ -206,7 +219,7 @@ devlab_docker_pull() {
     fi
   done
   if [ -z "$src" ]; then
-    echo "devlab: could not pull $ref ($digest) from Docker Hub or ECR Public" >&2
+    echo "devlab: could not pull $ref ($digest) from any of its registries" >&2
     return 1
   fi
   docker tag "$src" "$ref" || return 1
@@ -221,14 +234,17 @@ devlab_docker_pull() {
   [ "$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)" = "$digest" ]
 }
 
-# devlab_docker_pull_all: every pinned image (cloud-init, and setups after devlab_docker_reset).
+# devlab_docker_pull_all [tag...]: every pinned image, or only those tags (cloud-init, and setups
+# after devlab_docker_reset).
 # One that fails doesn't stop the others (a moved tag can still be put back from local content);
 # returns 1 at the end if any failed.
+# shellcheck disable=SC2120 # k8s.sh passes tags
 devlab_docker_pull_all() {
-  local ref digest failed=0
+  local ref digest list failed=0
+  list=$(devlab_docker_images "$@") || return 1
   while read -r ref digest; do
     devlab_docker_pull "$ref" "$digest" || failed=1
-  done < <(devlab_docker_images)
+  done <<<"$list"
   [ "$failed" = 0 ] || return 1
   echo "devlab: base images ready"
 }
@@ -256,6 +272,7 @@ devlab_docker_reset() {
   docker buildx rm --all-inactive --force >/dev/null 2>&1 || true
   # Pinned tags first: one the learner moved goes back to the pinned image while that image still
   # has another name (no download). Failures here are retried by the pull at the end.
+  # shellcheck disable=SC2119 # no tags: all of them
   devlab_docker_pull_all >/dev/null 2>&1 || true
   # By-digest names ("nginx@sha256:..."): ctr removes exactly that one name. `docker image rm`
   # of such a name would also untag every tag on the same image, pinned ones included.
@@ -279,6 +296,7 @@ devlab_docker_reset() {
     fi
   done < <(docker image ls -a --no-trunc --format '{{.ID}} {{.Repository}} {{.Tag}}' 2>/dev/null)
   docker builder prune -a -f >/dev/null 2>&1 || true
+  # shellcheck disable=SC2119
   devlab_docker_pull_all >/dev/null || return 1
   # The result: exactly the pinned tags, each on its pinned digest, and no other image.
   have=$(docker image ls -a --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}') || return 1

@@ -204,6 +204,42 @@ module; no TLS/cert-manager; README shows `kubectl` in full, the tutorial mentio
 - Versions older than three weeks at release time are re-checked in step 10 (a k3s 1.37.4 release
   candidate is already out).
 
+## Spike results (step 4)
+
+Run 2026-12-15 on the main Windows dev machine (Windows 11 Pro, 32 GB RAM, Multipass 1.17.0, HCS) in
+a throwaway VM `k8s-spike` (4 CPU / 4 GB / 25 GB, the helpers copied in), deleted afterwards.
+
+- **(a) Memory (D34 holds).** Idle cluster: 1.4 GB used, 2.5 GB available. PostgreSQL + one shop:
+  1.8 GB used. Four shop replicas (320-330 MiB each) + PostgreSQL + k6 at 1400 requests/s: lowest
+  available 992 MB, no OOM kill. That is about 2.9 GB in use, so a 3 GB VM has no room left and was
+  not tried.
+- **(b) The cluster comes back (D36 holds), with one fix.** Docker gives containers addresses in
+  start order, so every boot shuffled the nodes' IPs: ready after 45, 122 and 177 s. With each
+  container's address pinned (`devlab_k8s_pin_addresses`; the registry outside Docker's pool): 30-35 s
+  in 6 of 6 boots (four after stop/start, two after a restore), and 29-35 s in 5 of 5 with an
+  earlier variant of the pinning. Pinning only the nodes
+  isn't enough: the registry then took the control plane's address once and the cluster stayed down.
+  Creating a cluster takes 70-75 s, so using the one in `clean` is also the faster way.
+- **(d) Versions and images (D35, D37 hold).** k3d 5.9.0 + k3s 1.37.3 + Docker 29.10.1 work. Images
+  pulled by digest push with `--platform`. Docker allows plain HTTP for the exact name `localhost`
+  only, so devlab pushes to `localhost:5000`; the nodes use `registry.localhost:5000`. With outbound
+  ports 80/443 rejected, hello, nginx, alpine, PostgreSQL and k6 all start (hello: 13 s), and a wrong
+  tag gives a clean "not found" in the events, offline too.
+- **(e) Gateway (D39 holds).** The provider is on through `HelmChartConfig`; k3s creates GatewayClass
+  `traefik` and Gateway `kube-system/traefik-gateway`. A 90/10 HTTPRoute sent exactly 20 of 200
+  requests to the second backend, the header rule 20 of 20; an unknown host gets 404.
+- **(f) Times for the checks.** HPA: first CPU value 39 s after creation; under load 1 -> 2 replicas
+  after 29 s, 4 ready after 61 s. A frozen JVM (`SIGSTOP` from the VM): not ready after 9 s, restarted
+  after 46 s (a frozen process ignores SIGTERM, so the 30 s grace period passes first), ready again
+  after 66 s. Check timeouts of 240 s fit.
+- **(g) Quota.** A server-side dry run is refused with "exceeded quota". The nodes' network is
+  172.28.0.0/16, pods 10.42.0.0/16, services 10.43.0.0/16; no overlap with Multipass.
+- The broken hello 1.2 stalls a rollout as intended: its pod runs but never gets ready, the three old
+  pods keep serving.
+- Good to know for the labs: after `set image`, `rollout undo` on an applied Deployment prints a
+  warning that the next `kubectl apply` may behave unexpectedly; 4.3 teaches editing the file and
+  applying it. `kubectl get events -A` shows a "node has been rebooted" warning per VM start.
+
 Sources: [k3d releases](https://github.com/k3d-io/k3d/releases),
 [k3s release channels](https://update.k3s.io/v1-release/channels),
 [k3s networking and Gateway API](https://docs.k3s.io/networking/networking-services),
