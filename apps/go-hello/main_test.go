@@ -10,16 +10,24 @@ import (
 func get(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	newMux("lab1").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	newMux(appName(), "lab1").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
 }
 
 func TestRoot(t *testing.T) {
+	t.Setenv("APP_VERSION", "")
 	rec := get(t, "/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	if got := rec.Body.String(); got != "Hello from go-hello on lab1\n" {
+		t.Fatalf("body = %q", got)
+	}
+}
+
+func TestRootNamesTheVersion(t *testing.T) {
+	t.Setenv("APP_VERSION", "1.1")
+	if got := get(t, "/").Body.String(); got != "Hello from go-hello 1.1 on lab1\n" {
 		t.Fatalf("body = %q", got)
 	}
 }
