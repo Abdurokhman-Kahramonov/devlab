@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report
+  namespace: prod
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report
+  template:
+    metadata:
+      labels:
+        app: report
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: report
+          image: alpine:3.25
+          command: ["sh", "-c", "while :; do echo \"$(date) report written\"; sleep 60; done"]
+          resources:
+            requests:
+              cpu: "50"
+              memory: 32Mi
+            limits:
+              memory: 64Mi

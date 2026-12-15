@@ -157,6 +157,10 @@ job only if it passes 60 minutes (as D33).
    *Done when (5–9, each):* cycle green locally and in CI; lint + shellcheck green; tutorial `run`
    blocks exit 0 as `learner`; Check twice gives the same result and leaves nothing behind; setup
    on a solved VM gives the starting state; the wrong solutions below fail only their own lines.
+   *Status (2026-12-16), steps 5–9:* done. All nine labs pass the full cycle in labs-e2e
+   ([run](https://github.com/Abdurokhman-Kahramonov/devlab/actions/runs/49625742993), 52 min, so no
+   split is needed, D42) and on Windows (9 of 9, 33 min); every tutorial command was run as
+   `learner`, and the wrong solutions fail only their own lines.
 10. **Release v0.4**: version, README (Module 4, hardware), release notes, 4.2/4.6/4.9 by hand with
     the packaged app on Windows, security review, tag.
 
