@@ -1,0 +1,21 @@
+id: 4.5-config-secrets
+module: 4
+order: 5
+title:
+  en: Settings, passwords and a database
+  uz: Sozlamalar, parollar va ma'lumotlar bazasi
+difficulty: medium
+minutes: 40
+requires: [4.4-probes, 2.7-postgres-remote]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 420
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [kubernetes, configmap, secret, statefulset, postgresql]

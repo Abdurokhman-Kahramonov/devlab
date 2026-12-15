@@ -1,0 +1,41 @@
+# 20 customers who ask for the product list again and again, for two minutes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: load
+data:
+  load.js: |
+    import http from 'k6/http';
+    export const options = { vus: 20, duration: '120s' };
+    export default function () {
+      // A new connection each time; an open one would keep going to the same pod.
+      http.get('http://shop/api/products', { headers: { Connection: 'close' } });
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: load
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:2.4.0
+          args: ["run", "--quiet", "/scripts/load.js"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: load
