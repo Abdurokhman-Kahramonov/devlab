@@ -1,0 +1,24 @@
+# For the tutorial of lab 4.8.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo
+  template:
+    metadata:
+      labels:
+        app: demo
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: demo
+          image: alpine:3.25
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 16Mi
