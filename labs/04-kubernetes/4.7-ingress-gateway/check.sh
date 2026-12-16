@@ -36,6 +36,8 @@ check "the HTTPRoute hello is for hello.lab.internal, and the Gateway has accept
       and any(.conditions[]; .type == \"Accepted\" and .status == \"True\")
       and any(.conditions[]; .type == \"ResolvedRefs\" and .status == \"True\"))"'
 retry "hello.lab.internal answers from hello" 10 'ask hello.lab.internal | grep -q "^Hello from go-hello"'
+check "hello.lab.internal/health answers too (all paths go to hello)" \
+  'ask hello.lab.internal/health | grep -q UP'
 
 ANSWERS=$(for _ in $(seq 200); do ask hello.lab.internal; done)
 OLD=$(grep -c '^Hello from go-hello 1\.0 on hello-' <<<"$ANSWERS")

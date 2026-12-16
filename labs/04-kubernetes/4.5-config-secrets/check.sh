@@ -7,16 +7,22 @@ source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/k8s.sh
 devlab_k8s_check_trap
-ORDER=""
 # Leave nothing behind, also when the check is interrupted: it buys one sticker pack and brings it
-# back. PostgreSQL may be on its way back at that moment.
+# back. PostgreSQL may be on its way back at that moment. The file is for a check that was killed:
+# the next one does it.
+RECEIPT=/var/lib/devlab/4.5-config-secrets/order
+ORDER=$(cat "$RECEIPT" 2>/dev/null)
 bring_back() {
   if [ -n "$ORDER" ]; then
     kubectl -n default rollout status statefulset/postgres --timeout=60s >/dev/null 2>&1
     sql "with gone as (delete from orders where id = $ORDER returning quantity)
-      update products set stock = stock + gone.quantity from gone where id = 2" >/dev/null 2>&1
+      update products set stock = stock + gone.quantity from gone where id = 2" >/dev/null 2>&1 &&
+      rm -f "$RECEIPT"
   fi
 }
+sql() { kubectl -n default exec postgres-0 -- psql -U shop -d shop -qtA -c "$1"; }
+bring_back
+ORDER=""
 trap 'bring_back; devlab_k8s_check_cleanup' EXIT
 
 PASSWORD=$(cat /var/lib/devlab/4.5-config-secrets/password 2>/dev/null)
@@ -82,7 +88,6 @@ running() {
     and all(.[]; .status.observedGeneration == .metadata.generation and .status.replicas == .spec.replicas
       and .status.updatedReplicas == .spec.replicas and .status.readyReplicas == .spec.replicas)'
 }
-sql() { kubectl -n default exec postgres-0 -- psql -U shop -d shop -qtA -c "$1"; }
 export -f running sql
 retry "the shop and PostgreSQL are running and ready" 90 'running'
 
@@ -92,6 +97,7 @@ if running >/dev/null 2>&1 && CLIENT=$(devlab_k8s_client); then
     --header 'Content-Type: application/json' --post-data '{"productId":2,"quantity":1}' \
     http://shop/api/orders 2>/dev/null | jq -r '.id // empty' 2>/dev/null)
 fi
+if [ -n "$ORDER" ]; then echo "$ORDER" >"$RECEIPT"; fi
 export CLIENT ORDER
 IN_DB=no
 if [ -n "$ORDER" ] && [ "$(sql "select quantity from orders where id = $ORDER" 2>/dev/null)" = 1 ]; then

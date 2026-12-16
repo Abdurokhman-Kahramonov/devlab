@@ -71,7 +71,7 @@ fi
 
 check "the files in ~/k8s match the cluster (kubectl diff -f ~/k8s/ shows nothing)" '
   ls "$FILES"/*.yaml "$FILES"/*.yml 2>/dev/null | grep -q . || exit 1
-  grep -hE "^kind:" "$FILES"/*.y*ml | grep -q Deployment || exit 1
-  grep -hE "^kind:" "$FILES"/*.y*ml | grep -q Service || exit 1
+  grep -qE "^[ -]*kind: *Deployment" "$FILES"/*.y*ml || exit 1
+  grep -qE "^[ -]*kind: *Service" "$FILES"/*.y*ml || exit 1
   kubectl -n default diff -f "$FILES"'
 finish

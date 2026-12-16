@@ -18,7 +18,7 @@ In the namespace `default`, best from files in `~/k8s/`:
 
 1. An **Ingress** named **`shop`** (class `traefik`): all requests for the host
    **`shop.lab.internal`**, whatever the path, go to the Service `shop`, port 80.
-2. An **HTTPRoute** named **`hello`** for the host **`hello.lab.internal`**, attached to the
+2. An **HTTPRoute** named **`hello`** for the host **`hello.lab.internal`** and all its paths, attached to the
    Gateway **`traefik-gateway`** in the namespace **`kube-system`**:
    - **90 %** of the requests go to the Service `hello`, **10 %** to `hello-next` (both port 80), so
      a few customers try the new version first;

@@ -269,6 +269,16 @@ a throwaway VM `k8s-spike` (4 CPU / 4 GB / 25 GB, the helpers copied in), delete
   warning that the next `kubectl apply` may behave unexpectedly; 4.3 teaches editing the file and
   applying it. `kubectl get events -A` shows a "node has been rebooted" warning per VM start.
 
+## Review of 2026-12-16
+After the release of v0.5.0, the agents code-reviewer, security-reviewer and tester went through this
+module. Fixed since then:
+- **Wrong solutions that passed**: 4.5 with a wrong key of the right Secret, 4.7 with an Ingress or
+  HTTPRoute that serves only `/`, 4.9 with a shop that keeps its orders in memory.
+- **Correct solutions that failed**: 4.2 with files of `kind: List`, 4.4 with slow but allowed probes,
+  4.9 with a finished test pod of the learner in `prod`.
+- **4.5**: an interrupted check left its order in the learner's database; the next check now takes it
+  back.
+
 Sources: [k3d releases](https://github.com/k3d-io/k3d/releases),
 [k3s release channels](https://update.k3s.io/v1-release/channels),
 [k3s networking and Gateway API](https://docs.k3s.io/networking/networking-services),
