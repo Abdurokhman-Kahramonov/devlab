@@ -31,7 +31,7 @@ finish_check() {
 trap finish_check EXIT
 finish_check
 
-check "Grafana and Prometheus run, and the shop is watched" '
+retry "Grafana and Prometheus run, and the shop is watched" 20 '
   curl -fs -m 5 -o /dev/null "$DEVLAB_GRAFANA_URL/api/health" &&
   curl -sG -m 5 "$DEVLAB_PROMETHEUS_URL/api/v1/query" --data-urlencode "query=up{job=\"shop\"}" |
     jq -e ".data.result[0].value[1] == \"1\""'

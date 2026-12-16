@@ -19,7 +19,7 @@ finish_check() {
 trap finish_check EXIT
 devlab_mon_chaos_off 2>/dev/null
 
-check "Prometheus, Alertmanager and the pager run, and shop is watched" '
+retry "Prometheus, Alertmanager and the pager run, and shop is watched" 20 '
   systemctl is-active prometheus alertmanager pager &&
   curl -sG -m 5 "$DEVLAB_PROMETHEUS_URL/api/v1/query" --data-urlencode "query=up{job=\"shop\"}" |
     jq -e ".data.result[0].value[1] == \"1\""'

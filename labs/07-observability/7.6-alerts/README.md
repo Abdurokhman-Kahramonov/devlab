@@ -40,7 +40,8 @@ its answers fail, and `curl -X POST http://127.0.0.1:8080/chaos/reset` ends it.
 - Real errors arrive on `/page` within a minute, and a second message says **resolved** when they are over.
 - Two alerts of the same severity arrive together, and a ticket doesn't ring the phone.
 
-The check makes real errors and waits for the messages, so it takes **one to two minutes**.
+The check makes real errors and waits for the messages, so it takes **one to two minutes**. It also sends test
+alerts of its own, called `CheckA`, `CheckB` and `CheckC`; you will find them among the messages.
 
 ## Commands you'll use
 `sudo nano`, `promtool check rules`, `promtool check config`, `amtool check-config`,
