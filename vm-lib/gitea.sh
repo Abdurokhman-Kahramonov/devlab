@@ -49,9 +49,16 @@ DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 devlab_go_install() {
   local arch sha dir
   arch=$(dpkg --print-architecture) || return 1
-  sha=DEVLAB_GO_SHA256_$arch
+  case "$arch" in
+  amd64) sha=$DEVLAB_GO_SHA256_amd64 ;;
+  arm64) sha=$DEVLAB_GO_SHA256_arm64 ;;
+  *)
+    echo "devlab: no Go for $arch" >&2
+    return 1
+    ;;
+  esac
   dir=$(mktemp -d) || return 1
-  devlab_k8s_fetch "https://go.dev/dl/go$DEVLAB_GO_VERSION.linux-$arch.tar.gz" "${!sha}" "$dir/go.tar.gz" || return 1
+  devlab_k8s_fetch "https://go.dev/dl/go$DEVLAB_GO_VERSION.linux-$arch.tar.gz" "$sha" "$dir/go.tar.gz" || return 1
   rm -rf /usr/local/go
   tar -C /usr/local --no-same-owner -xzf "$dir/go.tar.gz" || return 1
   ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/ || return 1

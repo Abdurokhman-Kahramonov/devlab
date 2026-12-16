@@ -54,11 +54,18 @@ devlab_gitlab_fetch() {
 devlab_gitlab_install() {
   local arch sha deb=/var/cache/devlab/gitlab-ce.deb
   arch=$(dpkg --print-architecture) || return 1
-  sha=DEVLAB_GITLAB_SHA256_$arch
+  case "$arch" in
+  amd64) sha=$DEVLAB_GITLAB_SHA256_amd64 ;;
+  arm64) sha=$DEVLAB_GITLAB_SHA256_arm64 ;;
+  *)
+    echo "devlab: no GitLab for $arch" >&2
+    return 1
+    ;;
+  esac
   install -d -m 755 "${deb%/*}" || return 1
   install -d -m 700 "$DEVLAB_GITLAB_STATE" || return 1
   devlab_gitlab_fetch "https://packages.gitlab.com/gitlab/gitlab-ce/ubuntu/noble/pool/main/g/gitlab-ce/gitlab-ce_${DEVLAB_GITLAB_VERSION}_$arch.deb" \
-    "${!sha}" "$deb" || return 1
+    "$sha" "$deb" || return 1
   (umask 077 && openssl rand -hex 20 >"$DEVLAB_GITLAB_STATE/root-password") || return 1
   install -d -m 775 /etc/gitlab || return 1
   # Settings for little memory: https://docs.gitlab.com/omnibus/settings/memory_constrained_envs/
@@ -164,9 +171,16 @@ devlab_gitlab_git() {
 devlab_gitlab_runner() {
   local arch sha token
   arch=$(dpkg --print-architecture) || return 1
-  sha=DEVLAB_GITLAB_RUNNER_SHA256_$arch
+  case "$arch" in
+  amd64) sha=$DEVLAB_GITLAB_RUNNER_SHA256_amd64 ;;
+  arm64) sha=$DEVLAB_GITLAB_RUNNER_SHA256_arm64 ;;
+  *)
+    echo "devlab: no GitLab runner for $arch" >&2
+    return 1
+    ;;
+  esac
   devlab_k8s_fetch "https://gitlab-runner-downloads.s3.amazonaws.com/v$DEVLAB_GITLAB_RUNNER_VERSION/binaries/gitlab-runner-linux-$arch" \
-    "${!sha}" /usr/local/bin/gitlab-runner || return 1
+    "$sha" /usr/local/bin/gitlab-runner || return 1
   chmod 755 /usr/local/bin/gitlab-runner || return 1
   # An empty skeleton: Ubuntu's .bash_logout ends jobs of this executor with an error.
   id gitlab-runner &>/dev/null || useradd --system --create-home --skel /dev/null \
