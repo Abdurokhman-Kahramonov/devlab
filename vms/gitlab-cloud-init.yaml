@@ -1,0 +1,11 @@
+#cloud-config
+# Module 5 GitLab VM (gitlab, D45): GitLab CE with one runner, Go, and the place that lab 5.6 deploys
+# to, all part of the `clean` snapshot. Merged after base-cloud-init.yaml; runcmd runs after the base
+# packages, and Start waits for it. Any failed step fails cloud-init.
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/gitlab.sh &&
+      devlab_gitlab_provision

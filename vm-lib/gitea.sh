@@ -45,18 +45,38 @@ DEVLAB_GITEA_STATE=/var/lib/devlab/gitea
 # the learner's own computer.
 DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 
+# devlab_go_install: Go in /usr/local (the VM `gitlab` uses it too).
+devlab_go_install() {
+  local arch sha dir
+  arch=$(dpkg --print-architecture) || return 1
+  case "$arch" in
+  amd64) sha=$DEVLAB_GO_SHA256_amd64 ;;
+  arm64) sha=$DEVLAB_GO_SHA256_arm64 ;;
+  *)
+    echo "devlab: no Go for $arch" >&2
+    return 1
+    ;;
+  esac
+  dir=$(mktemp -d) || return 1
+  devlab_k8s_fetch "https://go.dev/dl/go$DEVLAB_GO_VERSION.linux-$arch.tar.gz" "$sha" "$dir/go.tar.gz" || return 1
+  rm -rf /usr/local/go
+  tar -C /usr/local --no-same-owner -xzf "$dir/go.tar.gz" || return 1
+  ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/ || return 1
+  rm -rf "$dir"
+}
+
 # devlab_ci_tools: Gitea, its runner, Go and Node.js in /usr/local.
 devlab_ci_tools() {
-  local arch node_arch dir gitea_sha runner_sha go_sha node_sha
+  local arch node_arch dir gitea_sha runner_sha node_sha
   arch=$(dpkg --print-architecture) || return 1
   case "$arch" in
   amd64)
     node_arch=x64 gitea_sha=$DEVLAB_GITEA_SHA256_amd64 runner_sha=$DEVLAB_RUNNER_SHA256_amd64
-    go_sha=$DEVLAB_GO_SHA256_amd64 node_sha=$DEVLAB_NODE_SHA256_amd64
+    node_sha=$DEVLAB_NODE_SHA256_amd64
     ;;
   arm64)
     node_arch=arm64 gitea_sha=$DEVLAB_GITEA_SHA256_arm64 runner_sha=$DEVLAB_RUNNER_SHA256_arm64
-    go_sha=$DEVLAB_GO_SHA256_arm64 node_sha=$DEVLAB_NODE_SHA256_arm64
+    node_sha=$DEVLAB_NODE_SHA256_arm64
     ;;
   *)
     echo "devlab: no Gitea build for $arch" >&2
@@ -69,17 +89,15 @@ devlab_ci_tools() {
     "$gitea_sha" "$dir/gitea" || return 1
   devlab_k8s_fetch "https://gitea.com/gitea/runner/releases/download/v$DEVLAB_RUNNER_VERSION/gitea-runner-$DEVLAB_RUNNER_VERSION-linux-$arch" \
     "$runner_sha" "$dir/gitea-runner" || return 1
-  devlab_k8s_fetch "https://go.dev/dl/go$DEVLAB_GO_VERSION.linux-$arch.tar.gz" \
-    "$go_sha" "$dir/go.tar.gz" || return 1
   devlab_k8s_fetch "https://nodejs.org/dist/v$DEVLAB_NODE_VERSION/node-v$DEVLAB_NODE_VERSION-linux-$node_arch.tar.xz" \
     "$node_sha" "$dir/node.tar.xz" || return 1
   install -m 755 "$dir/gitea" "$dir/gitea-runner" /usr/local/bin/ || return 1
-  rm -rf /usr/local/go /usr/local/lib/nodejs
-  tar -C /usr/local --no-same-owner -xzf "$dir/go.tar.gz" || return 1
+  rm -rf /usr/local/lib/nodejs
   install -d -m 755 /usr/local/lib/nodejs || return 1
   tar -C /usr/local/lib/nodejs --no-same-owner --strip-components=1 -xJf "$dir/node.tar.xz" || return 1
-  ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/lib/nodejs/bin/node /usr/local/bin/ || return 1
+  ln -sf /usr/local/lib/nodejs/bin/node /usr/local/bin/ || return 1
   rm -rf "$dir"
+  devlab_go_install
 }
 
 # devlab_gitea <args...>: Gitea's own command line, as its user.
