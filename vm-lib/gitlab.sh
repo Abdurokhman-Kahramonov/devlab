@@ -20,7 +20,7 @@ DEVLAB_GITLAB_STATE=/var/lib/devlab/gitlab
 DEVLAB_GITLAB_PROJECT=acme%2Fhello
 export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 
-# GitLab's own nginx gets the rule of devlab_guard (gitea.sh, D51). In gitlab.rb's '...', a backslash
+# GitLab's own nginx gets the rule of devlab_guard (guard.sh, D51). In gitlab.rb's '...', a backslash
 # before a digit stays as it is.
 DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'set \$who \"\$remote_addr \$server_addr \$host\"; if (\$who !~ \"$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS\") { return 403; }'"
 
