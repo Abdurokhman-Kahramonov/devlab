@@ -1,6 +1,7 @@
 #cloud-config
 # Module 5 CI/CD VM (ci): Gitea with Gitea Actions and a runner (D43, D46), Docker Engine (D27), Go,
-# and a one-node Kubernetes cluster to deploy to (D44), all part of the `clean` snapshot. Merged
+# a one-node Kubernetes cluster to deploy to (D44), and Jenkins, which only runs in 5.5: all part of
+# the `clean` snapshot. Merged
 # after base-cloud-init.yaml; runcmd runs after the base packages, and Start waits for it. Any
 # failed step fails cloud-init, so a VM never silently lacks a part.
 # HOME: cloud-init's runcmd may not set it, and docker, k3d and kubectl keep their config there.
@@ -9,5 +10,6 @@ runcmd:
     - -c
     - >-
       export HOME=/root &&
-      source /opt/devlab/lib/gitea.sh &&
-      devlab_ci_provision
+      source /opt/devlab/lib/jenkins.sh &&
+      devlab_ci_provision &&
+      devlab_jenkins_install

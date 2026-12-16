@@ -1,0 +1,11 @@
+pipeline {
+  agent any
+  stages {
+    stage('Look') {
+      steps {
+        sh 'ls'
+        echo "Commit ${env.GIT_COMMIT}, build ${env.BUILD_NUMBER}"
+      }
+    }
+  }
+}

@@ -402,7 +402,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
 - Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
-- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`) in `/opt/devlab/lib/`.
+- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`, from Module 5 `gitea.sh`, `hello-repo.sh`, `jenkins.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
@@ -414,7 +414,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | 2 | `lb`, `web1`, `web2`, `db` | `standard` (follows Settings), at most 3 per lab (D19) | `web-cache-cloud-init.yaml`, `lb-cache-cloud-init.yaml`, `db-cache-cloud-init.yaml`: pre-download the module's packages into the apt cache, so they are part of `clean` (D21) |
 | 3 | `docker` | fixed `{ cpus: 2, memory: 2G, disk: 20G }` on both profiles (D26) | `docker-cloud-init.yaml`: Docker Engine from Docker's apt repo, pinned (D27), and the module's base images pre-pulled by digest (D28), so both are part of `clean` |
 | 4 | `k8s` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D34) | `k8s-cloud-init.yaml`: Docker Engine (D27), k3d + kubectl, a three-node cluster (D35, D36) and a local registry holding every image the labs use (D37), all part of `clean` |
-| 5 | `ci` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D44) | `ci-cloud-init.yaml`: Gitea with Gitea Actions and its runner (D43, D46), Docker Engine (D27), Go, and a one-node k3d cluster, all part of `clean` |
+| 5 | `ci` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D44) | `ci-cloud-init.yaml`: Gitea with Gitea Actions and its runner (D43, D46), Docker Engine (D27), Go, a one-node k3d cluster, and Jenkins (started only by 5.5), all part of `clean` |
 | 5 | `gitlab` (5.6 only) | fixed `{ cpus: 4, memory: 6G, disk: 30G }` (D45) | `gitlab-cloud-init.yaml`: GitLab CE set up for little memory, and GitLab Runner |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
