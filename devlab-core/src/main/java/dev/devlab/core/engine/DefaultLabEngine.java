@@ -503,6 +503,7 @@ public final class DefaultLabEngine implements LabEngine {
         d.remote().exec(name, "cloud-init status --wait", CLOUD_INIT_TIMEOUT, log.prefixed("  "));
     // Exit code 2 means "done, with recoverable warnings" (e.g. a deprecated key); that's fine.
     if (r.timedOut() || (r.exitCode() != 0 && r.exitCode() != 2)) {
+      showFirstBootLog(name, log);
       throw new LabFailedException(
           "VM " + name + " did not finish its first-boot setup. Click Reset to recreate it.");
     }
@@ -515,6 +516,21 @@ public final class DefaultLabEngine implements LabEngine {
             "Snapshots are not available with this VM driver; Reset will recreate VMs instead (slower).");
       }
       d.vms().start(name, log);
+    }
+  }
+
+  /** Why a first boot failed, e.g. which download: the next Reset deletes the VM with its log. */
+  private void showFirstBootLog(String name, LogSink log) {
+    log.line("The last lines of its first boot:");
+    try {
+      d.remote()
+          .exec(
+              name,
+              "tail -n 25 /var/log/cloud-init-output.log",
+              Duration.ofSeconds(30),
+              log.prefixed("  "));
+    } catch (SshException e) {
+      log.line("  " + e.getMessage());
     }
   }
 

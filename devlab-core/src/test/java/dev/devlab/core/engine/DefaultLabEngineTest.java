@@ -252,10 +252,14 @@ class DefaultLabEngineTest {
   }
 
   @Test
-  void cloudInitFailure_failsJob() {
+  void cloudInitFailure_failsJob_andShowsWhy() {
     remote.respond("cloud-init status", 1, "status: error");
+    remote.respond("cloud-init-output.log", 0, "curl: (28) timed out");
 
-    assertThat(run(engine.start(LAB)).message()).contains("did not finish its first-boot setup");
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.message()).contains("did not finish its first-boot setup");
+    assertThat(jobs.lines(done.id())).contains("  curl: (28) timed out");
   }
 
   @Test

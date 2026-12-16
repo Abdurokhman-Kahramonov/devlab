@@ -41,7 +41,7 @@ devlab_apps_fetch() {
   fi
   echo "Downloading $name ($release)..."
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
-    --max-time 300 -o "$dest.tmp" "$DEVLAB_APPS_BASE_URL/$release/$name" || {
+    --speed-limit 1000 --speed-time 60 --max-time 300 -o "$dest.tmp" "$DEVLAB_APPS_BASE_URL/$release/$name" || {
     rm -f "$dest.tmp"
     return 1
   }
