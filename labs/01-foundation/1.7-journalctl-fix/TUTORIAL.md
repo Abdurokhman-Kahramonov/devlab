@@ -2,7 +2,7 @@ When a service won't start, guessing wastes time. The program almost always **sa
 in its **logs**. In this lesson you learn to find and read a service's logs, and to spot the most
 common kinds of errors.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Logs and the journal
 

@@ -3,7 +3,7 @@ out over HTTP. In this lesson you run a practice registry on port 5001, push a t
 and read what it stores through its HTTP API. The shop and the real registry on port 5000 are
 your task afterwards.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A registry in a container
 

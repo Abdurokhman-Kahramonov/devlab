@@ -3,7 +3,7 @@ nobody uses, ports anyone can reach. In this lesson you find out which settings 
 test settings before they go live, see what a new SSH connection is offered, and prepare firewall
 rules without switching the firewall on yet.
 
-Press **Run it** to try each command in the terminal on the right. Nothing here changes the
+Press **Run it** to try each command in the terminal. Nothing here changes the
 machine's SSH or firewall: you try settings in practice files in your home folder.
 
 ## What sshd really uses

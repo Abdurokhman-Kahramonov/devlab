@@ -4,7 +4,7 @@ nothing behind when you remove it. In this lesson you run, inspect, limit and re
 publish a port and keep data in a volume. The practice uses names like `demo` and port 8081, so
 the real task (`web`, port 8080) stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Images and containers
 

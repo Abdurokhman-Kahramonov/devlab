@@ -4,7 +4,7 @@ passwords in **Secrets**. In this lesson you create both, hand them to an app, a
 database keeps its data. The practice uses names that start with `demo`, so the real task stays
 untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## ConfigMap: ordinary settings
 

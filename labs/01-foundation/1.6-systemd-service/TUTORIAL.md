@@ -3,7 +3,7 @@ a crash or a reboot. On Linux, **systemd** does that job: it starts programs at 
 running, and keeps their logs. A program run this way is called a **service**.
 
 In this lesson you build a small practice service and watch systemd look after it. Press **Run it**
-to try each command in the terminal on the right.
+to try each command in the terminal.
 
 ## Services and `systemctl`
 

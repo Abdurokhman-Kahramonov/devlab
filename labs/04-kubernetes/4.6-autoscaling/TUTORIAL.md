@@ -3,7 +3,7 @@ at how busy the pods are, every 15 seconds, and changes their number. In this le
 for a small web server, make it sweat and watch it grow. The practice uses the app `demo` from
 `~/practice/demo.yaml`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## How busy is it?
 

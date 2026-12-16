@@ -5,7 +5,7 @@ Pick a lesson, and devlab gives you real Ubuntu VMs with a terminal in your brow
 task, click **Check**, and see exactly what passed. Break things freely: every lab resets in one
 click.
 
-![The lesson page: task on the left, a terminal into the lab VM on the right](docs/images/lesson.png)
+![The lesson page](docs/images/lesson.png)
 
 **v0.5 covers five modules, 45 labs.**
 
@@ -160,9 +160,9 @@ devlab                                                      # opens devlab in yo
 1. Open devlab. It checks your computer first (Multipass, memory, disk); if something is missing,
    the **Setup** page tells you how to fix it.
 2. On the course map, open **1.1 Find your way around the shell** and read the task.
-3. Click **Start**. The first start downloads the Ubuntu image and creates the VM `lab1`: this takes
+3. Click **Start machine**. The first start downloads the Ubuntu image and creates the VM `lab1`: this takes
    a few minutes once, later starts are much faster.
-4. Use the terminal on the right to do the task. **Hint** shows hints one at a time.
+4. Use the terminal to do the task. **Hint** shows hints one at a time.
 5. Click **Check**. Each requirement shows **PASS** or **FAIL**. Fix what failed and check again.
 6. Messed something up? **Reset** gives you a clean VM with the lab set up again.
 

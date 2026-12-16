@@ -3,7 +3,7 @@ small questions that Kubernetes asks each container, every few seconds, to find 
 is. In this lesson you make probes fail on purpose and watch what happens. The practice uses the
 app `demo` from `~/practice/demo.yaml`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Three questions
 

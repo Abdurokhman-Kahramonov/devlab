@@ -4,7 +4,7 @@ in front. Starting them by hand means long `docker run` lines in the right order
 whole set with one command. In this lesson you build a small practice stack in `~/demo` (nginx on
 port 8081 and Redis); the shop's stack in `~/stack` is your task afterwards.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A compose file
 

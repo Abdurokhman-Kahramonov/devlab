@@ -2,7 +2,7 @@ A **script** is a text file full of commands that the shell runs one after anoth
 and anyone (or a timer like `cron`) can run it again and again. In this lesson you build the pieces
 a careful script needs: arguments, checks, error messages and exit codes.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Your first script
 

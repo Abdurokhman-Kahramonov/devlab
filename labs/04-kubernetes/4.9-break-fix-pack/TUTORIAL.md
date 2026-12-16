@@ -2,7 +2,7 @@ When something doesn't run, Kubernetes nearly always knows why. You only have to
 place. This short lesson is your map for the boss: one way to go from "it's broken" to the cause.
 The practice uses two broken pods, `demo-crash` and `demo-pending`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Always the same four questions
 

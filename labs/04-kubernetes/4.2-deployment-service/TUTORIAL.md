@@ -4,7 +4,7 @@ this lesson you create one, see it heal itself, and put a **Service** in front s
 it. The practice uses the name `demo` and the folder `~/practice`, so the real task stays
 untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## From command to file
 

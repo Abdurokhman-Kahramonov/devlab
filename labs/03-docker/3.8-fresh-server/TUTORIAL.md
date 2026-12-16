@@ -3,7 +3,7 @@ lesson shows how apt decides which software to trust, so you can install Docker 
 a method for finding the faults. Docker is not installed on this VM right now, so the examples use
 Ubuntu's own repository and tools you already know.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## How apt trusts a repository
 

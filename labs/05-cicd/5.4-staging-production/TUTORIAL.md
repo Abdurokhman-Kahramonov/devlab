@@ -4,7 +4,7 @@ lesson you look at such a pair, deploy a version from the command line as a pipe
 write a workflow that waits for a person. The practice is in `~/practice`, the repository
 `learner/practice` and the namespace `practice`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Two environments
 

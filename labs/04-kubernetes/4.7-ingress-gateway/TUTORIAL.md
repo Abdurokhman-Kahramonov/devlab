@@ -4,7 +4,7 @@ app by its host name and path, as nginx did in lab 2.4. In this lesson you open 
 ways. The practice uses the apps `demo-red` and `demo-blue` from `~/practice/`, so the real task
 stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## The front door: Traefik
 

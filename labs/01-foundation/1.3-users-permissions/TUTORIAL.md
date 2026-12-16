@@ -2,7 +2,7 @@ Linux is built for many people sharing one machine. In this lesson you learn how
 you are, how **groups** let people share, and how **permissions** decide who may read, change or
 open each file and folder.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Users and groups
 

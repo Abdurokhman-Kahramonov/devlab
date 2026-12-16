@@ -4,7 +4,7 @@ disk snapshots in their consoles, and devlab's own **Reset** button restores a s
 lab machine. In this lesson you do the same one level down, inside the server, with **LVM**, on a
 practice volume.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Disks, volume groups, volumes
 

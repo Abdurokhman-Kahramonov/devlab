@@ -2,7 +2,7 @@ A full disk is one of the most common problems on a server: programs can't write
 things break in strange ways. In this lesson you learn how to see **how full** a disk is, find
 **what** takes the space, and delete things **safely**.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Disks and `df`
 

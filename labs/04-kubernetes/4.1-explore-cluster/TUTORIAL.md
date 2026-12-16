@@ -4,7 +4,7 @@ this lesson you look around a small cluster with its command-line tool, **`kubec
 namespaces, pods, logs and labels. The practice uses a pod named `demo`, so the real task stays
 untouched.
 
-Press **Run it** to try each command in the terminal on the right. If `kubectl` says *connection
+Press **Run it** to try each command in the terminal. If `kubectl` says *connection
 refused*, the cluster is still starting after the VM did: wait half a minute and try again.
 
 ## Nodes: the machines

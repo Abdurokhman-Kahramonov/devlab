@@ -3,7 +3,7 @@ In this lesson you give a group its own **namespace** with limits, and you learn
 out of service without anybody noticing. The practice uses the namespace `demo-team`, so the real
 task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A namespace per team
 

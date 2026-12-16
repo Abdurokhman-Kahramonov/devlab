@@ -4,7 +4,7 @@ companies use their own, because jobs need more power, a special machine, or a n
 outside may reach. In this lesson you start a runner by hand and see what a job can see. The practice
 is in `~/practice` and the repository `learner/practice`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A job nobody does
 

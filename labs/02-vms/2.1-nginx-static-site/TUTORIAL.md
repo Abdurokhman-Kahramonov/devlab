@@ -3,7 +3,7 @@ back. **nginx** (say "engine-x") is one of the most used web servers in the worl
 you install it, read how it is set up, and publish a small practice site on port 8081, so that
 port 80 stays free for the real task.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Install nginx
 
