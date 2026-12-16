@@ -244,8 +244,10 @@ suggests can end in a conflict if the learner changed the same line of the READM
 
 Gitea, Jenkins and GitLab have a public password and answered to every host name, so a website could
 have reached them through DNS rebinding while the VM runs. It concerned the VM, not the computer
-itself. Since 0.5.1 they refuse foreign host names (D51); VMs created by 0.5.0 get that at the next
-Reset of a Module 5 lab (or the first Start of another one).
+itself. Since 0.5.1 they refuse foreign host names (D51). A VM created by 0.5.0 gets that at its next
+Reset, or the first Start of another of its labs; `ci` needs internet for it once, and says so
+otherwise. A website that guesses the address can still read public GitLab projects, so nothing
+private belongs there.
 
 Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
 [Gitea runner](https://docs.gitea.com/runner/registration/),

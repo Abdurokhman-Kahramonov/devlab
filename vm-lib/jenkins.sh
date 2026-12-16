@@ -116,7 +116,7 @@ After=network.target gitea.service docker.service
 User=jenkins
 WorkingDirectory=$DEVLAB_JENKINS_HOME
 Environment=HOME=$DEVLAB_JENKINS_HOME JENKINS_HOME=$DEVLAB_JENKINS_HOME GOTOOLCHAIN=local
-ExecStart=/usr/bin/java -Xmx512m -Djenkins.install.runSetupWizard=false -jar $DEVLAB_JENKINS_DIR/jenkins.war --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND
+ExecStart=/usr/bin/java -Xmx512m -Djenkins.install.runSetupWizard=false -Djenkins.model.Jenkins.slaveAgentPort=-1 -jar $DEVLAB_JENKINS_DIR/jenkins.war --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND
 SuccessExitStatus=143
 Restart=on-failure
 
@@ -130,7 +130,8 @@ UNIT
 # itself listens on port 8080. Call it while Jenkins is stopped.
 devlab_jenkins_guard() {
   devlab_guard jenkins 8080 "$DEVLAB_JENKINS_BEHIND" || return 1
-  sed -i "s/ --httpPort=8080\$/ --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND/" \
+  sed -i -e "s/ --httpPort=8080\$/ --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND/" \
+    -e 's/=false -jar/=false -Djenkins.model.Jenkins.slaveAgentPort=-1 -jar/' \
     /etc/systemd/system/jenkins.service || return 1
   systemctl daemon-reload
 }
@@ -144,7 +145,7 @@ devlab_jenkins_stop() { systemctl disable --now jenkins >/dev/null 2>&1 || true;
 devlab_jenkins_start() {
   local api
   devlab_jenkins_stop
-  devlab_jenkins_guard || echo "nginx is missing; Jenkins's pages are not protected from other websites." >&2
+  devlab_jenkins_guard || true # devlab_guard_test tells
   rm -rf "$DEVLAB_JENKINS_HOME" || return 1
   install -d -o jenkins -g jenkins -m 750 "$DEVLAB_JENKINS_HOME" "$DEVLAB_JENKINS_HOME/plugins" \
     "$DEVLAB_JENKINS_HOME/init.groovy.d" || return 1
@@ -207,6 +208,7 @@ GROOVY
   systemctl enable --now jenkins >/dev/null 2>&1 || return 1
   # Without its setup script Jenkins would be open to everybody.
   devlab_jenkins_wait 180 || { devlab_jenkins_stop; return 1; }
+  devlab_guard_test "$DEVLAB_JENKINS_URL/login" || true
 }
 
 # devlab_jenkins_wait <seconds>: until Jenkins is up and the job exists.
@@ -215,7 +217,7 @@ devlab_jenkins_wait() {
   until devlab_jenkins_api /job/hello/api/json >/dev/null 2>&1; do
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "devlab: Jenkins doesn't answer:" >&2
-      journalctl -u jenkins -n 30 --no-pager >&2
+      journalctl -u jenkins -u devlab-guard@jenkins -n 30 --no-pager >&2
       return 1
     fi
     sleep 2

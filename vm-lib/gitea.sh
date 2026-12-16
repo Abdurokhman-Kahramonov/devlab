@@ -45,21 +45,29 @@ DEVLAB_GITEA_HOME=/var/lib/gitea
 DEVLAB_GITEA_STATE=/var/lib/devlab/gitea
 # The learner's login for the web page. Not a secret: the VM is throwaway, on Multipass's private
 # network. Other programs on the learner's computer can reach it, so nothing private belongs into it.
-# Web pages in the learner's browser can't log in with it: devlab_guard refuses them (D51).
+# devlab_guard refuses foreign host names (D51). What a website can send straight to the VM's address
+# is limited by the servers' own CSRF and CORS rules, so leave those on.
 DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 
+# devlab_ci_packages [package...]: what Node.js (libatomic1) and devlab_guard (nginx) need, and more.
+devlab_ci_packages() {
+  # Ubuntu's own nginx service must never start: port 80 belongs to the cluster.
+  systemctl mask nginx >/dev/null 2>&1
+  devlab_apt_install libatomic1 nginx "$@"
+}
+
+# What the web servers here answer to (D51), as nginx sees it in "<client> <own address> <host>": an
+# IP address, or the VM's name, and that only from inside the VM: on a strange network, somebody else
+# may answer for a short name like `ci`.
+DEVLAB_GUARD_ADDRESS='^[^ ]+ [^ ]+ ([0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])$'
+DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|localhost)$'
+
 # devlab_guard <service> <port> <port behind>: nginx on <port> in front of the web pages of <service>,
-# which listens on 127.0.0.1:<port behind> (D51). It only answers when it is asked for by this VM's
-# name or by an IP address. A website that points its own name at the VM (DNS rebinding), to use the
-# login that everybody knows, gets 403. It starts and stops together with the service.
+# which listens on 127.0.0.1:<port behind>. A website that points its own name at the VM (DNS
+# rebinding), to use the login that everybody knows, gets 403. It starts and stops with the service.
 devlab_guard() {
   local service=$1 port=$2 behind=$3 run=/run/devlab-guard-$1
-  if [ ! -x /usr/sbin/nginx ]; then
-    devlab_apt_install nginx || return 1
-    # Ubuntu's own nginx service isn't needed, and port 80 belongs to the cluster.
-    systemctl disable --now nginx >/dev/null 2>&1
-    systemctl reset-failed nginx >/dev/null 2>&1
-  fi
+  [ -x /usr/sbin/nginx ] || return 1
   install -d -m 755 /etc/devlab-guard || return 1
   cat >"/etc/devlab-guard/$service.conf" <<NGINX || return 1
 worker_processes 1;
@@ -79,14 +87,12 @@ http {
     "" "";
   }
   server {
-    listen $port default_server;
-    listen [::]:$port default_server;
-    return 403 "This page only answers at the address of the VM: http://\$server_addr:$port/\n";
-  }
-  server {
     listen $port;
     listen [::]:$port;
-    server_name ci localhost "~^\d{1,3}(\.\d{1,3}){3}\$" "~^\[[0-9a-f:.]+\]\$";
+    set \$who "\$remote_addr \$server_addr \$host";
+    if (\$who !~ "$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS") {
+      return 403 "This page only answers at the address of the VM: http://\$server_addr:$port/\n";
+    }
     # Image layers, git pushes and Jenkins's command line: any size, passed on as it comes.
     client_max_body_size 0;
     location / {
@@ -97,6 +103,7 @@ http {
       proxy_read_timeout 1h;
       proxy_send_timeout 1h;
       proxy_set_header Host \$http_host;
+      proxy_set_header X-Real-IP \$remote_addr;
       proxy_set_header X-Forwarded-For \$remote_addr;
       proxy_set_header X-Forwarded-Proto http;
       proxy_set_header Upgrade \$http_upgrade;
@@ -110,6 +117,7 @@ NGINX
 Description=devlab: refuses foreign host names in front of %i
 After=%i.service
 PartOf=%i.service
+StartLimitIntervalSec=0
 
 [Service]
 User=www-data
@@ -122,6 +130,18 @@ RestartSec=1
 WantedBy=%i.service
 UNIT
   systemctl daemon-reload && systemctl enable "devlab-guard@$service" >/dev/null 2>&1
+}
+
+# devlab_guard_test <url>: whether a foreign host name is refused. Every script here uses the right
+# name, so nothing else would show that the guard is gone. <url> must be a page that the server itself
+# shows to everybody.
+devlab_guard_test() {
+  local code
+  code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Host: devlab.invalid' "$1")
+  if [ "$code" != 403 ]; then
+    echo "Note: ${1%/*} is not protected from other websites (answer $code instead of 403)." >&2
+    return 1
+  fi
 }
 
 # devlab_gitea_guard: the guard for Gitea, also in VMs created by devlab 0.5.0, where Gitea itself
@@ -169,8 +189,7 @@ devlab_ci_tools() {
     return 1
     ;;
   esac
-  # Node.js needs libatomic1, see devlab_ci_node.
-  devlab_apt_install git jq xz-utils libatomic1 || return 1
+  devlab_ci_packages git jq xz-utils || return 1
   dir=$(mktemp -d) || return 1
   devlab_k8s_fetch "https://github.com/go-gitea/gitea/releases/download/v$DEVLAB_GITEA_VERSION/gitea-$DEVLAB_GITEA_VERSION-linux-$arch" \
     "$gitea_sha" "$dir/gitea" || return 1
@@ -187,13 +206,10 @@ devlab_ci_tools() {
   devlab_go_install
 }
 
-# devlab_ci_node: makes sure that Node.js starts (VMs created by devlab 0.5.0 lack a library), and
-# tells the runner to use it. By itself, the runner downloads another one (120 MB) for every fresh lab,
+# devlab_ci_node: checks that Node.js starts (see devlab_ci_packages), and tells the runner to use it. By itself, the runner downloads another one (120 MB) for every fresh lab,
 # and without internet all runs fail.
 devlab_ci_node() {
-  if ! node --version >/dev/null 2>&1; then
-    devlab_apt_install libatomic1 && node --version >/dev/null || return 1
-  fi
+  node --version >/dev/null 2>&1 || return 1
   install -d -o root -g gitea-runner -m 750 /etc/gitea-runner || return 1
   printf 'runner:\n  node_download: false\n' >/etc/gitea-runner/config.yaml || return 1
   chmod 644 /etc/gitea-runner/config.yaml || return 1
@@ -279,7 +295,7 @@ WantedBy=multi-user.target
 UNIT
   devlab_gitea_guard || return 1
   systemctl enable --now gitea >/dev/null 2>&1 || return 1
-  devlab_gitea_wait 120
+  devlab_gitea_wait 120 && devlab_guard_test "$DEVLAB_GITEA_URL/"
 }
 
 devlab_gitea_secret() { /usr/local/bin/gitea generate secret "$1"; }
@@ -290,7 +306,7 @@ devlab_gitea_wait() {
   until curl -fs -m 3 -o /dev/null "$DEVLAB_GITEA_URL/api/healthz"; do
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "devlab: Gitea doesn't answer:" >&2
-      journalctl -u gitea -n 20 --no-pager >&2
+      journalctl -u gitea -u devlab-guard@gitea -n 20 --no-pager >&2
       return 1
     fi
     sleep 1
@@ -432,12 +448,18 @@ devlab_ci_reset() {
   rm -rf /var/lib/devlab/check-hello /var/lib/devlab/jenkins/first-build /var/lib/devlab/jenkins/released
   rm -rf /var/lib/gitea /var/lib/gitea-runner "$DEVLAB_GITEA_STATE" || return 1
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
-  # Without internet, an older VM goes on as before.
+  # VMs created by devlab 0.5.0 lack two packages. Without internet, such a VM goes on as before.
+  if ! node --version >/dev/null 2>&1 || [ ! -x /usr/sbin/nginx ]; then
+    echo "Installing two missing packages..."
+    devlab_ci_packages >/var/log/devlab-packages.log 2>&1 ||
+      echo "That didn't work (no internet?); the lab goes on without them." >&2
+  fi
   devlab_ci_node || echo "Node.js doesn't start; the runner will download its own." >&2
-  devlab_gitea_guard || echo "nginx is missing; Gitea's pages are not protected from other websites." >&2
+  devlab_gitea_guard || true # devlab_guard_test tells
   systemctl daemon-reload || return 1
   systemctl enable --now gitea >/dev/null 2>&1 || return 1
   devlab_gitea_wait 60 || return 1
+  devlab_guard_test "$DEVLAB_GITEA_URL/" || true
   systemctl enable --now gitea-runner >/dev/null 2>&1 || return 1
   echo "Waiting for the cluster..."
   if ! devlab_k8s_wait 240; then

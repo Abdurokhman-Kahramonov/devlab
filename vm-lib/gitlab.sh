@@ -20,21 +20,20 @@ DEVLAB_GITLAB_STATE=/var/lib/devlab/gitlab
 DEVLAB_GITLAB_PROJECT=acme%2Fhello
 export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 
-# GitLab's own nginx only answers when it is asked for by the VM's name or an IP address (D51, see
-# devlab_guard in gitea.sh).
-DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'if (\$host !~ \"^(gitlab|localhost|[0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])\$\") { return 403; }'"
+# GitLab's own nginx gets the rule of devlab_guard (gitea.sh, D51). In gitlab.rb's '...', a backslash
+# before a digit stays as it is.
+DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'set \$who \"\$remote_addr \$server_addr \$host\"; if (\$who !~ \"$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS\") { return 403; }'"
 
 # devlab_gitlab_guard: the same for VMs created by devlab 0.5.0. Nothing to do in newer ones.
 devlab_gitlab_guard() {
-  local code
-  code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Host: devlab.invalid' "$DEVLAB_GITLAB_URL/")
-  if [ "$code" = 403 ]; then return 0; fi
+  if devlab_guard_test "$DEVLAB_GITLAB_URL/" 2>/dev/null; then return 0; fi
   echo "Protecting GitLab's pages from other websites (a minute or two)..."
-  if ! grep -qF custom_gitlab_server_config /etc/gitlab/gitlab.rb; then
-    printf '%s\n' "$DEVLAB_GITLAB_GUARD" >>/etc/gitlab/gitlab.rb || return 1
-  fi
-  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || return 1
-  devlab_gitlab_wait 300
+  sed -i '/custom_gitlab_server_config/d' /etc/gitlab/gitlab.rb || return 1
+  printf '%s\n' "$DEVLAB_GITLAB_GUARD" >>/etc/gitlab/gitlab.rb || return 1
+  # GitLab goes on without it if that fails; devlab_guard_test tells.
+  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || tail -n 20 /var/log/devlab-gitlab.log >&2
+  devlab_gitlab_wait 300 || return 1
+  devlab_guard_test "$DEVLAB_GITLAB_URL/" || true
 }
 
 # devlab_gitlab_provision: everything, once, from cloud-init.
@@ -112,7 +111,7 @@ RUBY
   rm -f "$deb"
   echo "Configuring GitLab (several minutes)..."
   gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || { tail -n 40 /var/log/devlab-gitlab.log >&2; return 1; }
-  devlab_gitlab_wait 300
+  devlab_gitlab_wait 300 && devlab_guard_test "$DEVLAB_GITLAB_URL/"
 }
 
 # devlab_gitlab_wait <seconds>: until GitLab answers questions, not only the web server.
