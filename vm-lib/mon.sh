@@ -472,6 +472,7 @@ feedback_links_enabled = false
 [news]
 news_feed_enabled = false
 [snapshots]
+enabled = false
 external_enabled = false
 [plugins]
 preinstall_disabled = true
@@ -531,7 +532,8 @@ devlab_mon_reset() {
   find /var/lib/grafana -mindepth 1 -delete || return 1
   rm -f /etc/default/customers
   # Yesterday's lines would count in today's answers, and Alloy would ship them.
-  journalctl --quiet --rotate --vacuum-size=1K 2>/dev/null || true
+  journalctl --quiet --rotate --vacuum-size=1K ||
+    echo "devlab: the journal could not be emptied; old lines may show up in this lab" >&2
   devlab_mon_services || return 1
   devlab_mon_config || return 1
   devlab_guard prometheus 9090 19090 || return 1

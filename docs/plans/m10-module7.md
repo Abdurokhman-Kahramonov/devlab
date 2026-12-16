@@ -115,12 +115,12 @@ their owners in `labs-e2e-modules.py`.
 
    | Question | Result |
    |---|---|
-   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. |
-   | (b) restart | all 14 services back, shop answers 34 s after boot; `devlab_mon_reset` 14 s, starting all tools 17 to 27 s |
+   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. After an hour of traffic: not measured yet, follows with step 5. |
+   | (b) restart | all 14 services back, shop answers 34 s after boot; after a snapshot and with a new address lab 7.2 works; `devlab_mon_reset` 14 s, starting all tools 17 to 27 s |
    | (c) log line to Loki | 0.4 to 1.3 s |
    | (c) errors to the message / "resolved" | 30 s / 30 s |
    | (c) shop down to the message / "resolved" | 22 s / 10 s; a pause of 8 s: no message |
-   | (d) first boot | 9 minutes, mostly downloads (0.8 GB) |
+   | (d) first boot | 9 and 12 minutes (the second from zero, with the published shop.jar), mostly downloads (0.8 GB) |
    | (e) other websites | no `Access-Control-Allow-Origin` from any tool; Alertmanager refuses a form's POST (415); foreign host names 403 |
    | (f) Loki's labels | `app`, `level`, and by itself `job` (Alloy), `filename`, `service_name` |
    | A second Grafana with an empty data folder | ready after 10 s, with the data sources from files |
