@@ -612,6 +612,7 @@ never stack traces.
 - The token is never logged: the startup URL is printed to the console only, never to `app.log`.
 - WebSocket handshakes are GETs, so the Origin filter doesn't cover them: `TerminalHandshakeInterceptor` requires the cookie **and** a local Origin (blocks cross-site WebSocket hijacking), and answers 403 otherwise.
 - Lab Markdown is rendered with raw HTML escaped and unsafe link schemes removed (commonmark `escapeHtml` + `sanitizeUrls`).
+- Servers inside a VM with a login that everybody knows refuse foreign host names too (D51).
 - No lab script ever runs on the host. No `sudo` on the host, ever.
 
 ### 9.5 Startup behavior
@@ -939,3 +940,4 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D48 | How Module 5 checks prove it | The server's API plus the check's own commits, branches and pull requests, removed in a `trap`. What has to come back is kept on disk until it is back, so the next check repairs an interrupted one; one check at a time. | Grading the text of a workflow rejects valid solutions and accepts broken ones. |
 | D49 | Module 5 tool versions | Pinned by SHA-256 or digest in `vm-lib/`, as D28 and D35. | Same content for every learner. |
 | D50 | Module 5 in labs-e2e | The existing per-module matrix (D42). | Nothing new to maintain. |
+| D51 | Web pages of lab servers with a login that everybody knows (Gitea, Jenkins, GitLab) | They only answer when asked for by an IP address, or by the VM's own name (`ci`, `gitlab`, `localhost`) from inside the VM; anything else gets 403. nginx in front of Gitea and Jenkins (`devlab_guard` in `vm-lib/gitea.sh`), a setting in GitLab's own nginx. | Otherwise a website could reach them through DNS rebinding while the VM runs. Random passwords would have to be shown to the learner and would break the commands in the lessons. Accepted: a `ci` VM created by 0.5.0 is open after a Reset without internet (the log says so), and a website that guesses the address can read GitLab's public projects, because GitLab's API allows every origin. |

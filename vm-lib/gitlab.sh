@@ -20,6 +20,22 @@ DEVLAB_GITLAB_STATE=/var/lib/devlab/gitlab
 DEVLAB_GITLAB_PROJECT=acme%2Fhello
 export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 
+# GitLab's own nginx gets the rule of devlab_guard (gitea.sh, D51). In gitlab.rb's '...', a backslash
+# before a digit stays as it is.
+DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'set \$who \"\$remote_addr \$server_addr \$host\"; if (\$who !~ \"$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS\") { return 403; }'"
+
+# devlab_gitlab_guard: the same for VMs created by devlab 0.5.0. Nothing to do in newer ones.
+devlab_gitlab_guard() {
+  if devlab_guard_test "$DEVLAB_GITLAB_URL/" 2>/dev/null; then return 0; fi
+  echo "Protecting GitLab's pages from other websites (a minute or two)..."
+  sed -i '/custom_gitlab_server_config/d' /etc/gitlab/gitlab.rb || return 1
+  printf '%s\n' "$DEVLAB_GITLAB_GUARD" >>/etc/gitlab/gitlab.rb || return 1
+  # GitLab goes on without it if that fails; devlab_guard_test tells.
+  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || tail -n 20 /var/log/devlab-gitlab.log >&2
+  devlab_gitlab_wait 300 || return 1
+  devlab_guard_test "$DEVLAB_GITLAB_URL/" || true
+}
+
 # devlab_gitlab_provision: everything, once, from cloud-init.
 devlab_gitlab_provision() {
   grep -qE '[[:space:]]gitlab$' /etc/hosts || echo '127.0.0.1 gitlab' >>/etc/hosts
@@ -86,6 +102,7 @@ prometheus_monitoring['enable'] = false
 gitlab_kas['enable'] = false
 registry['enable'] = false
 letsencrypt['enable'] = false
+$DEVLAB_GITLAB_GUARD
 RUBY
   # The log of the configuration is for root only, like the settings in it.
   (umask 077 && : >/var/log/devlab-gitlab.log) || return 1
@@ -94,7 +111,7 @@ RUBY
   rm -f "$deb"
   echo "Configuring GitLab (several minutes)..."
   gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || { tail -n 40 /var/log/devlab-gitlab.log >&2; return 1; }
-  devlab_gitlab_wait 300
+  devlab_gitlab_wait 300 && devlab_guard_test "$DEVLAB_GITLAB_URL/"
 }
 
 # devlab_gitlab_wait <seconds>: until GitLab answers questions, not only the web server.
@@ -342,6 +359,7 @@ devlab_gitlab_reset() {
   # GitLab that somebody has stopped; the next line tells whether it works.
   gitlab-ctl start >/dev/null 2>&1 || true
   devlab_gitlab_wait 300 || return 1
+  devlab_gitlab_guard || return 1
   devlab_gitlab_token_renew || return 1
   systemctl enable --now gitlab-runner >/dev/null 2>&1 || return 1
   for id in $(devlab_gitlab_api GET '/projects?per_page=100&include_pending_delete=true' | jq '.[].id'); do
