@@ -1,0 +1,21 @@
+name: release
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Which version?
+        required: true
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.actor }} releases $VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
+      - run: test "$VERSION" != 0
+        env:
+          VERSION: ${{ inputs.version }}
+      - run: echo "Deploying $VERSION"
+        env:
+          VERSION: ${{ inputs.version }}

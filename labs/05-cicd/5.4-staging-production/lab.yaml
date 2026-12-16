@@ -1,0 +1,21 @@
+id: 5.4-staging-production
+module: 5
+order: 4
+title:
+  en: Staging first, production on your word
+  uz: Avval staging, keyin sizning ruxsatingiz bilan production
+difficulty: hard
+minutes: 45
+requires: [5.2-build-push-image, 4.3-rolling-update]
+profile: lite
+vms: [ci]
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, cd, kubernetes, deployment, github-actions]
