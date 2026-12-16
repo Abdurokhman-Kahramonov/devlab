@@ -117,6 +117,11 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    *Stop and re-open the decision* if workflows need the internet (D43) or 4 GB isn't enough (D44).
    *Status (2026-12-16):* done on Windows (HCS); see "Spike results (step 2)". No stop condition hit.
 3. **Labs 5.1, 5.2** + `course.yaml`.
+   *Status (2026-12-16):* done. Each lab was solved twice with a setup on the solved VM in between, its
+   tutorial ran command by command as `learner`, and wrong solutions failed the lines they should
+   (5.1: no protection, wrong check name, merged without a test; 5.2: no `needs`, images for pull
+   requests, no version, a password or token in the repository). `vm-lib/hello-repo.sh` holds what
+   all labs with `acme/hello` share.
 4. **Labs 5.3, 5.4.**
 5. **Lab 5.5** + Jenkins.
 6. **`gitlab` VM + lab 5.6.** *Re-open D45* if GitLab doesn't run well in 6 GB.

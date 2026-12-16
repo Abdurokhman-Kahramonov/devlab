@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Lab 5.2 check. Commands are single-quoted on purpose (they run later, in check()).
+# The pipeline is judged by what it does with commits of the check (D48): one good and one with a
+# failing test on main, and a pull request. All of it is taken back.
+# shellcheck disable=SC2016
+# shellcheck source=/dev/null
+source /opt/devlab/lib/check.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/hello-repo.sh
+devlab_hello_check_trap
+
+devlab_hello_clone
+export REPO=$DEVLAB_CHECK_DIR/hello
+HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
+export HEAD_SHA HEAD_RUN
+export -f devlab_hello_images devlab_gitea_api
+export DEVLAB_GITEA_STATE DEVLAB_GITEA_URL
+check "the newest run on main is green" 'test "$HEAD_RUN" = success'
+check "the registry has the image ci:3000/acme/hello:<newest commit>" 'devlab_hello_images | grep -qx "$HEAD_SHA"'
+
+if [ "$HEAD_RUN" = success ] && devlab_hello_images | grep -qx "$HEAD_SHA"; then
+  echo "A line from the check." >>"$REPO/README.md"
+  devlab_hello_main_push "good" 120
+  export GOOD_SHA=$MAIN_SHA GOOD_RUN=$MAIN_RUN
+  check "a new commit on main gets its own image" \
+    'test "$GOOD_RUN" = success && devlab_hello_images | grep -qx "$GOOD_SHA"'
+  NAME=$(devlab_check_name hello)
+  export NAME
+  docker run -d --rm --name "$NAME" -p 127.0.0.1:18082:8080 "ci:3000/acme/hello:$GOOD_SHA" >/dev/null 2>&1
+  retry "the app in this image names the commit as its version" 8 \
+    'curl -fs -m 3 http://127.0.0.1:18082/ | grep -q -- "$GOOD_SHA"'
+  ANSWER=$(curl -fs -m 3 http://127.0.0.1:18082/)
+  if grep -q " dev " <<<"$ANSWER"; then
+    info "The app says its version is \"dev\": the image was built without --build-arg VERSION=..."
+  fi
+  docker rm -f "$NAME" >/dev/null 2>&1
+
+  # A pull request with the same kind of change, from a branch.
+  echo "Another line from the check." >>"$REPO/README.md"
+  read -r _ PR_SHA <<<"$(devlab_hello_propose pull-request)"
+  PR_RUN=$(devlab_hello_run "${PR_SHA:-none}" 120 pull_request)
+  export PR_SHA PR_RUN
+  check "a pull request is tested, but gets no image" \
+    'test "$PR_RUN" = success && ! devlab_hello_images | grep -qx "$PR_SHA"'
+
+  cat >"$REPO/devlab_check_test.go" <<'GO'
+package main
+
+import "testing"
+
+func TestDevlabCheck(t *testing.T) { t.Fatal("devlab: this test fails on purpose") }
+GO
+  devlab_hello_main_push "failing test" 120
+  export BAD_SHA=$MAIN_SHA BAD_RUN=$MAIN_RUN
+  check "a commit whose tests fail gets no image" \
+    'test "$BAD_RUN" = failure && ! devlab_hello_images | grep -qx "$BAD_SHA"'
+else
+  check "a new commit on main gets its own image (needs the lines above first)" 'false'
+  check "the app in this image names the commit as its version (needs an image first)" 'false'
+  check "a pull request is tested, but gets no image (needs the lines above first)" 'false'
+  check "a commit whose tests fail gets no image (needs the lines above first)" 'false'
+fi
+
+# Everything that was ever committed, and the log of every job.
+{
+  git -C "$REPO" log --all -p --format=%B
+  for run in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50" | jq -r '.workflow_runs[]?.id'); do
+    for job in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/jobs" | jq -r '.jobs[]?.id'); do
+      devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs"
+    done
+  done
+} >"$DEVLAB_CHECK_DIR/text" 2>/dev/null
+LEAKS=$(devlab_hello_leaks "$DEVLAB_CHECK_DIR/text")
+export LEAKS
+if [ "$HEAD_RUN" = success ] && devlab_hello_images | grep -qx "$HEAD_SHA"; then
+  check "no token and no password in the repository or the logs" 'test -z "$LEAKS"'
+else
+  check "no token and no password in the repository or the logs (needs an image first)" 'false'
+fi
+if [ -n "$LEAKS" ]; then
+  info "Found: $LEAKS. A secret that was in Git once is not a secret any more: delete the token on the web page and create a new one. To get it out of the history too, reset and start again."
+fi
+finish

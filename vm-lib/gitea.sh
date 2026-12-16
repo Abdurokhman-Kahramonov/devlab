@@ -295,7 +295,15 @@ devlab_ci_provision() {
 # namespace left from another lab, and the learner's folders empty.
 devlab_ci_reset() {
   local ns
-  systemctl stop gitea-runner gitea 2>/dev/null
+  # Only lab 5.5 runs Jenkins, and starts it itself (jenkins.sh).
+  systemctl disable --now jenkins >/dev/null 2>&1 || true
+  # What lab 5.3 adds and takes away: the learner's own runner goes, the module's comes back.
+  systemctl disable --now runner >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/runner.service
+  pkill -KILL -x gitea-runner 2>/dev/null || true
+  if id runner >/dev/null 2>&1; then userdel -r runner >/dev/null 2>&1; fi
+  rm -rf /var/lib/runner
+  systemctl stop gitea-runner gitea 2>/dev/null || true
   rm -rf /var/lib/gitea /var/lib/gitea-runner "$DEVLAB_GITEA_STATE" || return 1
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
   systemctl daemon-reload || return 1

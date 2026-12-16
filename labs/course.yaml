@@ -13,3 +13,6 @@ modules:
   - id: 4
     dir: 04-kubernetes
     title: { en: "Kubernetes", uz: "Kubernetes" }
+  - id: 5
+    dir: 05-cicd
+    title: { en: "CI/CD", uz: "CI/CD" }
