@@ -9,8 +9,6 @@ source /opt/devlab/lib/mon.sh
 STATE=/var/lib/devlab/7.3-loki-alloy
 install -d -m 700 "$STATE"
 
-# The tutorial's own Alloy.
-systemctl stop tea-alloy 2>/dev/null || true
 devlab_mon_reset
 devlab_mon_with_json
 

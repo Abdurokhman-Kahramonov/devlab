@@ -81,6 +81,8 @@ After the labels come filters. `|=` keeps lines that contain a text:
 logcli query --quiet -o raw '{app="tea"} |= "e51b"'
 ```
 
+The newest line comes first, so read the story of a request from the bottom up.
+
 `| json` takes the line apart. After it, you can use every field of the line:
 
 ```run

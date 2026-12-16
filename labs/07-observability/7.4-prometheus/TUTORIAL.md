@@ -150,7 +150,8 @@ in the network about your server. `ss` shows who listens where:
 ss -ltn | grep -E ':(8080|9090|19090) '
 ```
 
-`127.0.0.1:…` can only be reached from this machine, and that is enough when Prometheus runs on it too.
+`127.0.0.1:…` (Java writes it as `[::ffff:127.0.0.1]:…`) can only be reached from this machine, and that is enough
+when Prometheus runs on it too. `0.0.0.0:…` is open to the network: here it's the page for your browser.
 
 ## What you learned
 

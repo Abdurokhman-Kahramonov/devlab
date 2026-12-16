@@ -9,6 +9,12 @@ source /opt/devlab/lib/mon.sh
 API=$DEVLAB_PROMETHEUS_URL/api/v1
 ANSWERS=/home/learner/answers
 export API ANSWERS
+# A check that was killed while node_exporter was stopped (see the end).
+STOPPED=/run/devlab-7.4-stopped
+if [ -e "$STOPPED" ]; then
+  systemctl start node_exporter
+  rm -f "$STOPPED"
+fi
 
 check "node_exporter runs as a service, and starts at boot" \
   'systemctl is-active node_exporter && systemctl is-enabled node_exporter'
@@ -51,6 +57,12 @@ MEMORY='100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes'
 RATE='sum(rate(http_server_requests_seconds_count{job="shop"}[1m]))'
 STATUS='sum by (status) (rate(http_server_requests_seconds_count{job="shop"}[1m]))'
 export MEMORY RATE STATUS
+# Some more requests than usual, a different number each time. Customers come at a steady pace, and
+# without this, "the last 5 minutes" would give the same as "the last minute".
+if up shop &>/dev/null; then
+  for _ in $(seq $((RANDOM % 100 + 100))); do curl -s -m 5 -o /dev/null http://127.0.0.1:8080/api/products/1; done
+  sleep 14
+fi
 # Right after a start (also the one at the end of the last check) there are no numbers yet.
 for _ in $(seq 20); do
   NOW=$(($(date +%s) - 3))
@@ -71,7 +83,8 @@ check "status.promql: requests per second for each status" \
 
 # Last, since it leaves a gap in the numbers.
 if up node &>/dev/null; then
-  trap 'systemctl start node_exporter' EXIT
+  trap 'systemctl start node_exporter; rm -f "$STOPPED"' EXIT
+  : >"$STOPPED"
   systemctl stop node_exporter
   retry "node_exporter stops: Prometheus shows it as down" 20 'test "$(target node health)" = down'
   systemctl start node_exporter

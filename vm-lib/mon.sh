@@ -510,6 +510,16 @@ devlab_mon_stop() {
     systemctl disable --now "$name" >/dev/null 2>&1 || true
     systemctl reset-failed "$name" >/dev/null 2>&1 || true
   done
+  # The Alloy of 7.3's tutorial. Its folder remembers what it has sent to a Loki that is now empty.
+  systemctl stop tea-alloy >/dev/null 2>&1 || true
+  systemctl reset-failed tea-alloy >/dev/null 2>&1 || true
+  rm -rf /tmp/tea-alloy
+}
+
+# devlab_mon_empty_journal: yesterday's lines would count in today's answers, and Alloy would ship them.
+devlab_mon_empty_journal() {
+  journalctl --quiet --rotate --vacuum-size=1K ||
+    echo "devlab: the journal could not be emptied; old lines may show up in this lab" >&2
 }
 
 # devlab_mon_reset: for setup scripts: the tools stopped, empty and with the smallest configuration,
@@ -534,9 +544,7 @@ devlab_mon_reset() {
   install -d -o grafana -g grafana -m 755 /var/lib/grafana || return 1
   find /var/lib/grafana -mindepth 1 -delete || return 1
   rm -f /etc/default/customers
-  # Yesterday's lines would count in today's answers, and Alloy would ship them.
-  journalctl --quiet --rotate --vacuum-size=1K ||
-    echo "devlab: the journal could not be emptied; old lines may show up in this lab" >&2
+  devlab_mon_empty_journal
   devlab_mon_services || return 1
   devlab_mon_config || return 1
   devlab_guard prometheus 9090 19090 || return 1
@@ -596,6 +604,9 @@ devlab_mon_wait() {
 devlab_mon_with_json() {
   sed -i '/^LOG_/d' /etc/shop/shop.env || return 1
   printf 'LOG_FORMAT=ecs\nLOG_REQUESTS=true\n' >>/etc/shop/shop.env || return 1
-  systemctl restart shop || return 1
+  # Without the plain lines of the first start: LogQL can't count over lines that are no JSON.
+  systemctl stop shop || return 1
+  devlab_mon_empty_journal
+  systemctl start shop || return 1
   devlab_wait_shop 120
 }
