@@ -13,8 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -103,10 +106,42 @@ class RequestLogTest {
 
     send("GET", "/api/products", "broken-1", null);
 
-    JsonNode line = linesOf(output, "broken-1").getFirst();
+    List<JsonNode> lines = linesOf(output, "broken-1");
+    assertThat(lines.getFirst().get("message").asString()).isEqualTo("chaos: injected error");
+    JsonNode line = lines.getLast();
     assertThat(line.at("/log/level").asString()).isEqualTo("ERROR");
     assertThat(line.get("status").asInt()).isEqualTo(500);
     assertThat(line.get("durationMs").asInt()).isGreaterThanOrEqualTo(200);
+  }
+
+  @Test
+  void anUnexpectedFailure_isLoggedOnce_underItsId(CapturedOutput output) throws Exception {
+    HttpResponse<String> r = send("GET", "/test/boom", "boom-1", null);
+
+    assertThat(r.statusCode()).isEqualTo(500);
+    assertThat(r.body()).doesNotContain("the pool is empty");
+    List<JsonNode> lines = linesOf(output, "boom-1");
+    assertThat(lines).hasSize(2);
+    assertThat(lines.get(0).at("/error/message").asString()).isEqualTo("the pool is empty");
+    assertThat(lines.get(1).get("status").asInt()).isEqualTo(500);
+    assertThat(output.getOut().lines().filter(l -> l.contains("the pool is empty"))).hasSize(1);
+  }
+
+  @Test
+  void anErrorOfTheJvm_isLoggedUnderItsId_too(CapturedOutput output) throws Exception {
+    assertThat(send("GET", "/test/heap", "heap-1", null).statusCode()).isEqualTo(500);
+
+    assertThat(linesOf(output, "heap-1")).hasSize(2);
+  }
+
+  @Test
+  void aReason_hasNoLineBreaksFromOutside(CapturedOutput output) throws Exception {
+    send("GET", "/api/products/x%0Aforged%1B%5B31m", "break-1", null);
+
+    assertThat(linesOf(output, "break-1").getFirst().get("message").asString())
+        .startsWith("refused: ")
+        .contains("x forged")
+        .doesNotContainPattern("\\p{Cntrl}");
   }
 
   @Test
@@ -126,6 +161,24 @@ class RequestLogTest {
 
     assertThat(linesOf(output, "after-probe")).hasSize(1);
     assertThat(linesOf(output, "probe-1")).isEmpty();
+  }
+
+  @TestConfiguration
+  static class Failing {
+
+    @RestController
+    static class FailingController {
+
+      @GetMapping("/test/boom")
+      String boom() {
+        throw new IllegalStateException("the pool is empty");
+      }
+
+      @GetMapping("/test/heap")
+      String heap() {
+        throw new OutOfMemoryError("a test");
+      }
+    }
   }
 
   private HttpResponse<String> send(String method, String path, String id, String json)

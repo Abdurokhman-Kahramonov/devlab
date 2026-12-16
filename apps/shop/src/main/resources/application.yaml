@@ -4,7 +4,8 @@
 #   REDIS_HOST, REDIS_PORT      Redis product cache; unset = in-process cache (D11)
 #   CHAOS_ENABLED               true enables /chaos/** (default false)
 #   LOG_FORMAT                  ecs (JSON, default), logstash, gelf, or plain (text)
-#   LOG_REQUESTS                true logs one line per request, with a request id (default false)
+#   LOG_REQUESTS                true logs one line per request, with a request id (default false;
+#                               plain shows the line, but not the id)
 spring:
   application:
     name: shop

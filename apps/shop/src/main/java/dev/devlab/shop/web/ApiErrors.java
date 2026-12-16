@@ -4,6 +4,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -15,7 +16,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 /**
  * Turns {@link ShopException} and Spring's own refusals (a body that isn't valid, an unknown path)
- * into RFC 9457 problem details, never a stack trace, and logs why a request was refused (D54).
+ * into RFC 9457 problem details, never a stack trace, and logs why a request was refused or failed
+ * (D54): here and not in the server, so the line still carries the request id.
  */
 @RestControllerAdvice
 class ApiErrors extends ResponseEntityExceptionHandler {
@@ -24,16 +26,32 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(ShopException.class)
   ProblemDetail shop(ShopException e) {
-    log.warn("refused: {}", e.getMessage());
+    refused(e.getMessage());
     return ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
+  }
+
+  /** Everything nobody expected, also an {@link Error} such as a full heap (Spring wraps it). */
+  @ExceptionHandler(Exception.class)
+  ProblemDetail unexpected(Exception e) {
+    log.error("failed: {}", e.getClass().getSimpleName(), e);
+    return ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+  }
+
+  /**
+   * A reason may quote what a client sent (a product name, a path variable). In text logs a line
+   * break in it would look like a second, forged line.
+   */
+  private static void refused(String why) {
+    String safe = String.valueOf(why).replaceAll("\\p{Cntrl}", " ");
+    log.warn("refused: {}", safe.length() > 300 ? safe.substring(0, 300) + "..." : safe);
   }
 
   @Override
   protected ResponseEntity<Object> createResponseEntity(
       Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-    // Every refusal of Spring ends here. Its exceptions may quote the request, so only the detail.
+    // Every refusal of Spring ends here.
     if (body instanceof ProblemDetail problem && status.is4xxClientError()) {
-      log.warn("refused: {}", problem.getDetail());
+      refused(problem.getDetail());
     }
     return super.createResponseEntity(body, headers, status, request);
   }

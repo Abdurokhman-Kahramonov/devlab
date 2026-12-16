@@ -14,7 +14,7 @@
 
     <groupId>dev.devlab</groupId>
     <artifactId>shop</artifactId>
-    <version>0.1.0</version>
+    <version>0.6.0</version>
     <name>shop</name>
     <description>devlab demo app: products + orders, Actuator, Prometheus, chaos endpoints.</description>
 

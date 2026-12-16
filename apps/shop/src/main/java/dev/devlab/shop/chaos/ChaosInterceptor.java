@@ -3,6 +3,8 @@ package dev.devlab.shop.chaos;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
@@ -12,6 +14,8 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * the metrics count an injected error under its path, like a real one (D54).
  */
 class ChaosInterceptor implements HandlerInterceptor {
+
+  private static final Logger log = LoggerFactory.getLogger(ChaosInterceptor.class);
 
   private final ChaosState state;
 
@@ -31,6 +35,7 @@ class ChaosInterceptor implements HandlerInterceptor {
       }
     }
     if (state.shouldFail()) {
+      log.warn("chaos: injected error");
       response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
       response.setContentType("application/problem+json");
       response

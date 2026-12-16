@@ -17,7 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * One log line per request, and a request id on every line that is logged while it runs (decision
  * D54). The id comes from the proxy in front ({@code X-Request-Id}) or is made here, and goes back
  * to the client in the same header, so a customer can name it. {@code /actuator/**} is left out:
- * probes and metrics would drown everything else.
+ * probes and metrics would drown everything else. The id is a JSON field: {@code LOG_FORMAT=plain}
+ * shows the line without it.
  */
 class RequestLogFilter extends OncePerRequestFilter {
 
@@ -64,7 +65,7 @@ class RequestLogFilter extends OncePerRequestFilter {
         .addKeyValue("path", request.getRequestURI())
         .addKeyValue("status", status)
         .addKeyValue("durationMs", millis)
-        .log("request done");
+        .log("{} {} {} {} ms", request.getMethod(), request.getRequestURI(), status, millis);
   }
 
   private static String requestId(HttpServletRequest request) {
