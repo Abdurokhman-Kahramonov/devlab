@@ -131,7 +131,9 @@ class RequestLogTest {
   void anErrorOfTheJvm_isLoggedUnderItsId_too(CapturedOutput output) throws Exception {
     assertThat(send("GET", "/test/heap", "heap-1", null).statusCode()).isEqualTo(500);
 
-    assertThat(linesOf(output, "heap-1")).hasSize(2);
+    List<JsonNode> lines = linesOf(output, "heap-1");
+    assertThat(lines).hasSize(2);
+    assertThat(lines.getFirst().get("message").asString()).isEqualTo("failed: OutOfMemoryError");
   }
 
   @Test

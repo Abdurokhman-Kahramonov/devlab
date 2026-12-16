@@ -115,6 +115,14 @@
         <finalName>shop</finalName>
         <plugins>
             <plugin>
+                <!-- A JVM per test class: Boot keeps the log format of the first one (LOG_FORMAT). -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <reuseForks>false</reuseForks>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <executions>

@@ -26,7 +26,9 @@ class PlainLogTest {
     for (int i = 0; i < 40 && !output.getOut().contains(" 400 "); i++) {
       Thread.sleep(50);
     }
-    assertThat(output.getOut()).containsPattern("GET /api/products/x%0Aforged 400 \\d+ ms");
-    assertThat(output.getOut().lines()).noneMatch(l -> l.startsWith("forged"));
+    assertThat(output.getOut().lines())
+        .noneMatch(l -> l.startsWith("{") || l.startsWith("forged"))
+        .anyMatch(l -> l.contains("refused: ") && l.contains("x forged"))
+        .anyMatch(l -> l.matches(".*GET /api/products/x%0Aforged 400 \\d+ ms"));
   }
 }

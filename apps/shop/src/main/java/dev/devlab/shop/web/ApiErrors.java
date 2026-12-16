@@ -3,6 +3,7 @@ package dev.devlab.shop.web;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -33,7 +34,8 @@ class ApiErrors extends ResponseEntityExceptionHandler {
   /** Everything nobody expected, also an {@link Error} such as a full heap (Spring wraps it). */
   @ExceptionHandler(Exception.class)
   ProblemDetail unexpected(Exception e) {
-    log.error("failed: {}", e.getClass().getSimpleName(), e);
+    Throwable cause = NestedExceptionUtils.getMostSpecificCause(e);
+    log.error("failed: {}", cause.getClass().getSimpleName(), e);
     return ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
   }
 
@@ -42,7 +44,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
    * break in it would look like a second, forged line.
    */
   private static void refused(String why) {
-    String safe = String.valueOf(why).replaceAll("\\p{Cntrl}", " ");
+    String safe = String.valueOf(why).replaceAll("\\p{Cc}", " ");
     log.warn("refused: {}", safe.length() > 300 ? safe.substring(0, 300) + "..." : safe);
   }
 
