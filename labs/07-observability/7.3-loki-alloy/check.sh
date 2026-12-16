@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Lab 7.3 check. Commands are single-quoted on purpose (they run later, in check()).
+# The check sends requests of its own and looks for them in Loki, before and after a restart of Alloy.
+# shellcheck disable=SC2016
+# shellcheck source=/dev/null
+source /opt/devlab/lib/check.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/mon.sh
+LOKI=$DEVLAB_LOKI_URL/loki/api/v1
+ERRORS=/home/learner/answers/errors.logql
+export LOKI ERRORS
+
+# loki <query>: the log lines of the last hour that fit, one per line.
+loki() {
+  curl -sG -m 20 "$LOKI/query_range" --data-urlencode "query=$1" --data-urlencode "since=1h" --data-urlencode "limit=1000" |
+    jq -r '.data.result[]?.values[][1]'
+}
+# request: sends one through nginx and prints its id.
+request() {
+  curl -s -m 10 -o /dev/null -D - localhost/api/products/2 | tr -d '\r' | sed -n 's/^x-request-id: //Ip'
+}
+# once <app> <id>: exactly one line of this app has the id.
+once() { test -n "$2" && test "$(loki "{app=\"$1\"} |= \"$2\"" | wc -l)" = 1; }
+export -f loki once
+
+check "Loki answers" 'curl -fs -m 10 "$DEVLAB_LOKI_URL/ready"'
+check "Alloy runs, and starts at boot" 'systemctl is-active alloy && systemctl is-enabled alloy'
+
+ID=$(request)
+export ID
+retry "the check's request is in Loki: {app=\"shop\"}" 30 'once shop "$ID"'
+retry "the same id from nginx: {app=\"nginx\"}" 30 'once nginx "$ID"'
+check "the level is a label: {app=\"shop\", level=\"WARN\"}" '
+  loki "{app=\"shop\", level=\"WARN\"}" | jq -es "length > 0 and all(.[]; .log.level == \"WARN\")"'
+check "the lines are as the shop wrote them: {app=\"shop\"} | json | path=\"/api/products/2\"" \
+  'loki "{app=\"shop\"} | json | path=\"/api/products/2\" |= \"$ID\"" | grep -q .'
+
+# The streams, without the tutorial's.
+SERIES=$(curl -sG -m 20 "$LOKI/series" --data-urlencode 'match[]={app!="tea"}' --data-urlencode "since=1h" 2>/dev/null)
+export SERIES
+check "no label has values that never end (request id, path, time, status per request)" '
+  jq -e "(.data | length) > 0 and (.data | length) <= 25 and all(.data[]; (keys
+    | map(ascii_downcase | gsub(\"[^a-z]\"; \"\")) | any(.[]; . == \"requestid\" or . == \"id\" or . == \"path\" or . == \"time\" or . == \"timestamp\" or . == \"durationms\" or . == \"seconds\")) | not)" <<<"$SERIES"'
+check "only the shop and nginx are in Loki, not the whole journal" '
+  jq -e "(.data | length) > 0 and all(.data[]; .app == \"shop\" or .app == \"nginx\")" <<<"$SERIES"'
+
+# A restart: goes on where it was.
+systemctl restart alloy
+NEXT=$(request)
+export NEXT
+retry "after a restart of Alloy, new lines still arrive" 40 'once shop "$NEXT" && once nginx "$NEXT"'
+check "and no line is there twice" 'once shop "$ID" && once nginx "$ID"'
+
+check "missing.txt: the product that is gone" \
+  'test "$(tr -cd 0-9 </home/learner/answers/missing.txt)" = "$(cat /var/lib/devlab/7.3-loki-alloy/missing)"'
+# at <query>: its answer at the moment NOW, as "<path> <number>" lines.
+at() {
+  curl -sG -m 20 "$LOKI/query" --data-urlencode "query=$1" --data-urlencode "time=$NOW" |
+    jq -r '.data | select(.resultType == "vector") | .result[] | "\(.metric.path // "-") \(.value[1])"' | sort
+}
+NOW=$(($(date +%s) - 5))
+export NOW
+export -f at
+if [ ! -s "$ERRORS" ]; then info "There is no query in ~/answers/errors.logql yet."; fi
+check "errors.logql: counts the failed requests per path" '
+  want=$(at "sum by (path) (count_over_time({app=\"shop\"} | json | status >= 400 [5m]))")
+  test -n "$want" && test "$(at "$(cat "$ERRORS")")" = "$want"'
+finish

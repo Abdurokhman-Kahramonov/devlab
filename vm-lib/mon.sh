@@ -588,3 +588,14 @@ devlab_mon_wait() {
     sleep 1
   done
 }
+
+# ---------------------------------------------------------------------------------------------
+# What an earlier lab ends with, for the labs that build on it
+
+# devlab_mon_with_json (7.2): shop logs JSON, with a line for every request.
+devlab_mon_with_json() {
+  sed -i '/^LOG_/d' /etc/shop/shop.env || return 1
+  printf 'LOG_FORMAT=ecs\nLOG_REQUESTS=true\n' >>/etc/shop/shop.env || return 1
+  systemctl restart shop || return 1
+  devlab_wait_shop 120
+}

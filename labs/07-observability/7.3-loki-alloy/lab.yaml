@@ -1,0 +1,21 @@
+id: 7.3-loki-alloy
+module: 7
+order: 3
+title:
+  en: Collect all logs in one place
+  uz: Barcha loglarni bir joyga yig'ing
+difficulty: medium
+minutes: 45
+requires: [7.2-json-logs]
+profile: standard
+vms: [mon]
+setup:
+  on: mon
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: mon
+  script: check.sh
+  timeoutSeconds: 180
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [logs, loki, alloy, logql, labels]

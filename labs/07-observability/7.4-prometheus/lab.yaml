@@ -1,0 +1,26 @@
+id: 7.4-prometheus
+module: 7
+order: 4
+title:
+  en: Measure the server and the shop
+  uz: Server va do'konni o'lchang
+difficulty: medium
+minutes: 40
+requires: [1.6-systemd-service, 7.1-where-logs-go]
+profile: standard
+vms: [mon]
+setup:
+  on: mon
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: mon
+  script: check.sh
+  timeoutSeconds: 180
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: "Open Prometheus"
+    vm: mon
+    port: 9090
+    path: /query
+tags: [metrics, prometheus, node-exporter, promql, systemd]
