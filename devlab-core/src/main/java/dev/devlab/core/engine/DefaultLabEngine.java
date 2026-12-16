@@ -496,7 +496,13 @@ public final class DefaultLabEngine implements LabEngine {
     Path cloudInit = d.cloudInit().render(name, d.sshKeys().publicKeyLine());
     // Before launch: Multipass itself waits for cloud-init and prints nothing meanwhile (D41).
     log.line(firstStart(name));
-    d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
+    try {
+      d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
+    } catch (VmException e) {
+      // Multipass waits for cloud-init itself and may run out of time: then there is a VM to ask.
+      showFirstBootLog(name, log);
+      throw e;
+    }
     d.hostKeys().forget(name);
     log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");
     ExecResult r =
@@ -519,18 +525,26 @@ public final class DefaultLabEngine implements LabEngine {
     }
   }
 
-  /** Why a first boot failed, e.g. which download: the next Reset deletes the VM with its log. */
+  /**
+   * Why a first boot failed, e.g. which download: the next Reset deletes the VM with its log. Only
+   * helps to explain a failure, so nothing that goes wrong here may hide that failure.
+   */
   private void showFirstBootLog(String name, LogSink log) {
-    log.line("The last lines of its first boot:");
     try {
+      if (d.vms().status(name).filter(vm -> vm.state() == VmState.RUNNING).isEmpty()) {
+        return;
+      }
+      d.hostKeys().forget(name);
+      log.line("The last lines of its first boot:");
       d.remote()
           .exec(
               name,
               "tail -n 25 /var/log/cloud-init-output.log",
               Duration.ofSeconds(30),
               log.prefixed("  "));
-    } catch (SshException e) {
-      log.line("  " + e.getMessage());
+    } catch (RuntimeException e) {
+      LOG.log(System.Logger.Level.WARNING, "Could not read the first-boot log of VM " + name, e);
+      log.line("  (its log can't be read)");
     }
   }
 
