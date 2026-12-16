@@ -33,7 +33,7 @@ fi
 check "the journal still has last night's lines of stock-sync" \
   'journalctl -u stock-sync --no-pager | grep -q "is not a number"'
 
-check "Docker runs" 'docker info'
+check "Docker runs, and its settings file is valid for the next start" 'docker info && dockerd --validate'
 # A container that is made, never started, and removed.
 NEW=$(docker create --label devlab.check=1 alpine:3.25 true 2>/dev/null)
 trap 'if [ -n "$NEW" ]; then docker rm -f "$NEW" >/dev/null 2>&1; fi' EXIT
@@ -49,8 +49,8 @@ limited() {
 }
 export -f limited
 check "a new container keeps at most 50 MB of logs" 'limited'
-if ! limited &>/dev/null && [ -s /etc/docker/daemon.json ] && ! jq -e . /etc/docker/daemon.json &>/dev/null; then
-  info "/etc/docker/daemon.json is not valid JSON."
+if ! PROBLEM=$(dockerd --validate 2>&1 >/dev/null); then
+  info "dockerd --validate says: $(tail -n 1 <<<"$PROBLEM" | tr -d '[:cntrl:]' | cut -c1-200)"
 elif ! limited &>/dev/null && [ -n "$LOG" ]; then
   info "A new container gets: $LOG. Docker reads /etc/docker/daemon.json only when it starts."
 fi

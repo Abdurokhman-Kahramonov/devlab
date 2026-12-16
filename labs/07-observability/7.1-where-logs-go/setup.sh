@@ -44,7 +44,11 @@ install -m 644 files/stock-sync.service /etc/systemd/system/stock-sync.service
 systemctl daemon-reload
 systemctl start stock-sync 2>/dev/null || true # it fails: that is the lab
 
-# A container
+# A container. Its image comes from the cluster's own registry, so nothing is downloaded; the tutorial
+# uses it too.
+docker pull -q localhost:5000/library/alpine:3.25 >/dev/null
+docker tag localhost:5000/library/alpine:3.25 alpine:3.25
+docker image rm localhost:5000/library/alpine:3.25 >/dev/null
 docker run -d --name price-feed -e SOURCE="$host" alpine:3.25 sh -c "$(cat files/price-feed)" >/dev/null
 docker wait price-feed >/dev/null
 

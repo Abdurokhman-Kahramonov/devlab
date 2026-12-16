@@ -27,9 +27,9 @@ journalctl -u shop -o cat --no-pager 2>/dev/null | grep '^{' | jq -cR 'fromjson?
 
 check "every line that the shop writes is JSON" \
   'test -s "$LINES/now" && ! grep -qv "^{" "$LINES/now" && jq -e . "$LINES/now"'
-check "the shop logs a line for every request: the check'\''s own one is there, with its id" '
+check "the shop logs a line for every request: the check's own one is there, with its id" '
   test -n "$ID" && jq -es --arg id "$ID" "any(.[]; .requestId == \$id and .path == \"/api/products/1\" and .status == 200)" "$LINES/json"'
-check "the same id is in nginx'\''s log" \
+check "the same id is in nginx's log" \
   'test -n "$ID" && grep -F "\"requestId\":\"$ID\"" /var/log/nginx/shop.log | jq -e "select(.status == 200)"'
 
 # value <name>: from order.txt
@@ -44,7 +44,7 @@ check "order.txt: the product number that is wrong" 'test "$(value product)" = "
 
 # The learner's minute, counted again. Only a full minute after the change counts: one with a request
 # line before it and one after it.
-MINUTE=$(tr -d " \t\r\"'" <"$ERRORS" 2>/dev/null | sed -n 's/^minute=//p' | cut -c1-16)
+MINUTE=$(cat "$ERRORS" 2>/dev/null | tr -d " \t\r\"'" | sed -n 's/^minute=//p' | cut -c1-16)
 export MINUTE
 if [ ! -f "$ERRORS" ]; then
   info "There is no ~/answers/errors.txt yet (minute=…, then lines with a number and a path)."
