@@ -144,6 +144,10 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    person, tests ignored, no rules for merge requests, a build in merge requests, a second build in
    the last stage.
 7. **Lab 5.7** (boss).
+   *Status (2026-12-16):* done, tested as step 3. The four faults: the workflow listens to `master`; a
+   failing test is ignored (and hides a real bug); the registry token was deleted; the last job deploys
+   an image name that nobody pushes. Leaving any one of them in keeps the lab unsolved. A change of
+   the check is live about 14 s after its push.
    *Done when (3–7, each):* as in M8: cycle green, lint + shellcheck, tutorials run as `learner`,
    Check twice, setup on a solved VM, wrong solutions fail only their own lines.
 8. **Release v0.5.**

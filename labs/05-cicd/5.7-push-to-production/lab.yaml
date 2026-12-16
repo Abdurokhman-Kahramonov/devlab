@@ -1,0 +1,21 @@
+id: 5.7-push-to-production
+module: 5
+order: 7
+title:
+  en: "Boss: the pipeline nobody trusts"
+  uz: "Boss: hech kim ishonmaydigan pipeline"
+difficulty: boss
+minutes: 60
+requires: [5.3-own-runner, 5.4-staging-production]
+profile: lite
+vms: [ci]
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, cd, kubernetes, troubleshooting]
