@@ -61,7 +61,7 @@ ci (4 CPU / 4 GB / 25 GB)                          gitlab (4 CPU / 6 GB / 30 GB)
 | Node.js | current LTS, SHA-256 (JavaScript actions need it) | ~30 MB |
 | `actions/checkout` | v7 as a repository inside Gitea, by commit | ~1 MB |
 | k3d, k3s, kubectl, k3s system images | Module 4's pins | ~380 MB |
-| Jenkins | `jenkins/jenkins:2.580.3-lts-jdk21` by digest + pinned plugins | 247 MB + ~80 MB |
+| Jenkins | 2.580.3 LTS `.war` and 57 plugins, each by SHA-256 | 54 MB + 49 MB |
 | Docker | Docker's apt repository | 94 MB |
 | GitLab CE + runner (VM `gitlab`) | 19.x, Docker image by digest or the apt package | ~1.4 GB |
 
@@ -129,6 +129,11 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    the way: right after a rollout the Ingress can still reach an old pod for a moment, so a pipeline's own test has to ask more than once
    (5.4's tutorial says so).
 5. **Lab 5.5** + Jenkins.
+   *Status (2026-12-16):* done, tested as step 3. Jenkins runs from its `.war` file as a service (not in
+   a container: its jobs use Go and Docker on the VM, as the runner's do), with 57 plugins, each pinned
+   by SHA-256. It is installed with the VM and only started by 5.5, whose setup makes it from scratch:
+   8 s. Memory with Jenkins: 1.9 GB of 3.9 GB in use. Wrong solutions tried: no question, tests
+   ignored, a second build after the question.
 6. **`gitlab` VM + lab 5.6.** *Re-open D45* if GitLab doesn't run well in 6 GB.
 7. **Lab 5.7** (boss).
    *Done when (3–7, each):* as in M8: cycle green, lint + shellcheck, tutorials run as `learner`,

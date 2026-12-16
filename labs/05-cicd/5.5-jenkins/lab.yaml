@@ -1,0 +1,21 @@
+id: 5.5-jenkins
+module: 5
+order: 5
+title:
+  en: The same pipeline in Jenkins
+  uz: O'sha pipeline, endi Jenkinsda
+difficulty: medium
+minutes: 45
+requires: [5.2-build-push-image]
+profile: lite
+vms: [ci]
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 480
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, jenkins, jenkinsfile, docker]
