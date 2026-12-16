@@ -125,7 +125,7 @@ their owners in `labs-e2e-modules.py`.
    | (f) Loki's labels | `app`, `level`, and by itself `job` (Alloy), `filename`, `service_name` |
    | A second Grafana with an empty data folder | ready after 10 s, with the data sources from files |
 
-   So D52 and D56 hold. Grafana's package looks for its own Prometheus and Loki plugins in the data folder;
+   So D52 and D56 hold so far. Grafana's package looks for its own Prometheus and Loki plugins in the data folder;
    `grafana.ini` names the installed copy instead, or a reset would take them away.
 4. **Labs 7.1, 7.2.**
 5. **Labs 7.3, 7.4.**
