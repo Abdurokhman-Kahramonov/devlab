@@ -1,5 +1,7 @@
 # Plan: M9 — Module 5 "CI/CD" → v0.5
 
+**Done (2026-12-16):** v0.5.0 released (steps 1–8 below). D43–D50 are still open for the owner's review.
+
 Status: **started on the owner's word** (2026-12-15: "carry on with the next module, do whatever you
 need to do, do not stop"). The owner was not there to approve D43–D50 one by one, so they are
 decided here with their trade-offs and can still be changed; D43 is the one to look at first.
@@ -161,6 +163,9 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    unchanged, so the checks of the login code, Host and 127.0.0.1 weren't repeated; in the lab helpers
    two things were fixed (tokens on a command line in Jenkins' setup; `deploy-hello` read its file
    as root). Every new download is checked by SHA-256, digest or commit id.
+   *Released (2026-12-16):* tag `v0.5.0` → `release.yml` built, smoke-tested and published all eight
+   packages and `SHA256SUMS`; the downloaded files all match it, and the Windows zip starts, says
+   0.5.0 and lists 45 labs.
 
 ## Decisions
 
