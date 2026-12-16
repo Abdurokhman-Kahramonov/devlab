@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # devlab helper for web pages of servers inside a VM that have no login, or one that everybody knows
 # (D51, D57), installed at /opt/devlab/lib/guard.sh. Gitea and Jenkins (VM `ci`), Grafana, Prometheus
-# and Alertmanager (VM `mon`) use devlab_guard; GitLab only the rule, in its own nginx. The package
-# nginx has to be there, with its own service masked.
+# and Alertmanager (VM `mon`) use devlab_guard; GitLab only the rule, in its own nginx. Needs the
+# package nginx; nginx's own service may run too, or be masked as on `ci`, where port 80 is taken.
 
 # What the web servers here answer to (D51), as nginx sees it in "<client> <own address> <host>": an
 # IP address, or the VM's name, and that only from inside the VM: on a strange network, somebody else
