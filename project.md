@@ -401,7 +401,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 ### 7.3 Base cloud-init must
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
-- Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
+- Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`. Through `devlab_apt_base` (`vm-lib/apt.sh`), not cloud-init's `packages`: it tries again when Ubuntu's servers are in the middle of an update, and doesn't upgrade what the image has. `set -e` at the start of `runcmd` makes every failed step fail the first boot.
 - Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`, from Module 5 `gitea.sh`, `hello-repo.sh`, `jenkins.sh`, `gitlab.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 

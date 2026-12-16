@@ -28,6 +28,25 @@ devlab_apt_install() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" "$@"
 }
 
+# devlab_apt_base pkg...
+# For base-cloud-init.yaml: the packages of every VM. Most are in Ubuntu's image already;
+# --no-upgrade leaves those alone. While Ubuntu publishes an update, some of its servers answer 404
+# for a file that the list names (seen 2026-12-16 with vim), so it tries again with a fresh list.
+devlab_apt_base() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if apt-get update "${DEVLAB_APT_OPTS[@]}" &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" --no-upgrade "$@"; then
+      echo "devlab: base packages ready"
+      return 0
+    fi
+    echo "devlab: base packages failed (attempt $attempt of 5)" >&2
+    [ "$attempt" -lt 5 ] || break
+    sleep $((attempt * 15))
+  done
+  return 1
+}
+
 # devlab_apt_keep_debs: tells apt to keep downloaded .deb files (also used by docker.sh, D27).
 devlab_apt_keep_debs() {
   cat > /etc/apt/apt.conf.d/90devlab-keep-debs <<'EOF'
