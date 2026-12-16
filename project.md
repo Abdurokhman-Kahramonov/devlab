@@ -40,7 +40,7 @@ An **open-source DevOps practice lab** that runs **entirely on the learner's own
 | 4 | Kubernetes | `k8s` (a three-node k3d cluster inside) |
 | 5 | CI/CD | `ci`, `gitlab` (5.6 only) |
 | 6 | AWS & GCP | learner's own cloud account + `tools` VM (Terraform, CLIs) |
-| 7 | Observability | `mon` + app VMs |
+| 7 | Observability | `mon`, `k8s` (7.1 only) |
 | 8 | Security | module 2 VMs + Juice Shop |
 
 Full lab list: see **Section 13**.
@@ -402,7 +402,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
 - Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
-- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`, from Module 5 `gitea.sh`, `hello-repo.sh`, `jenkins.sh`, `gitlab.sh`) in `/opt/devlab/lib/`.
+- Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`, from Module 5 `gitea.sh`, `guard.sh`, `hello-repo.sh`, `jenkins.sh`, `gitlab.sh`, from Module 7 `mon.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
 VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `devlab-web1`. Inside VMs, hostnames are plain (`web1`).
@@ -416,6 +416,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | 4 | `k8s` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D34) | `k8s-cloud-init.yaml`: Docker Engine (D27), k3d + kubectl, a three-node cluster (D35, D36) and a local registry holding every image the labs use (D37), all part of `clean` |
 | 5 | `ci` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D44) | `ci-cloud-init.yaml`: Gitea with Gitea Actions and its runner (D43, D46), Docker Engine (D27), Go, a one-node k3d cluster, and Jenkins (started only by 5.5), all part of `clean` |
 | 5 | `gitlab` (5.6 only) | fixed `{ cpus: 4, memory: 6G, disk: 30G }` (D45) | `gitlab-cloud-init.yaml`: GitLab CE set up for little memory, GitLab Runner, Go, and the service `hello` that 5.6 deploys to |
+| 7 | `mon` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D52) | `mon-cloud-init.yaml`: Prometheus, Alertmanager, node_exporter, Loki, Alloy and Grafana as programs and services without a configuration (D53), shop with PostgreSQL and nginx, and `customers` (D55) |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the
@@ -791,8 +792,20 @@ which they take back in a `trap` (D48). The tutorials of 5.1 to 5.4 end with
 ### Module 6 — AWS & GCP (learner's own accounts; every lab ends with teardown)
 6.1 account safety: MFA, budget alert, IAM user/role · 6.2 EC2 + security groups · 6.3 S3 + RDS for shop · 6.4 Terraform basics (state, plan, apply, destroy) · 6.5 Terraform: VPC + ASG + ALB (module 2 rebuilt in the cloud) · 6.6 GCP: Compute Engine + managed instance group · 6.7 one managed data/AI service · Checks use read-only cloud API calls from the `tools` VM; teardown check verifies nothing billable is left.
 
-### Module 7 — Observability
-7.1 where logs go (journald, docker, kubectl) · 7.2 structured JSON logs in shop · 7.3 Loki + Alloy log shipping · 7.4 Prometheus + node_exporter · 7.5 Grafana dashboard for shop · 7.6 alert rules + Alertmanager · 7.7 (B) "API is slow" — find the cause using dashboards only (chaos slow/leak).
+### Module 7 — Observability (v0.6; plan: `docs/plans/m10-module7.md`)
+One VM, `mon` (D52), with the tools installed as services but not configured (D53), the shop, and
+`customers` who visit it all the time (D55); 7.1 uses the VM `k8s`. Checks ask the tools over their APIs,
+compare with what they measured themselves, and cause small incidents that they take back (D56).
+
+| ID | VMs | Task | Check verifies |
+|---|---|---|---|
+| 7.1-where-logs-go | k8s | A service, a container and a pod are sick: find each reason in its own log; limit the size of Docker's logs and the journal | The three answers; a new container's log and the journal have a limit; no log was deleted |
+| 7.2-json-logs | mon | Switch shop to JSON with one line per request; find a customer's failed request and follow its id | New lines are JSON with a request id; the check's own request is there; the answers match the log |
+| 7.3-loki-alloy | mon | Ship shop's journal and nginx's access log to Loki with few labels; answer questions with LogQL | The check's request arrives from both sources; the request id is no label; nothing is lost or doubled after a restart |
+| 7.4-prometheus | mon | Run node_exporter as a service; scrape it and shop; answer questions with PromQL | Both targets up; not root, starts at boot; the numbers equal the check's own; a stopped exporter shows as down |
+| 7.5-grafana-dashboard | mon | Data source and dashboard from files: requests, errors, p95 duration, JVM memory | Both are back after Grafana starts with an empty database; each panel's query gives what the check measured |
+| 7.6-alerts | mon | Alerts for "shop is down", "too many errors", "disk nearly full"; routed and grouped, quiet for a hiccup | The check's errors arrive as one message and later as resolved; a hiccup doesn't; the disk alert comes before the disk is full |
+| 7.7-api-is-slow (B) | mon | "The API is slow": find the causes from dashboards and logs, fix them, write a short report | Fast under the check's load, also after a restart; the causes are gone; the report names them; what only looked strange is untouched |
 
 ### Module 8 — Security
 8.1 private network: DB reachable only from web VMs · 8.2 fail2ban + SSH hardening, verify with nmap · 8.3 OWASP Top 10 hands-on with Juice Shop · 8.4 find + fix the same class of bug in shop · 8.5 Trivy image scan in CI · 8.6 secrets path: hardcoded → env → K8s Secret → CI secrets → SOPS + age · 8.7 gitleaks on git history · 8.8 (B) security audit of the module 2 setup.
@@ -844,7 +857,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 - **Done when:** nightly run is green and failures point to the exact lab + check line.
 
 ### After v0.1 — one module per release
-- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 (milestone **M8**, `docs/plans/m8-module4.md`; done when every Module 4 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.4.0` and v0.4.0 are released; **done**, v0.4.0 released 2026-12-16) · v0.5 Module 5 (milestone **M9**, `docs/plans/m9-module5.md`; done when every Module 5 lab passes the real-VM cycle in labs-e2e, and locally as far as this machine's connection allows, and v0.5.0 is released; **done**, v0.5.0 released 2026-12-16) · v0.6 Module 7 · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
+- v0.2 Module 2 (milestone **M6**, `docs/plans/m6-module2.md`; done when every Module 2 lab passes the real-VM cycle locally and in labs-e2e, and v0.2.0 is released; **done**, v0.2.0 released 2026-12-10) · v0.3 Module 3 (milestone **M7**, `docs/plans/m7-module3.md`; done when every Module 3 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.3.0` and v0.3.0 are released; **done**, v0.3.0 released 2026-12-12: every lab passes in labs-e2e; locally only 3.4 and 3.8 ran, by hand with the packaged app on Windows, because downloads here were too slow for the rest; see the plan's step 8) · v0.4 Module 4 (milestone **M8**, `docs/plans/m8-module4.md`; done when every Module 4 lab passes the real-VM cycle locally and in labs-e2e, `apps-v0.4.0` and v0.4.0 are released; **done**, v0.4.0 released 2026-12-16) · v0.5 Module 5 (milestone **M9**, `docs/plans/m9-module5.md`; done when every Module 5 lab passes the real-VM cycle in labs-e2e, and locally as far as this machine's connection allows, and v0.5.0 is released; **done**, v0.5.0 released 2026-12-16) · v0.6 Module 7 (milestone **M10**, `docs/plans/m10-module7.md`; started 2026-12-16) · v0.7 Module 8 · v0.8 Module 6 (cloud; needs the most safety work) · v1.0 Capstone + polish + code signing.
 - Before each module: refine its lab table to the Module 1 level of detail (task + what check verifies) in this file.
 
 ---
@@ -940,4 +953,10 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D48 | How Module 5 checks prove it | The server's API plus the check's own commits, branches and pull requests, removed in a `trap`. What has to come back is kept on disk until it is back, so the next check repairs an interrupted one; one check at a time. | Grading the text of a workflow rejects valid solutions and accepts broken ones. |
 | D49 | Module 5 tool versions | Pinned by SHA-256 or digest in `vm-lib/`, as D28 and D35. | Same content for every learner. |
 | D50 | Module 5 in labs-e2e | The existing per-module matrix (D42). | Nothing new to maintain. |
-| D51 | Web pages of lab servers with a login that everybody knows (Gitea, Jenkins, GitLab) | They only answer when asked for by an IP address, or by the VM's own name (`ci`, `gitlab`, `localhost`) from inside the VM; anything else gets 403. nginx in front of Gitea and Jenkins (`devlab_guard` in `vm-lib/gitea.sh`), a setting in GitLab's own nginx. | Otherwise a website could reach them through DNS rebinding while the VM runs. Random passwords would have to be shown to the learner and would break the commands in the lessons. Accepted: a `ci` VM created by 0.5.0 is open after a Reset without internet (the log says so), and a website that guesses the address can read GitLab's public projects, because GitLab's API allows every origin. |
+| D51 | Web pages of lab servers with a login that everybody knows (Gitea, Jenkins, GitLab) | They only answer when asked for by an IP address, or by the VM's own name (`ci`, `gitlab`, `localhost`) from inside the VM; anything else gets 403. nginx in front of Gitea and Jenkins (`devlab_guard` in `vm-lib/guard.sh`), a setting in GitLab's own nginx. | Otherwise a website could reach them through DNS rebinding while the VM runs. Random passwords would have to be shown to the learner and would break the commands in the lessons. Accepted: a `ci` VM created by 0.5.0 is open after a Reset without internet (the log says so), and a website that guesses the address can read GitLab's public projects, because GitLab's API allows every origin. |
+| D52 | Module 7 VM | One VM `mon`, fixed 4 CPU / 4 GB / 25 GB, for 7.2–7.7; 7.1 uses `k8s`. | A separate monitoring server is closer to real life, but two VMs don't fit next to a browser on an 8 GB computer. |
+| D53 | How Module 7's tools run | As systemd services from binaries pinned by SHA-256, part of `clean`, without a configuration. Grafana and Loki (AGPL-3.0) are downloaded from their makers, not redistributed. | Reading the host's journal and metrics from containers needs extra mounts that distract; writing the configuration is the lesson. |
+| D54 | shop logs requests | `LOG_REQUESTS=true` (default off): one line per request with method, path, status, duration and a request id; the id is on every other line of that request too. `apps-v0.6.0`; older labs keep their pinned jar. | nginx's access log has no id that connects a request with what the app did. |
+| D55 | Traffic in Module 7 | A service `customers` of our own visits the shop and orders all the time. | Without traffic every graph is flat; a check has to know the true numbers. |
+| D56 | How Module 7 checks prove it | As D48: by result. They query the tools' APIs, run the learner's own dashboard queries against what they measured, and cause small incidents that a `trap` takes back. | Grading the text of a configuration rejects valid solutions. Cost: 7.6 takes 1–2 minutes to check. |
+| D57 | Web pages in Module 7 | Grafana, Prometheus and Alertmanager behind the guard of D51 (`vm-lib/guard.sh`); Loki, Alloy and the exporters on 127.0.0.1 only. | Prometheus and Alertmanager have no login at all. |

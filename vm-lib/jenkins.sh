@@ -77,7 +77,7 @@ DEVLAB_JENKINS_DIR=/opt/jenkins
 DEVLAB_JENKINS_HOME=/var/lib/jenkins
 DEVLAB_JENKINS_STATE=/var/lib/devlab/jenkins
 DEVLAB_JENKINS_URL=http://ci:8080
-# Where Jenkins itself listens, behind devlab_guard (gitea.sh).
+# Where Jenkins itself listens, behind devlab_guard (guard.sh).
 DEVLAB_JENKINS_BEHIND=18088
 
 # devlab_jenkins_install: Java, Jenkins and its plugins, and the service, not started.

@@ -1,6 +1,7 @@
 # Plan: M10 — Module 7 "Observability" → v0.6
 
-Status: **proposed (2026-12-16), waiting for the owner's word.** New decisions: D52–D57 below.
+Status: **approved by the owner (2026-12-16)**, with D52–D57 as below. v0.6.0 itself is published after a
+separate yes.
 
 ## Goal
 Learners find out what a running system does without guessing: they read its logs in every place
@@ -19,7 +20,7 @@ breaks, and finally find the cause of a slow shop from the dashboards alone. Sev
 - `apps-v0.6.0` and v0.6.0 are published, and 7.5 and 7.7 were done by hand with the packaged app on
   Windows. macOS/Linux as in D25.
 
-## Decisions to approve
+## Decisions
 
 **D52 — Where it runs.** One new VM, `mon` (4 CPU / 4 GB / 25 GB), for 7.2–7.7. 7.1 uses the VM `k8s` of
 Module 4, which already has journald, Docker and a cluster. *Instead:* a server and a separate
@@ -49,7 +50,8 @@ service), waits for the alert, and takes the incident back in a `trap` that also
 
 **D57 — Web pages.** Grafana, Prometheus and Alertmanager open in the learner's browser at the VM's address,
 behind the guard of D51, which moves into its own file `vm-lib/guard.sh`. Prometheus and Alertmanager have no
-login at all, so they need it even more. Loki, Alloy and the exporters listen on 127.0.0.1 only.
+login at all, so they need it even more; Prometheus also lets every website read its API by default
+(`--web.cors.origin`), which is switched off. Loki, Alloy and the exporters listen on 127.0.0.1 only.
 
 ## The VM `mon`
 
@@ -105,7 +107,8 @@ solutions tried, the check killed half way; and, new, `tester` and `code-reviewe
 ## Risks
 - **Memory:** users report 1.5 GB for a small Loki that just runs. If the spike shows the same here, Loki gets
   limits, or 7.5–7.7 run without it.
-- **Download size:** Grafana alone is 391 MB; on a slow connection the first Start takes long (limit 30 minutes, D41).
+- **Download size:** Grafana alone is 391 MB; on a slow connection the first Start takes long
+  (limit 30 minutes, D41).
 - **Slow alerts:** "for 1 minute" plus grouping adds up; the labs use short times and say what real ones are.
 
 Sources: [From Promtail to Alloy](https://grafana.com/docs/alloy/latest/set-up/migrate/),
