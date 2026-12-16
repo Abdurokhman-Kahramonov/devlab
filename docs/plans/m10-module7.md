@@ -77,7 +77,7 @@ About 0.9 GB once, like `ci`.
 | 7.1-where-logs-go | easy / 30 | `k8s`; 1.7, 3.1, 4.1 | Three sick things: a service, a container, a pod that restarts | Find each one's reason in its own log (`journalctl`, `docker logs`, `kubectl logs --previous`); write the answers down; limit the size of Docker's logs and of the journal | The three answers; a new container's log has a limit; the journal has one, and still holds the lines that setup wrote |
 | 7.2-json-logs | easy / 35 | `mon`; 1.6, 7.1 | shop logs plain text; a customer complains: the same order fails again and again (`customers` keeps trying) | Switch shop to JSON with a line per request; find the failing request with `jq` and follow its id to the reason; count the errors per path of one given minute | Every new line is JSON with a request id; the check's own request is in the log; the answers match the log |
 | 7.3-loki-alloy | medium / 45 | `mon`; 7.2 | Loki runs and is empty; Alloy is installed without a configuration | Ship shop's journal and nginx's access log to Loki with few, sensible labels; answer questions with LogQL | The check's own request is in Loki within 30 s, from both sources; level and path can be asked for; the request id is **not** a label; still shipping after a restart, nothing twice |
-| 7.4-prometheus | medium / 40 | `mon`; 1.6 | Prometheus without targets; node_exporter only as a file | Run node_exporter as a service with its own user, on 127.0.0.1 only; scrape it and shop every 5 s; answer questions with PromQL | Both targets up; the service isn't root and starts at boot; numbers equal the check's own; a stopped exporter shows up as down |
+| 7.4-prometheus | medium / 40 | `mon`; 1.6 | Prometheus watches only itself; node_exporter only as a file | Run node_exporter as a service with its own user, on 127.0.0.1 only; scrape it and shop every 5 s; answer questions with PromQL | Both targets up; the service isn't root and starts at boot; numbers equal the check's own; a stopped exporter shows up as down |
 | 7.5-grafana-dashboard | medium / 50 | `mon`; 7.4 | Grafana without a data source | Data source and a dashboard **from files** (provisioning): requests per second, share of errors, p95 duration, memory of the JVM | After Grafana restarts with an empty database the dashboard is back; each panel's query gives the value that the check measured under its own load |
 | 7.6-alerts | hard / 50 | `mon`; 7.4 | Prometheus and Alertmanager run without rules; a receiver that writes down what it gets | Alerts for "shop is down", "too many errors" and "disk is nearly full"; route them, group them, no alarm for a short hiccup | The check's errors arrive as one message and later as "resolved"; with made-up series (`promtool test rules`): silent for a hiccup, "down" and "disk" fire in time |
 | 7.7-api-is-slow (B) | boss / 60 | `mon`; 7.3, 7.5, 7.6 | "The API is slow." Everything from 7.3–7.6 is ready; several things look strange, not all of them matter | Find the causes from dashboards and logs only, fix them, write a short report with the panel that proved each one | shop is fast again under the check's load and stays so; the causes are gone for good (also after a restart); the report names them; what looked strange but was fine is untouched |
@@ -106,11 +106,27 @@ their owners in `labs-e2e-modules.py`.
 1. **project.md**: D52–D57, the Module 7 table, `guard.sh` in its own file.
 2. **shop** (D54): request log and id, the reason of a refused order, duration buckets, injected errors
    under their path; a test for each; then `apps-v0.6.0`.
-3. **`mon` VM + spike** (security review). Measure and write down here: (a) memory with everything
+3. **`mon` VM + spike** (security review). Measured: (a) memory with everything
    running and after an hour of traffic; (b) all back after a restart and after restoring `clean`,
    also with a new address; (c) time from a log line to Loki and from an error to the alert; (d) first
    boot: time and download; (e) that Prometheus answers no other website; (f) which labels Loki reports.
    *Stop and ask again* if 4 GB isn't enough (D52) or a check needs more than 3 minutes (D56).
+   **Measured 2026-12-16** (Windows 11, Hyper-V; the same rules and times as planned for 7.6):
+
+   | Question | Result |
+   |---|---|
+   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. After an hour of traffic: not measured yet, follows with step 5. |
+   | (b) restart | all 14 services back, shop answers 34 s after boot; after a snapshot and with a new address lab 7.2 works; `devlab_mon_reset` 14 s, starting all tools 17 to 27 s |
+   | (c) log line to Loki | 0.4 to 1.3 s |
+   | (c) errors to the message / "resolved" | 30 s / 30 s |
+   | (c) shop down to the message / "resolved" | 22 s / 10 s; a pause of 8 s: no message |
+   | (d) first boot | 9 and 12 minutes (the second from zero, with the published shop.jar), mostly downloads (0.8 GB) |
+   | (e) other websites | no `Access-Control-Allow-Origin` from any tool; Alertmanager refuses a form's POST (415); foreign host names 403 |
+   | (f) Loki's labels | `app`, `level`, and by itself `job` (Alloy), `filename`, `service_name` |
+   | A second Grafana with an empty data folder | ready after 10 s, with the data sources from files |
+
+   So D52 and D56 hold so far. Grafana's package looks for its own Prometheus and Loki plugins in the data folder;
+   `grafana.ini` names the installed copy instead, or a reset would take them away.
 4. **Labs 7.1, 7.2.**
 5. **Labs 7.3, 7.4.**
 6. **Labs 7.5, 7.6.**

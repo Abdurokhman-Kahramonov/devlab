@@ -1,0 +1,5 @@
+name: mon
+image: "24.04"
+# Fixed on both profiles (D52): shop with its database, and Prometheus, Loki and Grafana next to it.
+size: { cpus: 4, memory: 4G, disk: 25G }
+cloudInit: [base-cloud-init.yaml, mon-cloud-init.yaml]
