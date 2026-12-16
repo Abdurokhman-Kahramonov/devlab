@@ -1,35 +1,27 @@
 package dev.devlab.shop.chaos;
 
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
  * Applies {@code slow} and {@code errors} to every request except {@code /chaos/**} (so a lab can
  * always switch chaos off) and {@code /actuator/**} (so probes and metrics keep telling the truth
- * about the process).
+ * about the process). An interceptor and not a filter: Spring has found the endpoint by then, so
+ * the metrics count an injected error under its path, like a real one (D54).
  */
-class ChaosFilter extends OncePerRequestFilter {
+class ChaosInterceptor implements HandlerInterceptor {
 
   private final ChaosState state;
 
-  ChaosFilter(ChaosState state) {
+  ChaosInterceptor(ChaosState state) {
     this.state = state;
   }
 
   @Override
-  protected boolean shouldNotFilter(HttpServletRequest request) {
-    String path = request.getRequestURI();
-    return path.startsWith("/chaos") || path.startsWith("/actuator");
-  }
-
-  @Override
-  protected void doFilterInternal(
-      HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-      throws ServletException, IOException {
+  public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
+      throws IOException {
     int ms = state.slowMs();
     if (ms > 0) {
       try {
@@ -46,8 +38,8 @@ class ChaosFilter extends OncePerRequestFilter {
           .write(
               "{\"title\":\"Internal Server Error\",\"status\":500,"
                   + "\"detail\":\"chaos: injected error\"}");
-      return;
+      return false;
     }
-    chain.doFilter(request, response);
+    return true;
   }
 }

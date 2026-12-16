@@ -4,6 +4,7 @@
 #   REDIS_HOST, REDIS_PORT      Redis product cache; unset = in-process cache (D11)
 #   CHAOS_ENABLED               true enables /chaos/** (default false)
 #   LOG_FORMAT                  ecs (JSON, default), logstash, gelf, or plain (text)
+#   LOG_REQUESTS                true logs one line per request, with a request id (default false)
 spring:
   application:
     name: shop
@@ -38,6 +39,9 @@ server:
 chaos:
   enabled: ${CHAOS_ENABLED:false}
 
+request-log:
+  enabled: ${LOG_REQUESTS:false}
+
 logging:
   structured:
     format:
@@ -60,6 +64,11 @@ management:
     # REDIS_HOST is set.
     redis:
       enabled: false
+  metrics:
+    distribution:
+      # Buckets, so that Prometheus can work out percentiles (p95) of the request duration.
+      percentiles-histogram:
+        http.server.requests: true
   observations:
     key-values:
       application: shop
