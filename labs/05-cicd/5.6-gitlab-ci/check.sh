@@ -35,7 +35,12 @@ if [ "$HEAD_JOBS" = "[]" ] && [ -s "$REPO/.gitlab-ci.yml" ]; then
   info "Your last push started no pipeline. Build -> Pipeline editor shows whether GitLab can read the file."
 fi
 
-if [ -n "$HEAD_FILE" ]; then
+OPEN=yes
+if ! devlab_gitlab_main_open; then
+  OPEN=no
+  info "main doesn't allow force pushes, so the check couldn't take back its own commits and sends none. Switch them on (Settings, Repository, Protected branches) and check again."
+fi
+if [ -n "$HEAD_FILE" ] && [ "$OPEN" = yes ]; then
   # A merge request: only tests.
   echo "A line from the check." >>"$REPO/README.md"
   MR_SHA=$(devlab_gitlab_push "a merge request" devlab-check-mr)
@@ -65,16 +70,18 @@ if [ -n "$HEAD_FILE" ]; then
   check "after a push to main the deployment waits, and production stays as it was" \
     'any "$GOOD_JOBS" ".stage == \"deploy\" and .status == \"manual\"" && test "$STILL" = "$LIVE"'
   DEPLOY=$(jq '[.[] | select(.stage == "deploy" and .status == "manual")][0].id // empty' <<<"$GOOD_JOBS")
+  WANT="$GOOD_SHA $GOOD_FILE"
   AFTER=$STILL
   if [ -n "$DEPLOY" ]; then
     devlab_gitlab_project POST "/jobs/$DEPLOY/play" >/dev/null
+    # Program and version don't change in the same moment, so only the right pair ends this early.
     for _ in $(seq 45); do
       AFTER=$(devlab_gitlab_live)
-      [ "$AFTER" = "$STILL" ] || [ -z "$AFTER" ] || break
+      [ "$AFTER" != "$WANT" ] || break
       sleep 1
     done
   fi
-  export AFTER DEPLOY WANT="$GOOD_SHA $GOOD_FILE"
+  export AFTER DEPLOY WANT
   check "when somebody starts it, production runs the new version from the artifact" \
     'test -n "$DEPLOY" && test "$AFTER" = "$WANT"'
 

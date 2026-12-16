@@ -43,6 +43,8 @@ if [ "$HEAD_RUN" = success ] && grep -qE '^ *(staging|["'\'']staging["'\'']) *:'
   echo "A line from the check." >>"$REPO/README.md"
   devlab_hello_main_push "good" 180
   GOOD_SHA=$MAIN_SHA GOOD_RUN=$MAIN_RUN
+elif [ "$HEAD_RUN" = success ]; then
+  info "No workflow on main has a job named staging, as task 1 asks, so the check sent no commit of its own."
 fi
 export GOOD_SHA GOOD_RUN
 if [ "$GOOD_RUN" = success ]; then
@@ -68,13 +70,21 @@ if [ "$PROMOTED" = refused ]; then
   info "The server doesn't start promote.yml. The file has to be on main in .github/workflows/, with on: workflow_dispatch and the input version."
 fi
 
+# Every change of a Deployment's description counts, also one that is taken back.
+changes() { kubectl -n production get deployment hello -o jsonpath='{.metadata.generation}'; }
+export -f changes
 if [ "$PROMOTED" = success ]; then
+  CHANGES=$(changes)
+  export CHANGES
   UNKNOWN=$(devlab_hello_dispatch promote.yml "{\"version\":\"$(printf 'f%.0s' {1..40})\"}" 150)
   export UNKNOWN
   check "a version without an image makes promote.yml fail" 'test "$UNKNOWN" = failure'
-  check "and production is unchanged" 'test "$(devlab_hello_running production)" = "$IMAGE:$GOOD_SHA"'
+  check "and production is unchanged" \
+    'test "$(devlab_hello_running production)" = "$IMAGE:$GOOD_SHA" && test "$(changes)" = "$CHANGES"'
   if [ "$(devlab_hello_running production)" != "$IMAGE:$GOOD_SHA" ]; then
     info "Production now asks for an image that doesn't exist. Look for the image before kubectl set image, not after."
+  elif [ "$(changes)" != "$CHANGES" ]; then
+    info "promote.yml changed production and took it back. Look for the image first, so that nothing changes at all."
   fi
 else
   check "a version without an image makes promote.yml fail (needs a working promote.yml first)" 'false'

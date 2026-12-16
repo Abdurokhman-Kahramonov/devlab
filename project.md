@@ -934,8 +934,8 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D43 | Where Module 5's pipelines run | A local Gitea with Gitea Actions (GitHub's workflow syntax) in the VM, not the learner's GitHub account. *(D43–D50 were decided while the owner was away, with the order to go on; open for review.)* | No account or token needed, works offline, labs-e2e can test every lab; GitHub advises against own runners on public repositories. |
 | D44 | Module 5 VM | One VM `ci`, fixed 4 CPU / 4 GB / 25 GB, with a one-node cluster to deploy to. | `ci` and `k8s` together would need 8 GB. |
 | D45 | GitLab | Its own VM `gitlab` (4 CPU / 6 GB / 30 GB), used only by 5.6; no lab requires 5.6. | GitLab alone needs more memory than everything else in the module. |
-| D46 | Where jobs run | Directly on the VM, as the user `gitea-runner` (label `ubuntu-latest`), not in containers. | Fast, and no 500 MB job image; the VM is throwaway, and 5.3 explains the risk. |
+| D46 | Where jobs run | Directly on the VM, as the user `gitea-runner` (label `ubuntu-latest`), not in containers; JavaScript actions use the VM's pinned Node.js. | Fast, and no 500 MB job image; the VM is throwaway, and 5.3 explains the risk. |
 | D47 | App in the pipelines | `go-hello`, not shop. | Tests and builds in seconds without Maven Central. |
-| D48 | How Module 5 checks prove it | The server's API plus the check's own commits, branches and pull requests, removed in a `trap`. | Grading the text of a workflow rejects valid solutions and accepts broken ones. |
+| D48 | How Module 5 checks prove it | The server's API plus the check's own commits, branches and pull requests, removed in a `trap`. What has to come back is kept on disk until it is back, so the next check repairs an interrupted one; one check at a time. | Grading the text of a workflow rejects valid solutions and accepts broken ones. |
 | D49 | Module 5 tool versions | Pinned by SHA-256 or digest in `vm-lib/`, as D28 and D35. | Same content for every learner. |
 | D50 | Module 5 in labs-e2e | The existing per-module matrix (D42). | Nothing new to maintain. |

@@ -76,10 +76,11 @@ A branch that isn't `main` first, to see the difference in a minute:
 git switch -q -c try && git push -q http://ci:3000/learner/practice try
 ```
 
-Now the secret. On the web page: repository → **Settings** → **Actions** → **Secrets**. Here:
+Now the secret. On the web page: repository → **Settings** → **Actions** → **Secrets**. Here
+(`-d @-` reads from the pipe, so the token doesn't show up in the list of processes):
 
 ```run
-curl -s -X PUT -u learner:learner-devlab -H 'Content-Type: application/json' -d "{\"data\":\"$(cat token)\"}" http://ci:3000/api/v1/repos/learner/practice/actions/secrets/REGISTRY_TOKEN
+jq -R '{data: .}' token | curl -s -X PUT -u learner:learner-devlab -H 'Content-Type: application/json' -d @- http://ci:3000/api/v1/repos/learner/practice/actions/secrets/REGISTRY_TOKEN
 ```
 
 ```run

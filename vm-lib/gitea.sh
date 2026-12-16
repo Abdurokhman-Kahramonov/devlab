@@ -41,8 +41,9 @@ DEVLAB_CHECKOUT_TAG=v7
 DEVLAB_GITEA_URL=http://ci:3000
 DEVLAB_GITEA_HOME=/var/lib/gitea
 DEVLAB_GITEA_STATE=/var/lib/devlab/gitea
-# The learner's login for the web page. Not a secret: the VM is throwaway and only reachable from
-# the learner's own computer.
+# The learner's login for the web page. Not a secret: the VM is throwaway, on Multipass's private
+# network. Other programs on the learner's computer can reach it, and so can web pages in its browser
+# under some conditions (DNS rebinding), so nothing private belongs into it.
 DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 
 # devlab_go_install: Go in /usr/local (the VM `gitlab` uses it too).
@@ -83,7 +84,8 @@ devlab_ci_tools() {
     return 1
     ;;
   esac
-  devlab_apt_install git jq xz-utils || return 1
+  # Node.js needs libatomic1, see devlab_ci_node.
+  devlab_apt_install git jq xz-utils libatomic1 || return 1
   dir=$(mktemp -d) || return 1
   devlab_k8s_fetch "https://github.com/go-gitea/gitea/releases/download/v$DEVLAB_GITEA_VERSION/gitea-$DEVLAB_GITEA_VERSION-linux-$arch" \
     "$gitea_sha" "$dir/gitea" || return 1
@@ -98,6 +100,20 @@ devlab_ci_tools() {
   ln -sf /usr/local/lib/nodejs/bin/node /usr/local/bin/ || return 1
   rm -rf "$dir"
   devlab_go_install
+}
+
+# devlab_ci_node: makes sure that Node.js starts (VMs created by devlab 0.5.0 lack a library), and
+# tells the runner to use it. By itself, the runner downloads another one (120 MB) for every fresh lab,
+# and without internet all runs fail.
+devlab_ci_node() {
+  if ! node --version >/dev/null 2>&1; then
+    devlab_apt_install libatomic1 && node --version >/dev/null || return 1
+  fi
+  install -d -o root -g gitea-runner -m 750 /etc/gitea-runner || return 1
+  printf 'runner:\n  node_download: false\n' >/etc/gitea-runner/config.yaml || return 1
+  chmod 644 /etc/gitea-runner/config.yaml || return 1
+  sed -i 's#^ExecStart=.*#ExecStart=/usr/local/bin/gitea-runner daemon --config /etc/gitea-runner/config.yaml#' \
+    /etc/systemd/system/gitea-runner.service
 }
 
 # devlab_gitea <args...>: Gitea's own command line, as its user.
@@ -148,6 +164,8 @@ DEFAULT_PUSH_CREATE_PRIVATE = false
 [actions]
 ENABLED = true
 DEFAULT_ACTIONS_URL = self
+; In 5.3 a run waits for the learner's runner, perhaps until after the weekend.
+ABANDONED_JOB_TIMEOUT = 720h
 
 [update_checker]
 ENABLED = false
@@ -269,6 +287,7 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 UNIT
+  devlab_ci_node || return 1
   systemctl daemon-reload && systemctl enable --now gitea-runner >/dev/null 2>&1
 }
 
@@ -322,8 +341,12 @@ devlab_ci_reset() {
   if id runner >/dev/null 2>&1; then userdel -r runner >/dev/null 2>&1; fi
   rm -rf /var/lib/runner
   systemctl stop gitea-runner gitea 2>/dev/null || true
+  # What an interrupted check wanted to go back to (hello-repo.sh, jenkins.sh).
+  rm -rf /var/lib/devlab/check-hello /var/lib/devlab/jenkins/first-build /var/lib/devlab/jenkins/released
   rm -rf /var/lib/gitea /var/lib/gitea-runner "$DEVLAB_GITEA_STATE" || return 1
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
+  # Without internet, an older VM goes on as before.
+  devlab_ci_node || echo "Node.js doesn't start; the runner will download its own." >&2
   systemctl daemon-reload || return 1
   systemctl enable --now gitea >/dev/null 2>&1 || return 1
   devlab_gitea_wait 60 || return 1

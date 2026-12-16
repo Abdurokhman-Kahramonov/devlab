@@ -24,7 +24,10 @@ Press **Run it** to try each command in the terminal on the right.
 cd ~/practice && cat Jenkinsfile
 ```
 
-`agent any` means "on any machine that is free". `stages` holds the stages, each stage has `steps`, and
+`agent any` means "on any machine that is free". Here that is always the Jenkins server itself, to save
+memory. Don't copy that: a Jenkinsfile that runs on the server can read every password Jenkins
+keeps, as a runner's user with too many rights could in lab 5.3. Real Jenkins servers run no builds
+themselves and send them to other machines, the agents. `stages` holds the stages, each stage has `steps`, and
 `sh` runs a shell command. If a command ends with an error, the build stops there.
 
 A mistake in this file costs a push each time. So let Jenkins read it first. Jenkins brings its own

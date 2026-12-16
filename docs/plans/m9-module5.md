@@ -201,8 +201,8 @@ More that the labs rely on:
   protection forbids the merge and 409 when only the commit is wrong. Checks use that.
 
 Security review of the step: every download has a pinned SHA-256 or digest; the accounts' passwords
-and tokens are random except the learner's, which is public on purpose (the VM is only reachable
-from the learner's computer); administrator tokens are readable by root only and never on a command
+and tokens are random except the learner's, which is public on purpose (the VM is on
+Multipass's private network; see the review of 2026-12-16 at the end); administrator tokens are readable by root only and never on a command
 line; nothing listens on the learner's computer itself. Jobs run as `gitea-runner`, which may use
 Docker and is therefore as good as root **inside the VM** (D46); 5.3 teaches exactly that.
 
@@ -216,6 +216,35 @@ Docker and is therefore as good as root **inside the VM** (D46); 5.3 teaches exa
 - **Differences between Gitea and GitHub** could confuse someone who later opens github.com: hence
   the closing section of every tutorial.
 - Memory on 8 GB computers can't be tested here (as D34).
+
+## Review of 2026-12-16
+After the release of v0.5.0, the agents code-reviewer, security-reviewer and tester went through
+Modules 4 and 5. The security review found nothing critical or high. What they found here and is
+fixed now:
+- **Interrupted checks.** A check that was killed could take the learner's newer commits back, leave
+  workflows switched off, or leave its own commits on a protected `main`. Now the state to bring back
+  stays on disk (`$DEVLAB_CHECK_STATE`) until everything is back, only the check's own commits are
+  removed, and the next check finishes what a killed one left. What the learner pushed or deployed
+  in between stays. Only one check runs at a time, and a check doesn't push when it couldn't take its
+  commits back (a protected `main`); it says so instead.
+- **Node.js didn't start** in the `ci` VM (`libatomic1` was missing). The runner hid this by
+  downloading another Node.js for every fresh lab, so labs failed without internet. Now the library is
+  installed, also in existing VMs at the next start or reset of a lab, and the runner uses our pinned Node.js.
+- **Jenkins**: a build is ended before it is deleted; otherwise it kept its executor for good.
+- **Correct solutions that failed**: 5.1 with `on: [push, pull_request]`, 5.5 with waiting builds.
+- **Wrong solution that passed**: 5.4 with a `promote.yml` that changes production and takes it back.
+- **5.2**: the check brings moving tags such as `latest` back to the learner's image.
+
+Known and left as it is: 5.1 doesn't notice a missing `go vet` or `go build`, and 5.4 doesn't notice a
+staging job without `rollout status` (D48: the result is graded, not the text of the workflow).
+
+Tested by killing the checks of 5.4, 5.5 and 5.6 at several moments and checking again, and by
+letting GitLab's token expire (the next reset renews it). Known: the `git revert` that a check
+suggests can end in a conflict if the learner changed the same line of the README as the check.
+
+Open, needs a decision: Gitea, Jenkins and GitLab have a public password and answer to every host
+name, so a website might reach them through DNS rebinding while the VM runs (not tried). It concerns
+the VM, not the computer itself.
 
 Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
 [Gitea runner](https://docs.gitea.com/runner/registration/),

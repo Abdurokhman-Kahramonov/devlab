@@ -40,6 +40,8 @@ if [ "$HEAD_RUN" = success ] && devlab_hello_images | grep -qx "$HEAD_SHA"; then
   echo "Another line from the check." >>"$REPO/README.md"
   read -r _ PR_SHA <<<"$(devlab_hello_propose pull-request)"
   PR_RUN=$(devlab_hello_run "${PR_SHA:-none}" 120 pull_request)
+  # A push to the branch may have started a run of its own, which could still build an image.
+  devlab_hello_run "${PR_SHA:-none}" 120 >/dev/null
   export PR_SHA PR_RUN
   check "a pull request is tested, but gets no image" \
     'test "$PR_RUN" = success && ! devlab_hello_images | grep -qx "$PR_SHA"'

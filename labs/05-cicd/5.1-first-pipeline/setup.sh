@@ -25,6 +25,8 @@ devlab_gitea_git "$dir/hello" push -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" friendly
 devlab_gitea_api POST "/repos/$DEVLAB_HELLO/pulls?sudo=nodira" '{"title":"A friendlier greeting",
   "body":"Our guests deserve more than \"Hello\". I only changed two texts, nothing can break.",
   "head":"friendly-greeting","base":"main"}' >/dev/null
+# The clone is older than this branch; git switch only finds what it has fetched.
+sudo -iu learner git -C hello fetch -q
 
 # The tutorial's practice files.
 lab=/opt/devlab/run/5.1-first-pipeline/files

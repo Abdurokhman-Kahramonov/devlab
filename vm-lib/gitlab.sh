@@ -146,6 +146,31 @@ RUBY
   chown root "$DEVLAB_GITLAB_STATE"
 }
 
+# devlab_gitlab_token_renew: GitLab allows no token that lives longer than a year, and the VM's
+# snapshot `clean` may get older than that. Nothing to do while the token works.
+devlab_gitlab_token_renew() {
+  local token file=$DEVLAB_GITLAB_STATE/renew.rb
+  if devlab_gitlab_api GET /user >/dev/null 2>&1; then return 0; fi
+  echo "Renewing the checks' login to GitLab (about a minute)..."
+  token=glpat-$(openssl rand -hex 10) || return 1
+  (
+    umask 077
+    cat >"$file" <<RUBY
+root = User.find_by_username!('root')
+token = root.personal_access_tokens.create!(name: 'devlab', scopes: %w[api write_repository admin_mode sudo],
+  expires_at: 360.days.from_now)
+token.set_token('$token')
+token.save!
+RUBY
+  ) || return 1
+  chown git "$DEVLAB_GITLAB_STATE" "$file" || return 1
+  gitlab-rails runner "$file" >>/var/log/devlab-gitlab.log 2>&1 || return 1
+  rm -f "$file"
+  chown root "$DEVLAB_GITLAB_STATE" || return 1
+  (umask 077 && printf '%s' "$token" >"$DEVLAB_GITLAB_STATE/token") || return 1
+  devlab_gitlab_api GET /user >/dev/null
+}
+
 # devlab_gitlab_api <METHOD> <path> [JSON]: GitLab's API as root (the administrator). The token goes
 # in through a file descriptor, so it isn't visible in the process list.
 devlab_gitlab_api() {
@@ -317,6 +342,7 @@ devlab_gitlab_reset() {
   # GitLab that somebody has stopped; the next line tells whether it works.
   gitlab-ctl start >/dev/null 2>&1 || true
   devlab_gitlab_wait 300 || return 1
+  devlab_gitlab_token_renew || return 1
   systemctl enable --now gitlab-runner >/dev/null 2>&1 || return 1
   for id in $(devlab_gitlab_api GET '/projects?per_page=100&include_pending_delete=true' | jq '.[].id'); do
     devlab_gitlab_remove "$id" || return 1
@@ -367,59 +393,100 @@ devlab_gitlab_project() {
 # devlab_gitlab_check_begin: a fresh clone in $DEVLAB_CHECK_DIR/hello, and what main, the pipelines
 # and production look like now.
 devlab_gitlab_check_begin() {
-  devlab_gitlab_check_cleanup
-  trap devlab_gitlab_check_cleanup EXIT
+  devlab_hello_check_trap devlab_gitlab_check_cleanup
   DEVLAB_CHECK_DIR=$(mktemp -d) || return 1
   export DEVLAB_CHECK_DIR
-  devlab_gitlab_git "$DEVLAB_CHECK_DIR" clone -q "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" hello || return 1
+  devlab_gitlab_git "$DEVLAB_CHECK_DIR" clone -q -c core.symlinks=false \
+    "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" hello || return 1
   install -d -m 700 "$DEVLAB_GITLAB_CHECK" || return 1
   if [ -e /srv/hello/hello ]; then cp -p /srv/hello/hello /srv/hello/version "$DEVLAB_GITLAB_CHECK/" || return 1; fi
   devlab_gitlab_project GET '/pipelines?per_page=1' | jq '.[0].id // 0' >"$DEVLAB_GITLAB_CHECK/pipeline" || return 1
   git -C "$DEVLAB_CHECK_DIR/hello" rev-parse HEAD >"$DEVLAB_GITLAB_CHECK/head"
 }
 
+# devlab_gitlab_main_open: true if the check's commits can be taken back from main by force.
+devlab_gitlab_main_open() {
+  # No rule at all answers 404.
+  ! devlab_gitlab_project GET /protected_branches/main 2>/dev/null | jq -e '.allow_force_push == false' >/dev/null
+}
+
+# devlab_gitlab_check_commit <commit>: true if the check has pushed this commit.
+devlab_gitlab_check_commit() { grep -qxF -- "$1" "$DEVLAB_GITLAB_CHECK/commits" 2>/dev/null; }
+
+# devlab_gitlab_check_cleanup: like devlab_hello_check_cleanup. Non-zero when main couldn't be put
+# back (2: because of a rule); what to go back to stays in $DEVLAB_GITLAB_CHECK then.
 devlab_gitlab_check_cleanup() {
-  local state=$DEVLAB_GITLAB_CHECK id dir
-  if [ -s "$state/head" ]; then
-    for id in $(devlab_gitlab_project GET '/merge_requests?state=all&per_page=100' |
-      jq '.[] | select(.source_branch | startswith("devlab-check-")) | .iid'); do
-      devlab_gitlab_project DELETE "/merge_requests/$id" >/dev/null 2>&1
-    done
-    for id in $(devlab_gitlab_project GET '/repository/branches?search=^devlab-check-' | jq -r '.[].name'); do
-      devlab_gitlab_project DELETE "/repository/branches/$id" >/dev/null 2>&1
-    done
-    if [ "$(devlab_gitlab_project GET /repository/branches/main | jq -r .commit.id)" != "$(cat "$state/head")" ]; then
-      dir=$(mktemp -d)
-      git init -q --bare "$dir"
-      devlab_gitlab_git "$dir" fetch -q "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" main &&
-        devlab_gitlab_git "$dir" push -q --force -o ci.skip "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" \
-          "$(cat "$state/head"):refs/heads/main" 2>/dev/null
-      rm -rf "$dir"
-      # ci.skip leaves a skipped pipeline, which appears a moment later.
-      for _ in $(seq 15); do
-        if [ "$(devlab_gitlab_project GET '/pipelines?per_page=1' | jq -r '.[0].status')" = skipped ]; then break; fi
-        sleep 1
-      done
-    fi
-    # What came after the last pipeline before the check is the check's own, except a run of the
-    # learner's newest commit that had just been pushed.
-    for id in $(devlab_gitlab_project GET '/pipelines?per_page=50' |
-      jq --argjson last "$(cat "$state/pipeline")" --arg head "$(cat "$state/head")" \
-        '.[] | select(.id > $last and (.sha != $head or .status == "skipped")) | .id'); do
-      devlab_gitlab_project POST "/pipelines/$id/cancel" >/dev/null 2>&1
-      devlab_gitlab_project DELETE "/pipelines/$id" >/dev/null 2>&1
-    done
-    if [ ! -e "$state/hello" ]; then
-      systemctl stop hello
-      rm -f /srv/hello/hello /srv/hello/version
-    elif ! cmp -s "$state/hello" /srv/hello/hello || ! cmp -s "$state/version" /srv/hello/version; then
-      systemctl stop hello
-      cp -p "$state/hello" "$state/version" /srv/hello/ && systemctl start hello
-    fi
-  fi
-  rm -rf "$state"
+  local state=$DEVLAB_GITLAB_CHECK
   if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
-  return 0
+  if [ -s "$state/head" ]; then devlab_gitlab_restore || return; fi
+  rm -rf "$state"
+}
+
+devlab_gitlab_restore() {
+  local state=$DEVLAB_GITLAB_CHECK id dir head now commits
+  head=$(cat "$state/head")
+  devlab_gitlab_wait 120 >/dev/null 2>&1 || return 1
+  for id in $(devlab_gitlab_project GET '/merge_requests?state=all&per_page=100' |
+    jq '.[] | select(.source_branch | startswith("devlab-check-")) | .iid'); do
+    devlab_gitlab_project DELETE "/merge_requests/$id" >/dev/null 2>&1
+  done
+  for id in $(devlab_gitlab_project GET '/repository/branches?search=^devlab-check-' | jq -r '.[].name'); do
+    devlab_gitlab_project DELETE "/repository/branches/$id" >/dev/null 2>&1
+  done
+  now=$(devlab_gitlab_project GET /repository/branches/main | jq -r '.commit.id // empty')
+  [ -n "$now" ] || return 1
+  if [ "$now" != "$head" ]; then
+    dir=$(mktemp -d) || return 1
+    git init -q --bare "$dir"
+    if ! devlab_gitlab_git "$dir" fetch -q "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" main 2>/dev/null; then
+      rm -rf "$dir"
+      return 1
+    fi
+    # Only the check's own commits may go (see devlab_hello_main_restore).
+    if ! git -C "$dir" merge-base --is-ancestor "$head" FETCH_HEAD 2>/dev/null ||
+      git -C "$dir" log --format='%an|%s' "$head..FETCH_HEAD" | grep -qv '^devlab|devlab check: '; then
+      commits=$(git -C "$dir" log --format='%h %an|%s' "$head..FETCH_HEAD" 2>/dev/null |
+        sed -n 's/^\([0-9a-f]*\) devlab|devlab check: .*/\1/p' | paste -sd " " -)
+      if [ -n "$commits" ]; then
+        info "An earlier check was interrupted, and its commits are on main under your newer ones. Take them out with: git pull && git revert --no-edit $commits && git push"
+      fi
+      rm -rf "$dir"
+      return 0
+    fi
+    if ! devlab_gitlab_main_open; then
+      rm -rf "$dir"
+      return 2
+    fi
+    # The lease: only if nobody has pushed since the look at the commits above.
+    devlab_gitlab_git "$dir" push -q --force-with-lease="refs/heads/main:$(git -C "$dir" rev-parse FETCH_HEAD)" \
+      -o ci.skip "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" "$head:refs/heads/main" 2>/dev/null
+    rm -rf "$dir"
+    [ "$(devlab_gitlab_project GET /repository/branches/main | jq -r .commit.id)" = "$head" ] || return 1
+    # ci.skip leaves a skipped pipeline, which appears a moment later.
+    for _ in $(seq 15); do
+      if [ "$(devlab_gitlab_project GET '/pipelines?per_page=1' | jq -r '.[0].status')" = skipped ]; then break; fi
+      sleep 1
+    done
+  fi
+  # The pipelines of the check's commits, and the skipped one.
+  for id in $(devlab_gitlab_project GET '/pipelines?per_page=50' |
+    jq --argjson last "$(cat "$state/pipeline")" --arg head "$head" \
+      --arg commits "$(cat "$state/commits" 2>/dev/null)" '($commits | split("\n")) as $commits
+        | .[] | select(.sha as $sha | .id > $last
+          and (($commits | index($sha)) != null or ($sha == $head and .status == "skipped"))) | .id'); do
+    devlab_gitlab_project POST "/pipelines/$id/cancel" >/dev/null 2>&1
+    devlab_gitlab_project DELETE "/pipelines/$id" >/dev/null 2>&1
+  done
+  # Another version than the check's: the learner has deployed since an interrupted check.
+  if [ -z "$DEVLAB_CHECK_OWN" ] &&
+    ! devlab_gitlab_check_commit "$(sed -n 's/^APP_VERSION=//p' /srv/hello/version 2>/dev/null)"; then return 0; fi
+  if [ ! -e "$state/hello" ]; then
+    systemctl stop hello
+    rm -f /srv/hello/hello /srv/hello/version
+  elif ! cmp -s "$state/hello" /srv/hello/hello || ! cmp -s "$state/version" /srv/hello/version; then
+    systemctl stop hello
+    cp -p "$state/hello" "$state/version" /srv/hello/ && systemctl start hello
+  fi
 }
 
 # devlab_gitlab_push <name> [branch]: commits what changed in the check's clone and pushes it. Prints
@@ -427,6 +494,7 @@ devlab_gitlab_check_cleanup() {
 devlab_gitlab_push() {
   local repo=$DEVLAB_CHECK_DIR/hello
   devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  git -C "$repo" rev-parse HEAD >>"$DEVLAB_GITLAB_CHECK/commits"
   devlab_gitlab_git "$repo" push -q origin "HEAD:refs/heads/${2:-main}" 2>/dev/null || return 1
   git -C "$repo" rev-parse HEAD
 }

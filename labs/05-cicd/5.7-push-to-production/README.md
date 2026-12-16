@@ -20,6 +20,8 @@ tests fail never gets there.**
 | Secret `KUBECONFIG` | a `kubectl` login for the namespace `production`; it works |
 | Runner | `gitea-runner.service` on this VM |
 
+`main` isn't protected, and has to stay so in this lab: the check pushes commits of its own.
+
 There are **four** faults, each of a different kind. Some hide behind others: after a repair, push and
 look again.
 
