@@ -526,8 +526,8 @@ public final class DefaultLabEngine implements LabEngine {
   }
 
   /**
-   * cloud-init's own list of errors, apt's errors, and the end of the log. All three: a step that
-   * failed early, such as the base packages, is long gone from the end when our scripts go on well.
+   * cloud-init's own list of errors, apt's errors, and the end of the log. All three: what
+   * cloud-init itself failed at early is long gone from the end of the log.
    */
   private static final String FIRST_BOOT_LOG =
       "cloud-init status --long 2>/dev/null | sed -n '/^errors:/,$p';"

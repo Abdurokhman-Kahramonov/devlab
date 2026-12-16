@@ -10,6 +10,8 @@
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/k8s.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
 
 # The cluster here: one node, nothing but what checks need, images from Gitea's registry.
 # shellcheck disable=SC2034 # k8s.sh reads them
@@ -53,95 +55,7 @@ DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 devlab_ci_packages() {
   # Ubuntu's own nginx service must never start: port 80 belongs to the cluster.
   systemctl mask nginx >/dev/null 2>&1
-  devlab_apt_install libatomic1 nginx "$@"
-}
-
-# What the web servers here answer to (D51), as nginx sees it in "<client> <own address> <host>": an
-# IP address, or the VM's name, and that only from inside the VM: on a strange network, somebody else
-# may answer for a short name like `ci`.
-DEVLAB_GUARD_ADDRESS='^[^ ]+ [^ ]+ ([0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])$'
-DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|localhost)$'
-
-# devlab_guard <service> <port> <port behind>: nginx on <port> in front of the web pages of <service>,
-# which listens on 127.0.0.1:<port behind>. A website that points its own name at the VM (DNS
-# rebinding), to use the login that everybody knows, gets 403. It starts and stops with the service.
-devlab_guard() {
-  local service=$1 port=$2 behind=$3 run=/run/devlab-guard-$1
-  [ -x /usr/sbin/nginx ] || return 1
-  install -d -m 755 /etc/devlab-guard || return 1
-  cat >"/etc/devlab-guard/$service.conf" <<NGINX || return 1
-worker_processes 1;
-pid $run/nginx.pid;
-events {}
-http {
-  access_log off;
-  server_tokens off;
-  default_type text/plain;
-  client_body_temp_path $run/body;
-  proxy_temp_path $run/proxy;
-  fastcgi_temp_path $run/fastcgi;
-  uwsgi_temp_path $run/uwsgi;
-  scgi_temp_path $run/scgi;
-  map \$http_upgrade \$connection_upgrade {
-    default upgrade;
-    "" "";
-  }
-  server {
-    listen $port;
-    listen [::]:$port;
-    set \$who "\$remote_addr \$server_addr \$host";
-    if (\$who !~ "$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS") {
-      return 403 "This page only answers at the address of the VM: http://\$server_addr:$port/\n";
-    }
-    # Image layers, git pushes and Jenkins's command line: any size, passed on as it comes.
-    client_max_body_size 0;
-    location / {
-      proxy_pass http://127.0.0.1:$behind;
-      proxy_http_version 1.1;
-      proxy_request_buffering off;
-      proxy_buffering off;
-      proxy_read_timeout 1h;
-      proxy_send_timeout 1h;
-      proxy_set_header Host \$http_host;
-      proxy_set_header X-Real-IP \$remote_addr;
-      proxy_set_header X-Forwarded-For \$remote_addr;
-      proxy_set_header X-Forwarded-Proto http;
-      proxy_set_header Upgrade \$http_upgrade;
-      proxy_set_header Connection \$connection_upgrade;
-    }
-  }
-}
-NGINX
-  cat >/etc/systemd/system/devlab-guard@.service <<'UNIT' || return 1
-[Unit]
-Description=devlab: refuses foreign host names in front of %i
-After=%i.service
-PartOf=%i.service
-StartLimitIntervalSec=0
-
-[Service]
-User=www-data
-RuntimeDirectory=devlab-guard-%i
-ExecStart=/usr/sbin/nginx -e stderr -c /etc/devlab-guard/%i.conf -g 'daemon off;'
-Restart=always
-RestartSec=1
-
-[Install]
-WantedBy=%i.service
-UNIT
-  systemctl daemon-reload && systemctl enable "devlab-guard@$service" >/dev/null 2>&1
-}
-
-# devlab_guard_test <url>: whether a foreign host name is refused. Every script here uses the right
-# name, so nothing else would show that the guard is gone. <url> must be a page that the server itself
-# shows to everybody.
-devlab_guard_test() {
-  local code
-  code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Host: devlab.invalid' "$1")
-  if [ "$code" != 403 ]; then
-    echo "Note: ${1%/*} is not protected from other websites (answer $code instead of 403)." >&2
-    return 1
-  fi
+  devlab_apt_install --no-upgrade libatomic1 nginx "$@"
 }
 
 # devlab_gitea_guard: the guard for Gitea, also in VMs created by devlab 0.5.0, where Gitea itself

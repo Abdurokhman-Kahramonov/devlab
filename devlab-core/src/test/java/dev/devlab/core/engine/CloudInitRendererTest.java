@@ -75,4 +75,26 @@ class CloudInitRendererTest {
         .contains("/opt/devlab/lib/check.sh")
         .contains("manage_etc_hosts: false");
   }
+
+  /** cloud-init makes one script of runcmd: a failed step has to end it, before the next one. */
+  @Test
+  void repositoryRuncmd_stopsAtFirstFailure_andInstallsBasePackagesFirst() throws Exception {
+    ContentDirs content = new ContentDirs(Path.of("..").toAbsolutePath().normalize());
+    Yaml yaml = new Yaml();
+
+    Path out =
+        new CloudInitRenderer(content, new VmCatalog(content, yaml), yaml, new DevlabHome(dir))
+            .render("web1", "ssh-ed25519 AAAA devlab");
+
+    Map<String, Object> ci =
+        yaml.mapper()
+            .readValue(
+                Files.readString(out), new TypeReference<LinkedHashMap<String, Object>>() {});
+    assertThat(ci).doesNotContainKeys("packages", "package_update");
+    List<?> runcmd = (List<?>) ci.get("runcmd");
+    assertThat(runcmd).hasSize(4);
+    assertThat(runcmd.get(0)).isEqualTo("set -e");
+    assertThat(runcmd.get(2).toString()).contains("devlab_apt_base");
+    assertThat(runcmd.get(3).toString()).contains("devlab_apt_cache");
+  }
 }

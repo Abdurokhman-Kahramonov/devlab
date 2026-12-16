@@ -20,7 +20,7 @@ DEVLAB_GITLAB_STATE=/var/lib/devlab/gitlab
 DEVLAB_GITLAB_PROJECT=acme%2Fhello
 export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 
-# GitLab's own nginx gets the rule of devlab_guard (gitea.sh, D51). In gitlab.rb's '...', a backslash
+# GitLab's own nginx gets the rule of devlab_guard (guard.sh, D51). In gitlab.rb's '...', a backslash
 # before a digit stays as it is.
 DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'set \$who \"\$remote_addr \$server_addr \$host\"; if (\$who !~ \"$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS\") { return 403; }'"
 
@@ -50,7 +50,7 @@ devlab_gitlab_guard() {
 # devlab_gitlab_provision: everything, once, from cloud-init.
 devlab_gitlab_provision() {
   grep -qE '[[:space:]]gitlab$' /etc/hosts || echo '127.0.0.1 gitlab' >>/etc/hosts
-  devlab_apt_install git jq perl openssh-server || return 1
+  devlab_apt_install --no-upgrade git jq perl openssh-server || return 1
   devlab_go_install || return 1
   devlab_gitlab_install || return 1
   devlab_gitlab_accounts || return 1
