@@ -7,7 +7,7 @@ click.
 
 ![The lesson page: task on the left, a terminal into the lab VM on the right](docs/images/lesson.png)
 
-**v0.4 covers four modules, 38 labs.**
+**v0.5 covers five modules, 45 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -60,8 +60,18 @@ three at a time):
 8. sharing the cluster between teams, and emptying a node for maintenance
 9. four broken apps (boss)
 
-Later modules add CI/CD, AWS/GCP, observability and security. See [project.md](project.md) for the
-plan.
+**Module 5, CI/CD** (one VM with its own Git server, pipelines, image registry and a small cluster; no
+account anywhere needed):
+
+1. a first pipeline, and a main branch that only takes green changes
+2. build and push an image for every commit
+3. your own runner, as a safe service
+4. staging by itself, production by hand
+5. the same pipeline in Jenkins
+6. the same pipeline in GitLab CI (optional: a VM of its own with 6 GB of memory)
+7. the pipeline nobody trusts (boss: four faults between `git push` and production)
+
+Later modules add AWS/GCP, observability and security. See [project.md](project.md) for the plan.
 
 ## What you need
 
@@ -89,6 +99,12 @@ apps on them). 16 GB of memory is recommended; on an 8 GB computer close other p
 the browser's other tabs. Creating the VM the first time downloads about 0.9 GB (Docker, Kubernetes
 and the images) and takes about 5 to 15 minutes, depending on your connection; later, starting a lab
 takes one to two minutes. It needs about 8 GB of disk.
+
+Module 5 also runs one VM with 4 GB of memory and 4 CPUs. Creating it the first time downloads about
+1 GB (the Git server Gitea, its runner, Go, Docker, Kubernetes, Jenkins) and takes about 5 to 20
+minutes; later, starting a lab takes one to two minutes. Lab 5.6 is the only one with another
+VM: GitLab needs 6 GB of memory, downloads another 1 GB and takes about 10 to 20 minutes the first
+time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 GB of disk.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -191,6 +207,9 @@ devlab quit            # stop devlab (VMs keep running)
   need Docker Hub.
 - **Module 4: `kubectl` says "connection refused":** the cluster needs about half a minute after the VM
   has started. Wait a moment and try again; if it stays like that, click **Reset**.
+- **Module 5: the web page of the Git server, Jenkins or GitLab doesn't open:** use the VM's address
+  (`devlab vms` shows it), not its name, and `http://`, not `https://`. The address can change after
+  a restart of your computer. GitLab needs up to a minute after the VM has started.
 - **Windows: "virtualization is not enabled":** turn on Intel VT-x / AMD-V (SVM) in the BIOS/UEFI.
 
 ## Uninstall
@@ -208,8 +227,9 @@ devlab quit            # stop devlab (VMs keep running)
 - Lab scripts run only inside the lab VMs, never on your computer.
 - No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages, the demo apps
   from this repository's releases, for Modules 3 and 4 Docker's packages and official images (pinned
-  by digest), for Module 3 the Maven and Python packages the labs build with, and for Module 4
-  Kubernetes (k3s, k3d, kubectl) and k6, pinned by checksum or digest.
+  by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
+  and 5 Kubernetes (k3s, k3d, kubectl) and k6, and for Module 5 Gitea, Go, Node.js, Jenkins with its
+  plugins and GitLab, pinned by checksum or digest.
 
 ## Building from source
 
@@ -219,7 +239,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.4.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.5.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License

@@ -151,6 +151,16 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    *Done when (3–7, each):* as in M8: cycle green, lint + shellcheck, tutorials run as `learner`,
    Check twice, setup on a solved VM, wrong solutions fail only their own lines.
 8. **Release v0.5.**
+   *Status (2026-12-16):* Windows by hand (packaged 0.5.0 app image, own data folder, Windows 11, HCS,
+   Multipass 1.17, new VMs): doctor all OK. **5.1** start 898 s (creates `ci`; 337 s in step 2, the
+   connection here varies) → 2/10 → solved → 10/10 → reset 54 s → 2/10; **5.7** start 70 s → 0/6 →
+   solved → 6/6, the check's change live after 12 s → reset → 0/6; **5.6** start 637 s (creates
+   `gitlab`) → 0/8 → solved → 8/8 → reset → 0/8. The full cycle of all seven labs on Windows: six
+   green, 5.6 failed at its reset because GitLab's service manager wasn't up yet; fixed, recreated on
+   purpose, and green afterwards. Security review of everything since 0.4.0: the app's own code is
+   unchanged, so the checks of the login code, Host and 127.0.0.1 weren't repeated; in the lab helpers
+   two things were fixed (tokens on a command line in Jenkins' setup; `deploy-hello` read its file
+   as root). Every new download is checked by SHA-256, digest or commit id.
 
 ## Decisions
 

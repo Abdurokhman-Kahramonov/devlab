@@ -774,7 +774,8 @@ is removed in a `trap`. The full per-lab design is in the plan.
 One VM, `ci` (D44), with a local **Gitea** server whose Actions use GitHub's workflow syntax (D43), a
 runner and a one-node cluster; 5.6 has its own VM, `gitlab` (D45). Every pipeline builds `go-hello`
 from the repository `acme/hello` (D47). Checks ask the server's API and push commits of their own,
-which they take back in a `trap` (D48). Every tutorial ends with "The same on GitHub".
+which they take back in a `trap` (D48). The tutorials of 5.1 to 5.4 end with
+"The same on GitHub".
 
 | ID | VMs | Task | Check verifies |
 |---|---|---|---|
