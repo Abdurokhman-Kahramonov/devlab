@@ -160,8 +160,8 @@ devlab                                                      # opens devlab in yo
 1. Open devlab. It checks your computer first (Multipass, memory, disk); if something is missing,
    the **Setup** page tells you how to fix it.
 2. On the course map, open **1.1 Find your way around the shell** and read the task.
-3. Click **Start machine**. The first start downloads the Ubuntu image and creates the VM `lab1`: this takes
-   a few minutes once, later starts are much faster.
+3. Click **Start machine**. The first start downloads the Ubuntu image and creates the VM `lab1`:
+   this takes a few minutes once, later starts are much faster.
 4. Use the terminal to do the task. **Hint** shows hints one at a time.
 5. Click **Check**. Each requirement shows **PASS** or **FAIL**. Fix what failed and check again.
 6. Messed something up? **Reset** gives you a clean VM with the lab set up again.
@@ -239,7 +239,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.5.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.5.1                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
