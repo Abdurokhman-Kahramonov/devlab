@@ -46,18 +46,28 @@ same() {
     paste -d" " <(echo "$theirs") <(echo "$mine") |
     awk "{ d = \$2 - \$4; if (d < 0) d = -d; if (\$1 != \$3 || \$2 == \"NaN\" || d > \$4 / 100 + 0.0001) exit 1 }"
 }
-NOW=$(($(date +%s) - 3))
-export NOW
 export -f ask same
+MEMORY='100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes'
+RATE='sum(rate(http_server_requests_seconds_count{job="shop"}[1m]))'
+STATUS='sum by (status) (rate(http_server_requests_seconds_count{job="shop"}[1m]))'
+export MEMORY RATE STATUS
+# Right after a start (also the one at the end of the last check) there are no numbers yet.
+for _ in $(seq 20); do
+  NOW=$(($(date +%s) - 3))
+  export NOW
+  if ! up node &>/dev/null || ! up shop &>/dev/null; then break; fi
+  if [ -n "$(ask "$MEMORY")" ] && [ -n "$(ask "$RATE")" ]; then break; fi
+  sleep 1
+done
 for f in memory rate status; do
   if [ ! -s "$ANSWERS/$f.promql" ]; then info "There is no query in ~/answers/$f.promql yet."; fi
 done
 check "memory.promql: the available memory in percent" \
-  'same memory.promql "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"'
+  'same memory.promql "$MEMORY"'
 check "rate.promql: the shop's requests per second, as one number" \
-  'same rate.promql "sum(rate(http_server_requests_seconds_count{job=\"shop\"}[1m]))"'
+  'same rate.promql "$RATE"'
 check "status.promql: requests per second for each status" \
-  'same status.promql "sum by (status) (rate(http_server_requests_seconds_count{job=\"shop\"}[1m]))"'
+  'same status.promql "$STATUS"'
 
 # Last, since it leaves a gap in the numbers.
 if up node &>/dev/null; then
