@@ -122,20 +122,21 @@ new container.) That is why companies copy their logs to a central place. You bu
 
 ## Kubernetes: pods
 
-Kubernetes starts a broken container again by itself. This pod breaks after 15 seconds:
+Kubernetes starts a broken container again by itself. This pod breaks after 5 seconds, but works the second
+time:
 
 ```run
-kubectl run talker --image=alpine:3.25 --command -- sh -c 'echo "talker starts"; sleep 15; echo "ERROR: the kettle is cold"; exit 1'
+kubectl apply -f ~/practice/talker.yaml
 ```
 
-Give it half a minute, and look at the column `RESTARTS`:
+Give it half a minute, and look at the columns `STATUS` and `RESTARTS`:
 
 ```run
-sleep 25; kubectl get pods talker
+sleep 30; kubectl get pods talker
 ```
 
-`kubectl logs` shows the container that runs **now**, or the last one if it just stopped. Right after a
-restart, that is a fresh container that knows nothing yet:
+It runs, and all seems well. But why did it restart? `kubectl logs` shows the container that runs **now**, and
+that one knows nothing about it:
 
 ```run
 kubectl logs talker
@@ -148,6 +149,18 @@ kubectl logs talker --previous
 ```
 
 Kubernetes keeps only one previous container. After two restarts, the first reason is gone.
+
+A pod that breaks again and again has to **wait** before each new start, longer every time: 10 seconds, 20, 40, up
+to 5 minutes. Its `STATUS` is then `Error` or `CrashLoopBackOff`. During that pause nothing runs, and the
+container that broke is still the last one. So:
+
+| `STATUS` | The reason is in |
+|---|---|
+| `Running` | `kubectl logs POD --previous` |
+| `Error`, `CrashLoopBackOff` | `kubectl logs POD` |
+
+With the wrong one you get a log without the reason, or the message `unable to retrieve container logs`.
+Then try the other one.
 
 ```quiz
 A pod has restarted once and works again. Which log says why?

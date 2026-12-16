@@ -10,17 +10,21 @@ STATE=/var/lib/devlab/7.1-where-logs-go
 install -d -m 700 "$STATE"
 
 # Docker as it was installed: no settings, so no limit for logs. The learner may have broken it.
-if [ -e /etc/docker/daemon.json ]; then
-  rm -f /etc/docker/daemon.json
+if [ -e /etc/docker/daemon.json ] || ! systemctl is-active --quiet docker ||
+  [ -d /etc/systemd/system/docker.service.d ] || [ -d /run/systemd/system/docker.service.d ]; then
+  rm -rf /etc/docker/daemon.json /{etc,run}/systemd/system/docker.service.d
+  systemctl daemon-reload
   systemctl reset-failed docker 2>/dev/null || true
   systemctl restart docker
   rm -f "$DEVLAB_K8S_PRISTINE"
 fi
 docker rm -f price-feed talker limited >/dev/null 2>&1 || true
+systemctl stop talker 2>/dev/null || true
+systemctl reset-failed talker 2>/dev/null || true
 devlab_k8s_reset
 
 # The journal as Ubuntu sets it up.
-rm -rf /etc/systemd/journald.conf.d
+rm -rf /{etc,run}/systemd/journald.conf.d
 if grep -qE '^[[:space:]]*[A-Z]' /etc/systemd/journald.conf; then
   printf '[Journal]\n#SystemMaxUse=\n' >/etc/systemd/journald.conf
 fi
@@ -63,5 +67,8 @@ for _ in $(seq 100); do
   sleep 2
 done
 [ "${restarts:-0}" -ge 1 ] || { echo "The mailer didn't start in time. Click Reset to try again." >&2; exit 1; }
+
+install -d -o learner -g learner -m 755 /home/learner/practice
+install -o learner -g learner -m 644 files/talker.yaml /home/learner/practice/
 
 echo "Lab ready: stock-sync, price-feed and mailer had a bad night."
