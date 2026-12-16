@@ -1,0 +1,9 @@
+name: who
+on: push
+jobs:
+  look-around:
+    runs-on: practice
+    steps:
+      - run: whoami
+      - run: hostname
+      - run: ls /home/learner

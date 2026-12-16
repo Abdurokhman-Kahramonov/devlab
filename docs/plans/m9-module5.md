@@ -123,6 +123,11 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    requests, no version, a password or token in the repository). `vm-lib/hello-repo.sh` holds what
    all labs with `acme/hello` share.
 4. **Labs 5.3, 5.4.**
+   *Status (2026-12-16):* done, tested as step 3. Wrong solutions tried for 5.3: not enabled at boot, no
+   restart, root, the group `docker`, a wrong label; for 5.4: a promotion that doesn't look
+   whether the version exists, no second workflow, staging's job also changing production. Found on
+   the way: right after a rollout the Ingress can still reach an old pod for a moment, so a pipeline's own test has to ask more than once
+   (5.4's tutorial says so).
 5. **Lab 5.5** + Jenkins.
 6. **`gitlab` VM + lab 5.6.** *Re-open D45* if GitLab doesn't run well in 6 GB.
 7. **Lab 5.7** (boss).

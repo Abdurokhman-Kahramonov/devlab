@@ -1,0 +1,21 @@
+id: 5.3-own-runner
+module: 5
+order: 3
+title:
+  en: Run the jobs on your own machine
+  uz: Vazifalarni o'z mashinangizda bajaring
+difficulty: medium
+minutes: 35
+requires: [5.1-first-pipeline, 1.6-systemd-service]
+profile: lite
+vms: [ci]
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 300
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, runner, systemd, security]
