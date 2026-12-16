@@ -27,6 +27,7 @@ in; you only have to set it up and use it. Customers must not notice anything.
 - All three pods run 1.1, and the rollout is complete.
 - The rollout history shows that 1.2 was tried; none of its pods is left.
 - `~/answers/rollout.txt` has the right revision number.
+- The pods still have their readiness probe on `/health`.
 - `~/k8s/hello.yaml` matches the cluster (`kubectl diff -f ~/k8s/` shows nothing).
 - While the check replaces all pods once more, not a single request to `hello` fails.
 

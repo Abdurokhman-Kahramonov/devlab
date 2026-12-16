@@ -31,9 +31,10 @@ Each app has **one** fault, and each fault is of a different kind.
 ## Done when
 - `shop`, `hello`, `web`, `report` and `postgres` are all ready, and none of their containers
   restarts while the check watches for 20 seconds.
-- `http://shop/api/products`, `http://hello/` and `http://web/` answer from inside the cluster.
+- `http://shop/api/products`, `http://hello/` and `http://web/` answer from inside the cluster, and
+  `http://shop/api/orders` lists the orders from PostgreSQL.
 - Every app runs its released image.
-- `report` asks for an amount of CPU that fits on a node.
+- `report` asks for some CPU, but for less than one: it only writes a line every minute.
 - All orders are still in the database, in the same volume as before.
 - The notes aren't checked, but the check reminds you if they're missing.
 

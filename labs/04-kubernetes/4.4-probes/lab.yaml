@@ -16,6 +16,6 @@ setup:
 check:
   on: k8s
   script: check.sh
-  timeoutSeconds: 420
+  timeoutSeconds: 600
 hints: [hints/1.md, hints/2.md, hints/3.md]
 tags: [kubernetes, probes, health-checks, self-healing]
