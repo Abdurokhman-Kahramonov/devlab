@@ -526,6 +526,15 @@ public final class DefaultLabEngine implements LabEngine {
   }
 
   /**
+   * cloud-init's own list of errors, apt's errors, and the end of the log. All three: a step that
+   * failed early, such as the base packages, is long gone from the end when our scripts go on well.
+   */
+  private static final String FIRST_BOOT_LOG =
+      "cloud-init status --long 2>/dev/null | sed -n '/^errors:/,$p';"
+          + " grep -E '^(E|W|Err:[0-9]+):? ' /var/log/cloud-init-output.log | tail -n 10;"
+          + " echo ...; tail -n 25 /var/log/cloud-init-output.log";
+
+  /**
    * Why a first boot failed, e.g. which download: the next Reset deletes the VM with its log. Only
    * helps to explain a failure, so nothing that goes wrong here may hide that failure.
    */
@@ -535,13 +544,8 @@ public final class DefaultLabEngine implements LabEngine {
         return;
       }
       d.hostKeys().forget(name);
-      log.line("The last lines of its first boot:");
-      d.remote()
-          .exec(
-              name,
-              "tail -n 25 /var/log/cloud-init-output.log",
-              Duration.ofSeconds(30),
-              log.prefixed("  "));
+      log.line("The errors and the last lines of its first boot:");
+      d.remote().exec(name, FIRST_BOOT_LOG, Duration.ofSeconds(30), log.prefixed("  "));
     } catch (RuntimeException e) {
       LOG.log(System.Logger.Level.WARNING, "Could not read the first-boot log of VM " + name, e);
       log.line("  (its log can't be read)");

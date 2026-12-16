@@ -254,7 +254,7 @@ class DefaultLabEngineTest {
 
   @Test
   void cloudInitFailure_failsJob_andShowsWhy() {
-    remote.respond("cloud-init status", 1, "status: error");
+    remote.respond("cloud-init status --wait", 1, "status: error");
     remote.respond("cloud-init-output.log", 0, "curl: (28) timed out");
 
     Job done = run(engine.start(LAB));
@@ -265,7 +265,7 @@ class DefaultLabEngineTest {
 
   @Test
   void cloudInitTimeout_showsTheLogToo() {
-    remote.respond("cloud-init status", new ExecResult(-1, "", true));
+    remote.respond("cloud-init status --wait", new ExecResult(-1, "", true));
     remote.respond("cloud-init-output.log", 0, "Downloading k3d...");
 
     Job done = run(engine.start(LAB));
@@ -278,7 +278,7 @@ class DefaultLabEngineTest {
   void unreadableFirstBootLog_doesNotHideTheFailure() {
     for (RuntimeException e :
         List.of(new SshException("no route"), new VmException("Multipass hangs", "x"))) {
-      remote.respond("cloud-init status", 1, "status: error");
+      remote.respond("cloud-init status --wait", 1, "status: error");
       remote.failures.put("cloud-init-output.log", e);
 
       Job done = run(engine.reset(LAB));
