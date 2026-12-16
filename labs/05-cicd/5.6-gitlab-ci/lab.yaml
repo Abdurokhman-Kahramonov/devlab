@@ -1,0 +1,21 @@
+id: 5.6-gitlab-ci
+module: 5
+order: 6
+title:
+  en: The same pipeline in GitLab CI
+  uz: O'sha pipeline, endi GitLab CI da
+difficulty: medium
+minutes: 45
+requires: [5.2-build-push-image]
+profile: lite
+vms: [gitlab]
+setup:
+  on: gitlab
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: gitlab
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [ci, cd, gitlab, artifacts]

@@ -63,7 +63,7 @@ ci (4 CPU / 4 GB / 25 GB)                          gitlab (4 CPU / 6 GB / 30 GB)
 | k3d, k3s, kubectl, k3s system images | Module 4's pins | ~380 MB |
 | Jenkins | 2.580.3 LTS `.war` and 57 plugins, each by SHA-256 | 54 MB + 49 MB |
 | Docker | Docker's apt repository | 94 MB |
-| GitLab CE + runner (VM `gitlab`) | 19.x, Docker image by digest or the apt package | ~1.4 GB |
+| GitLab CE + runner (VM `gitlab`) | 19.6.4 `.deb` and 19.6.2 binary, SHA-256 | 991 MB + 34 MB |
 
 `ci` downloads ~1 GB once. All services are part of `clean`.
 
@@ -135,6 +135,14 @@ same time, so both fit the hosted runner. Split above 60 minutes (D42).
    8 s. Memory with Jenkins: 1.9 GB of 3.9 GB in use. Wrong solutions tried: no question, tests
    ignored, a second build after the question.
 6. **`gitlab` VM + lab 5.6.** *Re-open D45* if GitLab doesn't run well in 6 GB.
+   *Status (2026-12-16):* done, tested as step 3. GitLab 19.6.4 from its `.deb` (1 GB) with the
+   settings for little memory uses 2.9 to 3.4 GB of 5.9 GB; the first boot takes about 11 minutes on
+   a good connection; after a restart of the VM it answers within 40 s; a pipeline with three stages
+   takes 10 s. The deployment goes to a systemd service on the same VM, so no cluster is needed. A
+   reset removes the projects through the API; GitLab keeps deleted top-level groups for days, so
+   the group `acme` stays and gets its settings back. Wrong solutions tried: deploys without a
+   person, tests ignored, no rules for merge requests, a build in merge requests, a second build in
+   the last stage.
 7. **Lab 5.7** (boss).
    *Done when (3–7, each):* as in M8: cycle green, lint + shellcheck, tutorials run as `learner`,
    Check twice, setup on a solved VM, wrong solutions fail only their own lines.

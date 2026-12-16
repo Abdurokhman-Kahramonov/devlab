@@ -1,0 +1,13 @@
+stages: [test, build]
+
+tea-only:
+  stage: test
+  script:
+    - test "$(grep -vc tea menu.txt)" = 0
+
+sorted:
+  stage: build
+  script:
+    - sort menu.txt > sorted.txt
+  artifacts:
+    paths: [sorted.txt]

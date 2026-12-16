@@ -1,0 +1,5 @@
+name: gitlab
+image: "24.04"
+# Fixed on both profiles (D45): GitLab alone needs about 4 GB. Only lab 5.6 uses this VM.
+size: { cpus: 4, memory: 6G, disk: 30G }
+cloudInit: [base-cloud-init.yaml, gitlab-cloud-init.yaml]
