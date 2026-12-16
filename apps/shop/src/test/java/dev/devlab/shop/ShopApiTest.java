@@ -4,10 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** Default mode (D11): no DB_URL, no REDIS_HOST, so H2 + in-process cache. Chaos is off. */
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ShopApiTest {
 
@@ -100,6 +104,13 @@ class ShopApiTest {
 
     http.get("/api/products");
     assertThat(http.get("/actuator/prometheus").body()).contains("http_server_requests");
+  }
+
+  @Test
+  void requestLog_isOffByDefault(CapturedOutput output) throws Exception {
+    http.get("/api/products/2");
+
+    assertThat(output.getOut()).doesNotContain("GET /api/products/2");
   }
 
   @Test

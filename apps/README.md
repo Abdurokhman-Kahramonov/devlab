@@ -24,6 +24,7 @@ Lab VMs download released artifacts (`shop.jar`, `go-hello-linux-*`, and the sou
 | `REDIS_HOST`, `REDIS_PORT` | in-process cache | Redis for the product cache |
 | `CHAOS_ENABLED` | `false` | `true` enables the chaos endpoints |
 | `LOG_FORMAT` | `ecs` | JSON log format (`ecs`, `logstash`, `gelf`) or `plain` text |
+| `LOG_REQUESTS` | `false` | `true` logs one line per request with method, path, status, duration and a request id (taken from `X-Request-Id` or made; the id is a JSON field, `plain` leaves it out). From `apps-v0.6.0` |
 
 Endpoints: `GET /`, `GET|POST /api/products`, `GET /api/products/{id}`, `GET|POST /api/orders`,
 `GET /api/orders/{id}`, `/actuator/health` (`/liveness`, `/readiness`), `/actuator/prometheus`.

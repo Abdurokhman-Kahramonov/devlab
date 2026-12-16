@@ -649,11 +649,12 @@ A small Spring Boot app that learners deploy across the modules.
 
 - Stack: Spring Boot, Spring Web, Spring Data JPA, PostgreSQL, Redis (cache), Actuator, Micrometer Prometheus registry, JSON logging (logstash encoder or Spring Boot structured logging).
 - Domain: products + orders (keep it tiny: 2 entities, ~6 endpoints).
-- Config only through env vars (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `CHAOS_ENABLED`, `SERVER_PORT`) — 12-factor, so it works on VMs, Docker, K8s unchanged.
-- Health: `/actuator/health` (liveness + readiness groups), metrics: `/actuator/prometheus`.
+- Config only through env vars (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `CHAOS_ENABLED`, `LOG_FORMAT`, `LOG_REQUESTS`, `SERVER_PORT`) — 12-factor, so it works on VMs, Docker, K8s unchanged.
+- Health: `/actuator/health` (liveness + readiness groups), metrics: `/actuator/prometheus`, from `apps-v0.6.0` with buckets for the request duration.
+- Logs: JSON (ECS) by default, `LOG_FORMAT=plain` for text. From `apps-v0.6.0`: the reason of every refused request, and with `LOG_REQUESTS=true` one line per request with `method`, `path`, `status`, `durationMs` and `requestId` (from `X-Request-Id`, or made by shop; sent back in the same header); the id is on every line of that request (D54).
 - **Chaos endpoints** (only active when `CHAOS_ENABLED=true`):
   - `POST /chaos/slow?ms=2000` — add latency to all requests
-  - `POST /chaos/errors?percent=30` — fail a % of requests with 500
+  - `POST /chaos/errors?percent=30` — fail a % of requests with 500 (from `apps-v0.6.0` counted in the metrics under the path they hit)
   - `POST /chaos/leak?mb=50` — allocate and keep memory
   - `POST /chaos/cpu?seconds=60` — burn CPU (for autoscaling labs)
   - `POST /chaos/crash` — `System.exit(1)`
