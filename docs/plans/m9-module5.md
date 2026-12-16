@@ -1,6 +1,6 @@
 # Plan: M9 — Module 5 "CI/CD" → v0.5
 
-**Done (2026-12-16):** v0.5.0 released (steps 1–8 below). D43–D50 are still open for the owner's review.
+**Done (2026-12-16):** v0.5.0 released (steps 1–8 below); v0.5.1 brings the review's fixes. D43–D50 are still open for the owner's review.
 
 Status: **started on the owner's word** (2026-12-15: "carry on with the next module, do whatever you
 need to do, do not stop"). The owner was not there to approve D43–D50 one by one, so they are
@@ -246,8 +246,8 @@ Gitea, Jenkins and GitLab have a public password and answered to every host name
 have reached them through DNS rebinding while the VM runs. It concerned the VM, not the computer
 itself. Since 0.5.1 they refuse foreign host names (D51). A VM created by 0.5.0 gets that at every
 Reset and every Start of another lab, because its snapshot `clean` stays the old one; `ci` needs
-internet for it each time, and says so otherwise. Deleting the VM repairs it for good. A website that guesses the address can still read public GitLab projects, so nothing
-private belongs there.
+internet for it each time, and says so otherwise. Deleting the VM repairs it for good. A website that
+guesses the address can still read public GitLab projects, so nothing private belongs there.
 
 Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
 [Gitea runner](https://docs.gitea.com/runner/registration/),
