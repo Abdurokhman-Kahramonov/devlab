@@ -127,12 +127,13 @@ UNIT
 }
 
 # devlab_jenkins_guard: the guard for Jenkins, also in VMs created by devlab 0.5.0, where Jenkins
-# itself listens on port 8080. Call it while Jenkins is stopped.
+# itself listens on port 8080 and opens another port for agents. Call it while Jenkins is stopped.
 devlab_jenkins_guard() {
+  local unit=/etc/systemd/system/jenkins.service
+  sed -i 's/=false -jar/=false -Djenkins.model.Jenkins.slaveAgentPort=-1 -jar/' "$unit" || return 1
+  systemctl daemon-reload || return 1
   devlab_guard jenkins 8080 "$DEVLAB_JENKINS_BEHIND" || return 1
-  sed -i -e "s/ --httpPort=8080\$/ --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND/" \
-    -e 's/=false -jar/=false -Djenkins.model.Jenkins.slaveAgentPort=-1 -jar/' \
-    /etc/systemd/system/jenkins.service || return 1
+  sed -i "s/ --httpPort=8080\$/ --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND/" "$unit" || return 1
   systemctl daemon-reload
 }
 

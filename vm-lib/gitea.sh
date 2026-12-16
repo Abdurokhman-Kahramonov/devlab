@@ -206,8 +206,9 @@ devlab_ci_tools() {
   devlab_go_install
 }
 
-# devlab_ci_node: checks that Node.js starts (see devlab_ci_packages), and tells the runner to use it. By itself, the runner downloads another one (120 MB) for every fresh lab,
-# and without internet all runs fail.
+# devlab_ci_node: checks that Node.js starts (see devlab_ci_packages), and tells the runner to use it.
+# By itself, the runner downloads another one (120 MB) for every fresh lab, and without internet all
+# runs fail.
 devlab_ci_node() {
   node --version >/dev/null 2>&1 || return 1
   install -d -o root -g gitea-runner -m 750 /etc/gitea-runner || return 1
