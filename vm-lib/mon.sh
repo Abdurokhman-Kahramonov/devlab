@@ -450,7 +450,8 @@ ALLOY
 # Grafana: only local users, no reports home, no plugins from the internet, its own alerts off
 # (Alertmanager does that here).
 devlab_mon_grafana_config() {
-  rm -rf /etc/grafana/provisioning /etc/grafana/grafana.ini
+  # The last two: folders of the learner's (7.5) and of its tutorial.
+  rm -rf /etc/grafana/provisioning /etc/grafana/grafana.ini /etc/grafana/dashboards /etc/grafana/practice
   install -d -o root -g grafana -m 755 /etc/grafana/provisioning/{datasources,dashboards,plugins,alerting} || return 1
   (umask 027 && cat >/etc/grafana/grafana.ini) <<INI || return 1
 [paths]
@@ -609,4 +610,36 @@ devlab_mon_with_json() {
   devlab_mon_empty_journal
   systemctl start shop || return 1
   devlab_wait_shop 120
+}
+
+# devlab_mon_with_metrics (7.4): Prometheus also watches shop and, through node_exporter, the server.
+devlab_mon_with_metrics() {
+  devlab_mon_user node_exporter || return 1
+  devlab_mon_unit node_exporter "node_exporter: numbers of this server for Prometheus" \
+    "/usr/local/bin/node_exporter --web.listen-address=127.0.0.1:9100" || return 1
+  cat >>/etc/prometheus/prometheus.yml <<'YAML' || return 1
+
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+
+  - job_name: shop
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+YAML
+  systemctl daemon-reload || return 1
+  devlab_mon_start node_exporter prometheus
+}
+
+# devlab_mon_chaos_off: ends what a check did to shop (errors, slow answers).
+devlab_mon_chaos_off() { curl -fsS -m 5 -o /dev/null -X POST http://127.0.0.1:8080/chaos/reset; }
+
+# devlab_mon_chaos <path and query>: a fault in shop, such as errors?percent=30. It ends with
+# devlab_mon_chaos_off, or by itself after four minutes: so also when a check is killed.
+devlab_mon_chaos() {
+  systemctl stop devlab-chaos-off.timer 2>/dev/null
+  systemd-run --quiet --collect --unit=devlab-chaos-off --on-active=240 \
+    curl -fsS -m 5 -o /dev/null -X POST http://127.0.0.1:8080/chaos/reset || return 1
+  curl -fsS -m 5 -o /dev/null -X POST "http://127.0.0.1:8080/chaos/$1"
 }
