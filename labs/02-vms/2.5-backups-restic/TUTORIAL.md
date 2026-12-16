@@ -2,7 +2,7 @@ A backup you never tested is a hope, not a backup. In this lesson you use **rest
 practice folder, restore a file from an older snapshot, keep only the snapshots you need, and see
 how **cron** runs a job at night, with much less around it than your terminal has.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Install restic
 

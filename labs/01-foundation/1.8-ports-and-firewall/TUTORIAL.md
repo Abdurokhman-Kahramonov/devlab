@@ -120,7 +120,7 @@ The default is `deny incoming` and you allow `80/tcp`. Can others reach port 900
 
 ## Don't lock yourself out
 
-The terminal on the right reaches this machine over **SSH, port 22**. If you switch on a firewall
+The terminal reaches this machine over **SSH, port 22**. If you switch on a firewall
 that denies everything without allowing 22, every **new** SSH connection is blocked: devlab can't run
 Check any more, and the next time the terminal reconnects, you are locked out.
 

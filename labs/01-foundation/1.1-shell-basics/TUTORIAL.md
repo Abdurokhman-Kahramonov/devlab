@@ -1,12 +1,12 @@
 Welcome! In this lesson you learn the handful of commands you need to move around a Linux machine.
 
 Read one step at a time. When you see a **Run it** button, press it: the command is typed into the
-terminal on the right, and you see what it does. Nothing can break your computer here, because
-everything happens on a throwaway lab machine (click **Start** at the bottom if it isn't running yet).
+terminal, and you see what it does. Nothing can break your computer here, because
+everything happens on a throwaway lab machine (click **Start machine** at the top if it isn't running yet).
 
 ## The terminal and the shell
 
-The black box on the right is a **terminal**: a window where you type commands instead of clicking.
+The big dark area is a **terminal**: a window where you type commands instead of clicking.
 
 The program that reads your command and runs it is called the **shell**. Here it is `bash`, the most
 common one.

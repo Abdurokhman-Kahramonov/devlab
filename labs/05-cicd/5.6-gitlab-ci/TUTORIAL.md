@@ -2,7 +2,7 @@ GitLab puts everything into one product: code, merge requests, pipelines, a regi
 looks different from GitHub's, but you know every idea in it. The practice is in `~/practice` and the
 project `learner/practice`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## The same things, other names
 

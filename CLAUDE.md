@@ -20,6 +20,9 @@ plans live in `docs/plans/`.
 `code-reviewer`, plus `security-reviewer` for anything touching the server, token, WebSocket, SSH,
 processes, paths or CI, and `release-engineer` for workflows and packaging.
 
+These agents may always be started, without asking first. No PR is merged before `code-reviewer` has
+reviewed its final state and its findings are fixed or answered in the PR.
+
 ## Build
 - JDK 25 required (the Maven enforcer fails the build otherwise). On the main Windows dev machine
   JDK 25 lives in `~/.jdks/jdk-25.0.5.1+2`; the default `JAVA_HOME` there is still 17, so set it per shell:

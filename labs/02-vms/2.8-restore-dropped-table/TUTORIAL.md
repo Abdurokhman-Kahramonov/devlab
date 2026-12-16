@@ -3,7 +3,7 @@ back: one table was lost, and everything else in the database is newer than the 
 lesson you make a dump of a practice database, look inside it, find out whether a dump file is
 complete, and restore just the parts you choose.
 
-Press **Run it** to try each command in the terminal on the right. Everything here uses a database
+Press **Run it** to try each command in the terminal. Everything here uses a database
 called `practice`; the shop's database `shop` is not touched.
 
 ## Dumps

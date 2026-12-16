@@ -3,7 +3,7 @@ start from a base image, add files, set who runs the program and how it starts. 
 follows the recipe and produces an image you can run anywhere Docker runs. The practice image is
 a tiny script called `hello`, so the shop task stays yours.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A first Dockerfile
 

@@ -3,7 +3,7 @@ them, for every change, before it gets into the main branch. In this lesson you 
 practice repository a pipeline, watch it fail, and repair it. The practice is in `~/practice` and
 the repository `learner/practice`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## The server
 

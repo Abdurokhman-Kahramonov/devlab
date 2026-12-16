@@ -3,7 +3,7 @@ Python, the packages from `requirements.txt`, the code, and a start command that
 database before the server starts. Secrets and local files must stay out. In this lesson you build
 a tiny practice app in `~/pyapp`; the blog is your task afterwards.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Python images
 

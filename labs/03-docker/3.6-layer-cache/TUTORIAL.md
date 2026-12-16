@@ -3,7 +3,7 @@ cache**. A step that hasn't changed is taken from the cache in no time. Whether 
 depends on the order of your Dockerfile and on what you send to Docker. In this lesson you build a
 small practice image in `~/cache-demo`; the blog is your task afterwards.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A slow step
 

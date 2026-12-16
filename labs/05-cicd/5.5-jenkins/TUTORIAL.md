@@ -3,7 +3,7 @@ different, but the ideas are the ones you know: a file in the repository says wh
 does it, and an exit code decides. The practice uses a job and a repository of its own, `practice`, so
 the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## The same things, other names
 

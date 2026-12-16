@@ -2,7 +2,7 @@ A pipeline is a chain, and a chain breaks at its weakest link. This short lesson
 boss: follow **one push** from the beginning and stop at the first link that isn't right. The practice
 is in `~/practice` and the repository `learner/practice`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Always the same questions
 

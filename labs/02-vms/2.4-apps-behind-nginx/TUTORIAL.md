@@ -3,7 +3,7 @@ it running, and one nginx on port 80 sends each visitor to the right app by the 
 for. In this lesson you run a practice app as a safe service, watch systemd bring it back after a
 crash, try gunicorn, and give two sites their own names on port 8081.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Two apps, one machine
 

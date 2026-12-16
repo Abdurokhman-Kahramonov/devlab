@@ -4,7 +4,7 @@ how hello is laid out, see which program really runs, switch symlinks safely in 
 watch a build that runs but doesn't work, and try the pieces a deploy script needs: refusing bad
 input, waiting for a health check, and writing a log.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## The releases
 

@@ -3,7 +3,7 @@ step by step: it starts a pod with the new version, waits until that pod is **re
 one, and so on. In this lesson you roll out changes, watch one go wrong, and go back. The practice
 uses the app `demo` from `~/practice/demo.yaml`, so the real task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Start the practice app
 

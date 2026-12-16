@@ -3,7 +3,7 @@ started anywhere. In this lesson you push an image to a registry from a pipeline
 nobody can read. The practice is in `~/practice` and the repository `learner/practice`, so the real
 task stays untouched.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## Build once
 

@@ -2,7 +2,7 @@ Every running program is a **process**. When a machine feels slow, or a file is 
 is usually one process doing too much. In this lesson you learn to list processes, find the busy
 one, stop it, and find out who has a file open.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## What is a process?
 

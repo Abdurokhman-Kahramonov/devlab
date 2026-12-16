@@ -2,7 +2,7 @@ This is a boss lab: no new commands, just a real outage and the tools you alread
 lesson is about **how** to look, so you don't guess at 3 am. The examples use services that have
 nothing to do with the outage; try them in any of the three terminals.
 
-Press **Run it** to try each command in the terminal on the right.
+Press **Run it** to try each command in the terminal.
 
 ## A method
 
