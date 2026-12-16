@@ -1,0 +1,18 @@
+# Runs with the sh of alpine, not with bash.
+# price-feed of Acme Tea Co., in a container: passes tea prices on until a source is gone.
+echo "price-feed 2.0 starting"
+i=0
+while [ "$i" -lt 1500 ]; do
+  i=$((i + 1))
+  echo "price $i: $((i * 7 % 40 + 3)).$((i % 90 + 10))"
+  if [ "$((i % 400))" = 0 ]; then echo "WARN: a price came 2 s late" >&2; fi
+done
+echo "ERROR: cannot reach $SOURCE: no such host" >&2
+echo "ERROR: 3 tries, giving up" >&2
+i=0
+while [ "$i" -lt 200 ]; do
+  i=$((i + 1))
+  echo "flushing price $i of 200"
+done
+echo "price-feed stopped"
+exit 4

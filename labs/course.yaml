@@ -16,3 +16,6 @@ modules:
   - id: 5
     dir: 05-cicd
     title: { en: "CI/CD", uz: "CI/CD" }
+  - id: 7
+    dir: 07-observability
+    title: { en: "Observability", uz: "Kuzatuv" }

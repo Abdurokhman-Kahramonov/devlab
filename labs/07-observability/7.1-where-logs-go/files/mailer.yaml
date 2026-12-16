@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mail
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailer
+  namespace: mail
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mailer }
+  template:
+    metadata:
+      labels: { app: mailer }
+    spec:
+      containers:
+        - name: mailer
+          image: alpine:3.25
+          command: [sh, /app/mailer.sh]
+          envFrom:
+            - configMapRef: { name: mailer }
+          volumeMounts:
+            - { name: app, mountPath: /app }
+      volumes:
+        - name: app
+          configMap: { name: mailer-app }

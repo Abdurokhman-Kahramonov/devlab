@@ -1,0 +1,9 @@
+[Unit]
+Description=Updates the stock numbers from the suppliers' list
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/stock-sync
+
+[Install]
+WantedBy=multi-user.target
