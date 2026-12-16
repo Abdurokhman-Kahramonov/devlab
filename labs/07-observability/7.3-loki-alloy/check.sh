@@ -29,27 +29,34 @@ check "Alloy runs, and starts at boot" 'systemctl is-active alloy && systemctl i
 ID=$(request)
 export ID
 retry "the check's request is in Loki: {app=\"shop\"}" 30 'once shop "$ID"'
-retry "the same id from nginx: {app=\"nginx\"}" 30 'once nginx "$ID"'
+# Nothing has come from the shop for half a minute: no need to wait as long for the rest.
+WAIT=30
+if ! once shop "$ID"; then WAIT=2; fi
+retry "the same id from nginx: {app=\"nginx\"}" "$WAIT" 'once nginx "$ID"'
 check "the level is a label: {app=\"shop\", level=\"WARN\"}" '
   loki "{app=\"shop\", level=\"WARN\"}" | jq -es "length > 0 and all(.[]; .log.level == \"WARN\")"'
 check "the lines are as the shop wrote them: {app=\"shop\"} | json | path=\"/api/products/2\"" \
   'loki "{app=\"shop\"} | json | path=\"/api/products/2\" |= \"$ID\"" | grep -q .'
 
 # The streams, without the tutorial's.
-SERIES=$(curl -sG -m 20 "$LOKI/series" --data-urlencode 'match[]={app!="tea"}' --data-urlencode "since=1h" 2>/dev/null)
+SERIES=$(curl -sG -m 20 "$LOKI/series" --data-urlencode "since=1h" 2>/dev/null | jq -c '.data |= map(select(.app != "tea"))')
 export SERIES
 check "no label has values that never end (request id, path, time, status per request)" '
   jq -e "(.data | length) > 0 and (.data | length) <= 25 and all(.data[]; (keys
     | map(ascii_downcase | gsub(\"[^a-z]\"; \"\")) | any(.[]; . == \"requestid\" or . == \"id\" or . == \"path\" or . == \"time\" or . == \"timestamp\" or . == \"durationms\" or . == \"seconds\")) | not)" <<<"$SERIES"'
-check "only the shop and nginx are in Loki, not the whole journal" '
-  jq -e "(.data | length) > 0 and all(.data[]; .app == \"shop\" or .app == \"nginx\")" <<<"$SERIES"'
-
 # A restart: goes on where it was.
-systemctl restart alloy
+systemctl try-restart alloy
+# A line of another program: it is older than the next request, so it would be there by then.
+OTHER="devlab-check-$RANDOM$RANDOM"
+logger -t devlab-check "$OTHER is not for Loki"
 NEXT=$(request)
-export NEXT
-retry "after a restart of Alloy, new lines still arrive" 40 'once shop "$NEXT" && once nginx "$NEXT"'
+export NEXT OTHER
+retry "after a restart of Alloy, new lines still arrive" "$WAIT" 'once shop "$NEXT" && once nginx "$NEXT"'
 check "and no line is there twice" 'once shop "$ID" && once nginx "$ID"'
+
+check "only the shop's part of the journal is in Loki, and no other labels for app" '
+  once shop "$NEXT" && test -z "$(loki "{service_name=~\".+\"} |= \"$OTHER\"")" &&
+  jq -e "(.data | length) > 0 and all(.data[]; .app == \"shop\" or .app == \"nginx\")" <<<"$SERIES"'
 
 check "missing.txt: the product that is gone" \
   'test "$(tr -cd 0-9 </home/learner/answers/missing.txt)" = "$(cat /var/lib/devlab/7.3-loki-alloy/missing)"'
