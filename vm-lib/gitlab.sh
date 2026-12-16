@@ -404,12 +404,21 @@ devlab_gitlab_check_begin() {
   git -C "$DEVLAB_CHECK_DIR/hello" rev-parse HEAD >"$DEVLAB_GITLAB_CHECK/head"
 }
 
+# devlab_gitlab_main_open: true if the check's commits can be taken back from main by force.
+devlab_gitlab_main_open() {
+  # No rule at all answers 404.
+  ! devlab_gitlab_project GET /protected_branches/main 2>/dev/null | jq -e '.allow_force_push == false' >/dev/null
+}
+
+# devlab_gitlab_check_commit <commit>: true if the check has pushed this commit.
+devlab_gitlab_check_commit() { grep -qxF -- "$1" "$DEVLAB_GITLAB_CHECK/commits" 2>/dev/null; }
+
 # devlab_gitlab_check_cleanup: like devlab_hello_check_cleanup. Non-zero when main couldn't be put
-# back; what to go back to stays in $DEVLAB_GITLAB_CHECK then.
+# back (2: because of a rule); what to go back to stays in $DEVLAB_GITLAB_CHECK then.
 devlab_gitlab_check_cleanup() {
   local state=$DEVLAB_GITLAB_CHECK
   if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
-  if [ -s "$state/head" ]; then devlab_gitlab_restore || return 1; fi
+  if [ -s "$state/head" ]; then devlab_gitlab_restore || return; fi
   rm -rf "$state"
 }
 
@@ -444,8 +453,13 @@ devlab_gitlab_restore() {
       rm -rf "$dir"
       return 0
     fi
-    devlab_gitlab_git "$dir" push -q --force -o ci.skip "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" \
-      "$head:refs/heads/main" 2>/dev/null
+    if ! devlab_gitlab_main_open; then
+      rm -rf "$dir"
+      return 2
+    fi
+    # The lease: only if nobody has pushed since the look at the commits above.
+    devlab_gitlab_git "$dir" push -q --force-with-lease="refs/heads/main:$(git -C "$dir" rev-parse FETCH_HEAD)" \
+      -o ci.skip "$DEVLAB_GITLAB_URL/$DEVLAB_HELLO" "$head:refs/heads/main" 2>/dev/null
     rm -rf "$dir"
     [ "$(devlab_gitlab_project GET /repository/branches/main | jq -r .commit.id)" = "$head" ] || return 1
     # ci.skip leaves a skipped pipeline, which appears a moment later.
@@ -454,14 +468,18 @@ devlab_gitlab_restore() {
       sleep 1
     done
   fi
-  # What came after the last pipeline before the check is the check's own, except a run of the
-  # learner's newest commit that had just been pushed.
+  # The pipelines of the check's commits, and the skipped one.
   for id in $(devlab_gitlab_project GET '/pipelines?per_page=50' |
     jq --argjson last "$(cat "$state/pipeline")" --arg head "$head" \
-      '.[] | select(.id > $last and (.sha != $head or .status == "skipped")) | .id'); do
+      --arg commits "$(cat "$state/commits" 2>/dev/null)" '($commits | split("\n")) as $commits
+        | .[] | select(.sha as $sha | .id > $last
+          and (($commits | index($sha)) != null or ($sha == $head and .status == "skipped"))) | .id'); do
     devlab_gitlab_project POST "/pipelines/$id/cancel" >/dev/null 2>&1
     devlab_gitlab_project DELETE "/pipelines/$id" >/dev/null 2>&1
   done
+  # Another version than the check's: the learner has deployed since an interrupted check.
+  if [ -z "$DEVLAB_CHECK_OWN" ] &&
+    ! devlab_gitlab_check_commit "$(sed -n 's/^APP_VERSION=//p' /srv/hello/version 2>/dev/null)"; then return 0; fi
   if [ ! -e "$state/hello" ]; then
     systemctl stop hello
     rm -f /srv/hello/hello /srv/hello/version
@@ -476,6 +494,7 @@ devlab_gitlab_restore() {
 devlab_gitlab_push() {
   local repo=$DEVLAB_CHECK_DIR/hello
   devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  git -C "$repo" rev-parse HEAD >>"$DEVLAB_GITLAB_CHECK/commits"
   devlab_gitlab_git "$repo" push -q origin "HEAD:refs/heads/${2:-main}" 2>/dev/null || return 1
   git -C "$repo" rev-parse HEAD
 }

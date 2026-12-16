@@ -35,7 +35,12 @@ if [ "$HEAD_JOBS" = "[]" ] && [ -s "$REPO/.gitlab-ci.yml" ]; then
   info "Your last push started no pipeline. Build -> Pipeline editor shows whether GitLab can read the file."
 fi
 
-if [ -n "$HEAD_FILE" ]; then
+OPEN=yes
+if ! devlab_gitlab_main_open; then
+  OPEN=no
+  info "main doesn't allow force pushes, so the check couldn't take back its own commits and sends none. Switch them on (Settings, Repository, Protected branches) and check again."
+fi
+if [ -n "$HEAD_FILE" ] && [ "$OPEN" = yes ]; then
   # A merge request: only tests.
   echo "A line from the check." >>"$REPO/README.md"
   MR_SHA=$(devlab_gitlab_push "a merge request" devlab-check-mr)

@@ -260,14 +260,21 @@ devlab_jenkins_answer() {
   printf '%s\n' "$state"
 }
 
-# devlab_jenkins_delete_from <number>: removes this build and all newer ones (the check's own). A build
-# has to end before it is deleted, or it keeps its executor for good.
+# devlab_jenkins_delete_from <number>: removes the check's own builds, from this one on. After an
+# interrupted check, newer builds may be the learner's, so the commit decides. A build has to end
+# before it is deleted, or it keeps its executor for good.
 devlab_jenkins_delete_from() {
+  local commits=all
+  if [ -z "$DEVLAB_CHECK_OWN" ]; then
+    commits=$(grep -xE '[0-9a-f]{40}' "$DEVLAB_CHECK_STATE/commits" 2>/dev/null | paste -sd " " -)
+  fi
   devlab_jenkins_groovy "
     def job = jenkins.model.Jenkins.get().getItem('hello')
     def queue = jenkins.model.Jenkins.get().queue
     queue.getItems(job).each { queue.cancel(it) }
-    def builds = job.builds.findAll { it.number >= $1 }
+    def commits = '$commits'.split(' ') as List
+    def commit = { it.getAction(hudson.plugins.git.util.BuildData)?.lastBuiltRevision?.sha1String }
+    def builds = job.builds.findAll { it.number >= $1 && (commits == ['all'] || commit(it) in commits) }
     for (int i = 0; i < 100 && builds.any { it.building }; i++) {
       // Politely first; a build that is only just starting doesn't listen yet, so ask again.
       builds.findAll { it.building }.each { if (i < 25) { it.doStop() } else if (i % 10 == 0) { it.doKill() } }
@@ -293,11 +300,7 @@ devlab_jenkins_check_cleanup() {
   local first=$DEVLAB_JENKINS_STATE/first-build released=$DEVLAB_JENKINS_STATE/released
   if [ -s "$first" ]; then
     devlab_jenkins_delete_from "$(cat "$first")"
-    if [ -s "$released" ] &&
-      [ "$(devlab_hello_digest released)" != "sha256:$(sha256sum "$released" | cut -d' ' -f1)" ]; then
-      devlab_hello_manifest PUT released -o /dev/null \
-        -H "Content-Type: $(jq -r .mediaType "$released")" --data-binary "@$released"
-    fi
+    if [ -s "$released" ]; then devlab_hello_tag_back released "$released"; fi
     rm -f "$first" "$released"
   fi
   devlab_hello_check_cleanup

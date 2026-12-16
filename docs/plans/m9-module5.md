@@ -224,8 +224,9 @@ fixed now:
 - **Interrupted checks.** A check that was killed could take the learner's newer commits back, leave
   workflows switched off, or leave its own commits on a protected `main`. Now the state to bring back
   stays on disk (`$DEVLAB_CHECK_STATE`) until everything is back, only the check's own commits are
-  removed, and the next check finishes what a killed one left. Only one check runs at a time, and a
-  check doesn't push when `main` is protected; it says so instead.
+  removed, and the next check finishes what a killed one left. What the learner pushed or deployed
+  in between stays. Only one check runs at a time, and a check doesn't push when it couldn't take its
+  commits back (a protected `main`); it says so instead.
 - **Node.js didn't start** in the `ci` VM (`libatomic1` was missing). The runner hid this by
   downloading another Node.js for every fresh lab, so labs failed without internet. Now the library is
   installed, also in existing VMs at the next start or reset of a lab, and the runner uses our pinned Node.js.
@@ -237,7 +238,9 @@ fixed now:
 Known and left as it is: 5.1 doesn't notice a missing `go vet` or `go build`, and 5.4 doesn't notice a
 staging job without `rollout status` (D48: the result is graded, not the text of the workflow).
 
-Not tested: interrupting the check of 5.6, and the renewal of GitLab's token after it expires.
+Tested by killing the checks of 5.4, 5.5 and 5.6 at several moments and checking again, and by
+letting GitLab's token expire (the next reset renews it). Known: the `git revert` that a check
+suggests can end in a conflict if the learner changed the same line of the README as the check.
 
 Open, needs a decision: Gitea, Jenkins and GitLab have a public password and answer to every host
 name, so a website might reach them through DNS rebinding while the VM runs (not tried). It concerns
