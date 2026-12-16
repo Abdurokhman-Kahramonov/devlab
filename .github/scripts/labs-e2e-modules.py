@@ -32,12 +32,15 @@ OWNED = {
     "vm-lib/hello-repo.sh": ("5",),
     "vm-lib/jenkins.sh": ("5",),
     "vm-lib/gitlab.sh": ("5",),
+    "vm-lib/mon.sh": ("7",),
     "vms/k8s.yaml": ("4", "7"),
     "vms/k8s-cloud-init.yaml": ("4", "7"),
     "vms/ci.yaml": ("5",),
     "vms/ci-cloud-init.yaml": ("5",),
     "vms/gitlab.yaml": ("5",),
     "vms/gitlab-cloud-init.yaml": ("5",),
+    "vms/mon.yaml": ("7",),
+    "vms/mon-cloud-init.yaml": ("7",),
 }
 
 

@@ -106,11 +106,27 @@ their owners in `labs-e2e-modules.py`.
 1. **project.md**: D52–D57, the Module 7 table, `guard.sh` in its own file.
 2. **shop** (D54): request log and id, the reason of a refused order, duration buckets, injected errors
    under their path; a test for each; then `apps-v0.6.0`.
-3. **`mon` VM + spike** (security review). Measure and write down here: (a) memory with everything
+3. **`mon` VM + spike** (security review). Measured: (a) memory with everything
    running and after an hour of traffic; (b) all back after a restart and after restoring `clean`,
    also with a new address; (c) time from a log line to Loki and from an error to the alert; (d) first
    boot: time and download; (e) that Prometheus answers no other website; (f) which labels Loki reports.
    *Stop and ask again* if 4 GB isn't enough (D52) or a check needs more than 3 minutes (D56).
+   **Measured 2026-12-16** (Windows 11, Hyper-V; the same rules and times as planned for 7.6):
+
+   | Question | Result |
+   |---|---|
+   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. |
+   | (b) restart | all 14 services back, shop answers 34 s after boot; `devlab_mon_reset` 14 s, starting all tools 17 to 27 s |
+   | (c) log line to Loki | 0.4 to 1.3 s |
+   | (c) errors to the message / "resolved" | 30 s / 30 s |
+   | (c) shop down to the message / "resolved" | 22 s / 10 s; a pause of 8 s: no message |
+   | (d) first boot | 9 minutes, mostly downloads (0.8 GB) |
+   | (e) other websites | no `Access-Control-Allow-Origin` from any tool; Alertmanager refuses a form's POST (415); foreign host names 403 |
+   | (f) Loki's labels | `app`, `level`, and by itself `job` (Alloy), `filename`, `service_name` |
+   | A second Grafana with an empty data folder | ready after 10 s, with the data sources from files |
+
+   So D52 and D56 hold. Grafana's package looks for its own Prometheus and Loki plugins in the data folder;
+   `grafana.ini` names the installed copy instead, or a reset would take them away.
 4. **Labs 7.1, 7.2.**
 5. **Labs 7.3, 7.4.**
 6. **Labs 7.5, 7.6.**

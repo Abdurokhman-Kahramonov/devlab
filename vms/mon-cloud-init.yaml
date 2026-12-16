@@ -1,0 +1,12 @@
+#cloud-config
+# Module 7 monitoring VM (mon): the shop with PostgreSQL, nginx and customers (D55), and Prometheus,
+# Alertmanager, node_exporter, Loki, Alloy and Grafana as services (D53), all part of the `clean`
+# snapshot, not running. Merged after base-cloud-init.yaml; runcmd runs after the base packages, and
+# Start waits for it. Any failed step fails cloud-init, so a VM never silently lacks a part.
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/mon.sh &&
+      devlab_mon_provision
