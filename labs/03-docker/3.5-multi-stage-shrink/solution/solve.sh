@@ -3,15 +3,29 @@
 set -euo pipefail
 cd /home/learner/shop-src
 
-# Maven Central now and then can't be reached for a while (spike (g); seen again in CI: the parent
-# POM failed twice within a minute): up to three tries, with a pause.
+# Maven Central refuses GitHub's runners now and then (429), for longer than a few retries take. So
+# after a failure the Maven image gets Google's mirror of Maven Central in its settings, under the same
+# name, and the Dockerfiles stay as a learner writes them. At the end the name goes back.
+MAVEN=maven:3.9-eclipse-temurin-21-noble
+# Docker forgets an image that has no name left, so the original gets a second one until then.
+docker tag "$MAVEN" maven:original
+trap 'docker tag maven:original "$MAVEN" && docker image rm maven:original >/dev/null' EXIT
+
+use_mirror() {
+  docker build -q -t "$MAVEN" - <<DOCKERFILE
+FROM maven:original
+RUN mkdir -p /root/.m2 && echo '<settings><mirrors><mirror><id>google</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors></settings>' >/root/.m2/settings.xml
+DOCKERFILE
+}
+
 build() {
   local try
   for try in 1 2 3; do
     docker build "$@" && return 0
     [ "$try" -lt 3 ] || return 1
-    echo "build failed (try $try of 3), trying again in $((try * 20)) s" >&2
-    sleep $((try * 20))
+    echo "build failed (try $try of 3), trying again with a mirror of Maven Central" >&2
+    use_mirror
+    sleep $((try * 10))
   done
 }
 

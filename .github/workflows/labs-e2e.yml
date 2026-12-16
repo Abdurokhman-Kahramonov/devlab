@@ -4,7 +4,7 @@ name: labs-e2e
 # reset → check FAIL (LabCycleVmTest). Nightly, by hand (optionally one module or one lab), and on
 # PRs that change lab content. GitHub-hosted Linux runners have KVM, so Multipass runs its VMs with
 # QEMU/KVM. One job per course module, in parallel (D23): a PR runs only the modules it touches
-# (shared files such as vm-lib/ or the engine run them all); a module without labs gets no job.
+# (shared files such as vm-lib/check.sh or the engine run them all); a module without labs gets no job.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -106,7 +106,12 @@ jobs:
           ls -l /dev/kvm
       - name: Install Multipass
         run: |
-          sudo snap install multipass
+          # The snap store doesn't answer now and then.
+          for try in 1 2 3 4; do
+            sudo snap install multipass && break
+            if [ "$try" = 4 ]; then exit 1; fi
+            sleep 30
+          done
           # The daemon needs a moment; then let the runner user talk to it without sudo.
           for _ in $(seq 60); do
             test -S /var/snap/multipass/common/multipass_socket && break

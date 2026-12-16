@@ -22,6 +22,22 @@ SHARED = ("vms/", "vm-lib/", "devlab-core/src/main/", "labs/course.yaml",
           "devlab-core/src/test/java/dev/devlab/core/LabCycleVmTest.java",
           "devlab-core/src/test/java/dev/devlab/core/LabSelection.java")
 
+# Exceptions: helpers and VMs that only these modules use. The self-test checks that no lab of another
+# module names them. The nightly run tests everything anyway.
+OWNED = {
+    "vm-lib/k8s.sh": ("4", "5"),
+    "vm-lib/gitea.sh": ("5",),
+    "vm-lib/hello-repo.sh": ("5",),
+    "vm-lib/jenkins.sh": ("5",),
+    "vm-lib/gitlab.sh": ("5",),
+    "vms/k8s.yaml": ("4",),
+    "vms/k8s-cloud-init.yaml": ("4",),
+    "vms/ci.yaml": ("5",),
+    "vms/ci-cloud-init.yaml": ("5",),
+    "vms/gitlab.yaml": ("5",),
+    "vms/gitlab-cloud-init.yaml": ("5",),
+}
+
 
 def course_modules(root=ROOT):
     """[(module id, dir)] from labs/course.yaml, in course order."""
@@ -47,10 +63,10 @@ def has_labs(root, folder):
 
 def select(modules, changed):
     """Modules a PR touches: its lab folders, or all of them for shared files."""
-    if any(p.startswith(SHARED) for p in changed):
+    if any(p.startswith(SHARED) and p not in OWNED for p in changed):
         return [m for m, _ in modules]
     dirs = {d: m for m, d in modules}
-    picked = set()
+    picked = {m for p in changed for m in OWNED.get(p, ())}
     for p in changed:
         parts = p.split("/")
         if len(parts) > 2 and parts[0] == "labs" and parts[1] in dirs:
@@ -58,6 +74,28 @@ def select(modules, changed):
         elif parts[0] == "labs":
             return [m for m, _ in modules]  # something under labs/ outside a module: be safe
     return [m for m, _ in modules if m in picked]
+
+
+def foreign_uses(modules, root=ROOT):
+    """Files of labs that use something OWNED by other modules."""
+    found = []
+    for path, owners in OWNED.items():
+        name = os.path.basename(path)
+        if path.startswith("vm-lib/"):
+            use = re.compile(r"/lib/" + re.escape(name))
+        else:  # a VM: vms: [a, b] in lab.yaml
+            vm = name.removesuffix(".yaml").removesuffix("-cloud-init")
+            use = re.compile(r"^vms:.*\b" + re.escape(vm) + r"\b", re.M)
+        for module, folder in modules:
+            if module in owners:
+                continue
+            for base, _, files in os.walk(os.path.join(root, "labs", folder)):
+                for f in files:
+                    if f.endswith((".sh", ".yaml")):
+                        with open(os.path.join(base, f), encoding="utf-8") as text:
+                            if use.search(text.read()):
+                                found.append((os.path.join(base, f), path))
+    return found
 
 
 def matrix(modules, ids, root=ROOT):
@@ -95,7 +133,12 @@ def self_test():
     assert select(mods, ["devlab-core/src/main/java/X.java"]) == ["1", "2", "12"]
     assert select(mods, ["labs/README.md"]) == ["1", "2", "12"]
     assert select(mods, ["devlab-app/src/main/x.html"]) == []
+    five = [("1", "01-foundation"), ("4", "04-kubernetes"), ("5", "05-cicd")]
+    assert select(five, ["vm-lib/gitea.sh", "labs/05-cicd/5.1-a/check.sh"]) == ["5"]
+    assert select(five, ["vm-lib/k8s.sh"]) == ["4", "5"]
+    assert select(five, ["vm-lib/gitea.sh", "vm-lib/check.sh"]) == ["1", "4", "5"]
     real = course_modules()
+    assert not foreign_uses(real), foreign_uses(real)
     assert real and real[0] == ("1", "01-foundation"), real
     # Every module folder with labs must be in course.yaml as this parser reads it; otherwise it
     # would silently drop out of every run (e.g. if course.yaml switched to quoted values).

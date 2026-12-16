@@ -689,7 +689,7 @@ Small apps:
 
 ### 12.2 GitHub Actions
 - `build.yml` (on PR + main): `mvn -B verify` on ubuntu; lab lint (`devlab lint labs/` + `shellcheck` on all `*.sh`); fail on CRLF in scripts.
-- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. One job per module (D23), in parallel: a PR that only touches one module's labs runs that module's job; engine, `vms/`, `vm-lib/` and workflow changes run all modules; nightly runs all. Jobs with several VMs first free runner disk. A per-lab result table goes to each job's summary.
+- `labs-e2e.yml` (nightly, manual, and on PRs touching labs/vms/vm-lib/the engine): on a GitHub-hosted `ubuntu-24.04` runner with KVM (D17), Multipass from snap, run every lab: `start → check (expect FAIL) → solve.sh → check (expect PASS)`. One job per module (D23), in parallel: a PR that only touches one module's labs runs that module's job; engine, `vms/`, `vm-lib/` and workflow changes run all modules, except VMs and helpers that only some modules use (`OWNED` in `labs-e2e-modules.py`); nightly runs all. Jobs with several VMs first free runner disk. A per-lab result table goes to each job's summary.
 - `release.yml` (on tag `v*`; also on PRs that touch packaging, and by hand, without publishing): matrix `windows-2025`, `macos-15` (arm64), `macos-15-intel`, `ubuntu-24.04` → build installers → smoke test → attach to a GitHub Release with checksums (`SHA256SUMS`).
 - `apps-release.yml` (on tag `apps-v*`): build the demo app artifacts (`shop.jar`, go-hello binaries, source tarballs) → GitHub Release with `SHA256SUMS`.
 
