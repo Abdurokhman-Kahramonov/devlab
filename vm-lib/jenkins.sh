@@ -175,7 +175,8 @@ jenkins.securityRealm = realm
 def strategy = new FullControlOnceLoggedInAuthorizationStrategy()
 strategy.allowAnonymousRead = false
 jenkins.authorizationStrategy = strategy
-jenkins.numExecutors = 2
+// A build that waits for an answer keeps its executor (agent any), so a few more than needed.
+jenkins.numExecutors = 4
 jenkins.save()
 // Its command line program asks for this address.
 JenkinsLocationConfiguration.get().url = 'http://ci:8080/'
@@ -269,10 +270,7 @@ devlab_jenkins_delete_from() {
 
 # devlab_jenkins_check_trap: like devlab_hello_check_trap, and it also removes the builds of the
 # check and puts the tag `released` back. Works after an interrupted check too.
-devlab_jenkins_check_trap() {
-  devlab_jenkins_check_cleanup
-  trap devlab_jenkins_check_cleanup EXIT
-}
+devlab_jenkins_check_trap() { devlab_hello_check_trap devlab_jenkins_check_cleanup; }
 
 # devlab_jenkins_check_begin: remembers what devlab_jenkins_check_cleanup goes back to.
 devlab_jenkins_check_begin() {

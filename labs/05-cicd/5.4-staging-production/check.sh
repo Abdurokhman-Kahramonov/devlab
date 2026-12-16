@@ -43,6 +43,8 @@ if [ "$HEAD_RUN" = success ] && grep -qE '^ *(staging|["'\'']staging["'\'']) *:'
   echo "A line from the check." >>"$REPO/README.md"
   devlab_hello_main_push "good" 180
   GOOD_SHA=$MAIN_SHA GOOD_RUN=$MAIN_RUN
+elif [ "$HEAD_RUN" = success ]; then
+  info "No workflow on main has a job named staging, as task 1 asks, so the check sent no commit of its own."
 fi
 export GOOD_SHA GOOD_RUN
 if [ "$GOOD_RUN" = success ]; then

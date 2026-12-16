@@ -18,7 +18,9 @@ export HEAD_RUN
 check "main has a workflow, and its newest run for a push is green" 'test "$HEAD_RUN" = success'
 
 BAD_RUN=none BAD_MERGE=skipped GOOD_RUN=none
-if [ "$HEAD_RUN" != none ]; then
+if [ "$HEAD_RUN" = running ]; then
+  info "The newest run on main hasn't finished after 90 seconds. Waiting for a runner? Then compare runs-on: in your workflow with the runner's label, ubuntu-latest."
+elif [ "$HEAD_RUN" != none ]; then
   # A test that fails, and one that passes. Both compile, so only `go test` tells them apart.
   cat >"$REPO/devlab_check_test.go" <<'GO'
 package main
@@ -48,11 +50,13 @@ export BAD_RUN BAD_MERGE GOOD_RUN
 check "a pull request with a failing test turns red" 'test "$BAD_RUN" = failure'
 check "the server refuses to merge it" 'test "$BAD_MERGE" = 405'
 check "a pull request whose tests pass turns green" 'test "$GOOD_RUN" = success'
-if [ "$HEAD_RUN" != none ] && [ "$BAD_RUN" = success ]; then
+if [ "$BAD_RUN" = success ]; then
   info "A pull request with a failing test got a green status. Does the workflow run go test ./...?"
 elif [ "$BAD_RUN" = failure ] && [ "$BAD_MERGE" != 405 ]; then
   info "The red pull request could be merged. The protection of main needs a status check whose pattern matches your job, for example: ci / *"
-elif [ "$HEAD_RUN" != none ] && [ "$BAD_RUN" = none ]; then
+elif [ "$BAD_RUN" = running ]; then
+  info "The run for a pull request hasn't finished after 90 seconds. Every job needs runs-on: ubuntu-latest."
+elif [ "$HEAD_RUN" != none ] && [ "$HEAD_RUN" != running ] && [ "$BAD_RUN" = none ]; then
   info "No run started for a pull request. Does the workflow have on: pull_request?"
 fi
 if [ "$BAD_MERGE" = 405 ] && [ "$GOOD_RUN" = success ]; then
@@ -77,8 +81,12 @@ export PR
 check "pull request 1 is merged" 'jq -e .merged <<<"$PR"'
 export PORT=18081
 APP_PID=""
-if (cd "$REPO" && rm -f devlab_check_test.go && HOME=/root CGO_ENABLED=0 go build -o "$DEVLAB_CHECK_DIR/app" .) >/dev/null 2>&1; then
-  "$DEVLAB_CHECK_DIR/app" >/dev/null 2>&1 &
+# Built with the Go of this VM, whatever go.mod asks for, and started without any rights: it is
+# whatever main contains.
+if (cd "$REPO" && rm -f devlab_check_test.go && HOME=/root GOTOOLCHAIN=local CGO_ENABLED=0 go build -o "$DEVLAB_CHECK_DIR/app" .) >/dev/null 2>&1; then
+  chmod 711 "$DEVLAB_CHECK_DIR"
+  chmod 755 "$DEVLAB_CHECK_DIR/app"
+  setpriv --reuid=nobody --regid=nogroup --clear-groups "$DEVLAB_CHECK_DIR/app" >/dev/null 2>&1 9>&- &
   APP_PID=$!
 fi
 retry "the app on main has the new greeting" 5 \

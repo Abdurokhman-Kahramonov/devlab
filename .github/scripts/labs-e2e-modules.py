@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -95,6 +96,20 @@ def foreign_uses(modules, root=ROOT):
                         with open(os.path.join(base, f), encoding="utf-8") as text:
                             if use.search(text.read()):
                                 found.append((os.path.join(base, f), path))
+    # Shared helpers and VMs too: what runs in other modules must not use it either.
+    everyone = {module for module, _ in modules}
+    for folder in ("vm-lib", "vms"):
+        for f in sorted(os.listdir(os.path.join(root, folder))):
+            user = f"{folder}/{f}"
+            if not f.endswith((".sh", ".yaml")):
+                continue
+            with open(os.path.join(root, folder, f), encoding="utf-8") as text:
+                # Comments may name any file.
+                code = "\n".join(l for l in text.read().splitlines() if not l.lstrip().startswith("#"))
+            for path, owners in OWNED.items():
+                if path != user and re.search(r"(?<![\w-])" + re.escape(os.path.basename(path)), code) \
+                        and not set(OWNED.get(user, everyone)) <= set(owners):
+                    found.append((os.path.join(root, user), path))
     return found
 
 
@@ -138,6 +153,12 @@ def self_test():
     assert select(five, ["vm-lib/k8s.sh"]) == ["4", "5"]
     assert select(five, ["vm-lib/gitea.sh", "vm-lib/check.sh"]) == ["1", "4", "5"]
     real = course_modules()
+    with tempfile.TemporaryDirectory() as fake:  # a shared helper that starts to use an owned one
+        for d in ("labs", "vm-lib", "vms"):
+            os.mkdir(os.path.join(fake, d))
+        with open(os.path.join(fake, "vm-lib", "docker.sh"), "w", encoding="utf-8") as f:
+            f.write("# k8s.sh\nsource /opt/devlab/lib/k8s.sh\n")
+        assert [p for _, p in foreign_uses(five, fake)] == ["vm-lib/k8s.sh"]
     assert not foreign_uses(real), foreign_uses(real)
     assert real and real[0] == ("1", "01-foundation"), real
     # Every module folder with labs must be in course.yaml as this parser reads it; otherwise it

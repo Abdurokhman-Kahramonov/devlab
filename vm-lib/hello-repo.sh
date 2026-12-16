@@ -280,7 +280,10 @@ devlab_hello_environments() {
     kubectl apply -f - >/dev/null <<YAML || return 1
 apiVersion: v1
 kind: Namespace
-metadata: { name: $ns }
+metadata:
+  name: $ns
+  # No privileged pods, no access to the node: the pipeline's login may create pods here.
+  labels: { pod-security.kubernetes.io/enforce: baseline }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -446,9 +449,10 @@ DEVLAB_CHECK_DIR=""
 # Survives an interrupted check: the commit main had before the check pushed to it, and the images.
 DEVLAB_CHECK_STATE=/var/lib/devlab/check-hello
 
+# devlab_hello_check_cleanup: non-zero when main couldn't be put back.
 devlab_hello_check_cleanup() {
-  local number branch run
-  devlab_hello_main_restore
+  local number branch run restored=0
+  devlab_hello_main_restore || restored=1
   for number in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/pulls?state=all&limit=50" 2>/dev/null |
     jq -r '.[]? | select(.head.ref // "" | startswith("devlab-check-")) | .number'); do
     devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/issues/$number" >/dev/null 2>&1
@@ -458,7 +462,9 @@ devlab_hello_check_cleanup() {
     devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/branches/$branch" >/dev/null 2>&1
   done
   for run in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50" 2>/dev/null |
-    jq -r '.workflow_runs[]? | select(.status == "completed" and (.display_title // "" | startswith("devlab check"))) | .id'); do
+    jq -r '.workflow_runs[]? | select(.display_title // "" | startswith("devlab check")) | .id'); do
+    # Only a finished run can be deleted, and one that no runner takes never finishes.
+    devlab_gitea_api POST "/repos/$DEVLAB_HELLO/actions/runs/$run/cancel" >/dev/null 2>&1
     devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/actions/runs/$run" >/dev/null 2>&1
   done
   # Workflows that the check started by hand (devlab_hello_dispatch).
@@ -468,21 +474,44 @@ devlab_hello_check_cleanup() {
     done <"$DEVLAB_CHECK_DIR/runs"
   fi
   if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
-  return 0
+  return "$restored"
 }
 
-# devlab_hello_check_trap: cleans up after an earlier, interrupted check, and again when this check
-# exits. It replaces any EXIT trap set before it.
+# devlab_check_alone: ends this check when another one is still running (the page reloaded, a second
+# window, the command line): both would push to the same main and take back each other's commits. The
+# lock goes away with the process.
+devlab_check_alone() {
+  exec 9>/run/devlab-check.lock
+  flock -w 5 9 && return
+  info "Another check is still running, perhaps from another window. Wait until it has finished, then check again."
+  check "no other check is running" 'false'
+  finish
+}
+
+# devlab_check_not_restored: the message when main couldn't be put back.
+devlab_check_not_restored() {
+  info "The commits of the check are still on main, because the Git server or the cluster didn't answer. The next check takes them back first."
+}
+
+# devlab_hello_check_trap [cleanup function]: cleans up after an earlier, interrupted check, and again
+# when this check exits. It replaces any EXIT trap set before it.
 devlab_hello_check_trap() {
-  devlab_hello_check_cleanup
-  trap devlab_hello_check_cleanup EXIT
+  DEVLAB_CHECK_CLEANUP=${1:-devlab_hello_check_cleanup}
+  devlab_check_alone
+  if ! "$DEVLAB_CHECK_CLEANUP"; then
+    devlab_check_not_restored
+    check "an earlier, interrupted check is cleaned up" 'false'
+    finish
+  fi
+  trap '"$DEVLAB_CHECK_CLEANUP" || devlab_check_not_restored' EXIT
 }
 
-# devlab_hello_clone: a fresh clone of main for the check in $DEVLAB_CHECK_DIR/hello.
+# devlab_hello_clone: a fresh clone of main for the check in $DEVLAB_CHECK_DIR/hello. Without
+# symlinks: the check writes into this folder as root, and a link could lead out of it.
 devlab_hello_clone() {
   DEVLAB_CHECK_DIR=$(mktemp -d) || return 1
   export DEVLAB_CHECK_DIR
-  devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" hello
+  devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q -c core.symlinks=false "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" hello
 }
 
 # devlab_hello_leaks <file>: searches a text (a repository's history, logs) for secrets and prints
@@ -519,6 +548,11 @@ devlab_hello_propose() {
 devlab_hello_main_push() {
   local repo=$DEVLAB_CHECK_DIR/hello ns image
   export MAIN_SHA="" MAIN_RUN=none
+  # Commits that can't be taken back by force must not get there in the first place.
+  if [ "$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches/main" 2>/dev/null | jq -r .protected)" != false ]; then
+    info "main is protected, so the check can't send its own commits through your pipeline. Remove the rule (Settings, Branches) and check again."
+    return 1
+  fi
   if [ ! -e "$DEVLAB_CHECK_STATE/head" ]; then
     install -d -m 700 "$DEVLAB_CHECK_STATE" || return 1
     devlab_hello_images >"$DEVLAB_CHECK_STATE/images" || return 1
@@ -533,39 +567,81 @@ devlab_hello_main_push() {
   MAIN_RUN=$(devlab_hello_run "$MAIN_SHA" "$2" push)
 }
 
-# The workflows are off while main goes back, or the old commit would run (and deploy) again.
+# devlab_hello_main_restore: takes back what devlab_hello_main_push did. What to go back to stays in
+# $DEVLAB_CHECK_STATE until it is really done, so the next check can finish the job. Non-zero: not
+# possible right now.
 devlab_hello_main_restore() {
-  local head file image dir ns
-  [ -s "$DEVLAB_CHECK_STATE/head" ] || return 0
+  local head now file image dir ns commits
+  if [ ! -s "$DEVLAB_CHECK_STATE/head" ]; then
+    rm -rf "$DEVLAB_CHECK_STATE"
+    return 0
+  fi
   head=$(cat "$DEVLAB_CHECK_STATE/head")
-  if [ "$(devlab_hello_head main)" != "$head" ]; then
-    local -a files
-    mapfile -t files < <(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/workflows" 2>/dev/null |
-      jq -r '.workflows[]? | select(.state == "active") | .id')
-    for file in "${files[@]}"; do
-      devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/disable" >/dev/null 2>&1
-    done
-    dir=$(mktemp -d)
+  # Right after a boot, the server and the cluster may need a moment.
+  devlab_gitea_wait 60 >/dev/null 2>&1 || return 1
+  now=$(devlab_hello_head main)
+  [ -n "$now" ] || return 1
+  if [ "$now" != "$head" ]; then
+    dir=$(mktemp -d) || return 1
     git init -q --bare "$dir"
-    devlab_gitea_git "$dir" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" main &&
-      devlab_gitea_git "$dir" push -q --force "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" "$head:refs/heads/main" 2>/dev/null
+    if ! devlab_gitea_git "$dir" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" main 2>/dev/null; then
+      rm -rf "$dir"
+      return 1
+    fi
+    # Only the check's own commits may go. After an interrupted check the learner may have pulled
+    # them and pushed more work on top, or rewritten main.
+    if ! git -C "$dir" merge-base --is-ancestor "$head" FETCH_HEAD 2>/dev/null ||
+      git -C "$dir" log --format='%an|%s' "$head..FETCH_HEAD" | grep -qv '^devlab|devlab check: '; then
+      commits=$(git -C "$dir" log --format='%h %an|%s' "$head..FETCH_HEAD" 2>/dev/null |
+        sed -n 's/^\([0-9a-f]*\) devlab|devlab check: .*/\1/p' | paste -sd " " -)
+      if [ -n "$commits" ]; then
+        info "An earlier check was interrupted, and its commits are on main under your newer ones. Take them out with: git pull && git revert --no-edit $commits && git push"
+      fi
+      rm -rf "$dir"
+      devlab_hello_workflows_on || return 1
+      rm -rf "$DEVLAB_CHECK_STATE"
+      return 0
+    fi
+    # The workflows are off while main goes back, or the old commit would run (and deploy) again.
+    devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/workflows" 2>/dev/null |
+      jq -r '.workflows[]? | select(.state == "active") | .id' >>"$DEVLAB_CHECK_STATE/workflows"
+    while read -r file; do
+      devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/disable" >/dev/null 2>&1
+    done <"$DEVLAB_CHECK_STATE/workflows"
+    devlab_gitea_git "$dir" push -q --force "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" "$head:refs/heads/main" 2>/dev/null
     rm -rf "$dir"
     # Gitea handles a push in the background, a moment later.
     sleep 3
-    for file in "${files[@]}"; do
-      devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/enable" >/dev/null 2>&1
-    done
   fi
+  devlab_hello_workflows_on || return 1
+  [ "$(devlab_hello_head main)" = "$head" ] || return 1
   # Back to the images from before the check, before the check's images go away.
-  while read -r ns image; do
-    if [ "$(devlab_hello_running "$ns")" != "$image" ]; then
-      kubectl -n "$ns" set image deployment/hello "hello=$image" >/dev/null 2>&1
-      kubectl -n "$ns" rollout status deployment/hello --timeout=60s >/dev/null 2>&1
-    fi
-  done <"$DEVLAB_CHECK_STATE/running"
+  if [ -s "$DEVLAB_CHECK_STATE/running" ]; then
+    devlab_k8s_wait 60 >/dev/null 2>&1 || return 1
+    while read -r ns image; do
+      if [ "$(devlab_hello_running "$ns")" != "$image" ]; then
+        kubectl -n "$ns" set image deployment/hello "hello=$image" >/dev/null 2>&1
+        kubectl -n "$ns" rollout status deployment/hello --timeout=60s >/dev/null 2>&1
+      fi
+    done <"$DEVLAB_CHECK_STATE/running"
+  fi
   while read -r image; do
     devlab_gitea_api DELETE "/packages/acme/container/hello/$image" >/dev/null 2>&1
     docker image rm "ci:3000/acme/hello:$image" >/dev/null 2>&1
   done < <(devlab_hello_images | comm -13 "$DEVLAB_CHECK_STATE/images" -)
   rm -rf "$DEVLAB_CHECK_STATE"
+}
+
+# devlab_hello_workflows_on: switches on again what the restore has switched off, also when an
+# earlier one was cut off in between.
+devlab_hello_workflows_on() {
+  local file
+  [ -s "$DEVLAB_CHECK_STATE/workflows" ] || return 0
+  while read -r file; do
+    devlab_gitea_api PUT "/repos/$DEVLAB_HELLO/actions/workflows/$file/enable" >/dev/null 2>&1
+  done <"$DEVLAB_CHECK_STATE/workflows"
+  devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/workflows" 2>/dev/null |
+    jq -e --rawfile off "$DEVLAB_CHECK_STATE/workflows" '($off | split("\n")) as $off
+      | all(.workflows[]?; .state == "active" or (.id as $id | $off | index($id) == null))' >/dev/null || return 1
+  rm -f "$DEVLAB_CHECK_STATE/workflows"
 }

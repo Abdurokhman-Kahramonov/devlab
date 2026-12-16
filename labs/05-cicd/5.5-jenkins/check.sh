@@ -51,6 +51,8 @@ check "after the answer yes, released is the new image and the build is green" \
   'test "$ANSWER" = SUCCESS && test -n "$GOOD_IMAGE" && test "$AFTER" = "$GOOD_IMAGE"'
 if [ "$STATE" = SUCCESS ]; then
   info "The build went through without asking anybody. The stage Release needs an input { message '...' } before its steps."
+elif [ "$STATE" = RUNNING ] || [ "$STATE" = NONE ] && [ -s "$REPO/Jenkinsfile" ]; then
+  info "The check's build didn't get to its question within two minutes. Do older builds still wait for an answer? Each of them keeps an executor: answer or abort them on the web page."
 elif [ "$STATE" = FAILURE ]; then
   info "The build of a good commit failed. Build Now, then Console Output, shows the reason in its last lines."
 fi

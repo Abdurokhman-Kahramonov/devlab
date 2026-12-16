@@ -153,6 +153,9 @@ What is wrong with `run: ./deploy.sh ${{ inputs.version }}`?
 - GitHub has **environments**: a job with `environment: production` can wait until a chosen person
   presses *Approve*, and has its own secrets. For private repositories this needs a paid plan.
   Gitea ignores the line, so here the second workflow is the approval.
+- Here, staging and production share one login, so any workflow in the repository *could* deploy to
+  production. The approval is an agreement, not a lock. Real teams give production its own login, and
+  with an environment's secrets only the approved job gets it.
 - The button is the same: **Actions → workflow → Run workflow**.
 - `concurrency: production` makes sure that two people don't deploy at the same moment. It works in
   both.

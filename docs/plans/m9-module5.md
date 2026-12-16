@@ -201,8 +201,8 @@ More that the labs rely on:
   protection forbids the merge and 409 when only the commit is wrong. Checks use that.
 
 Security review of the step: every download has a pinned SHA-256 or digest; the accounts' passwords
-and tokens are random except the learner's, which is public on purpose (the VM is only reachable
-from the learner's computer); administrator tokens are readable by root only and never on a command
+and tokens are random except the learner's, which is public on purpose (the VM is on
+Multipass's private network; see the review of 2026-12-16 at the end); administrator tokens are readable by root only and never on a command
 line; nothing listens on the learner's computer itself. Jobs run as `gitea-runner`, which may use
 Docker and is therefore as good as root **inside the VM** (D46); 5.3 teaches exactly that.
 

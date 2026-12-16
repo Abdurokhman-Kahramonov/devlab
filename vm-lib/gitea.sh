@@ -41,8 +41,9 @@ DEVLAB_CHECKOUT_TAG=v7
 DEVLAB_GITEA_URL=http://ci:3000
 DEVLAB_GITEA_HOME=/var/lib/gitea
 DEVLAB_GITEA_STATE=/var/lib/devlab/gitea
-# The learner's login for the web page. Not a secret: the VM is throwaway and only reachable from
-# the learner's own computer.
+# The learner's login for the web page. Not a secret: the VM is throwaway, on Multipass's private
+# network. Other programs on the learner's computer can reach it, and so can web pages in its browser
+# under some conditions (DNS rebinding), so nothing private belongs into it.
 DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 
 # devlab_go_install: Go in /usr/local (the VM `gitlab` uses it too).
@@ -148,6 +149,8 @@ DEFAULT_PUSH_CREATE_PRIVATE = false
 [actions]
 ENABLED = true
 DEFAULT_ACTIONS_URL = self
+; In 5.3 a run waits for the learner's runner, perhaps until after the weekend.
+ABANDONED_JOB_TIMEOUT = 720h
 
 [update_checker]
 ENABLED = false
@@ -322,6 +325,8 @@ devlab_ci_reset() {
   if id runner >/dev/null 2>&1; then userdel -r runner >/dev/null 2>&1; fi
   rm -rf /var/lib/runner
   systemctl stop gitea-runner gitea 2>/dev/null || true
+  # What an interrupted check wanted to go back to (hello-repo.sh, jenkins.sh).
+  rm -rf /var/lib/devlab/check-hello /var/lib/devlab/jenkins/first-build /var/lib/devlab/jenkins/released
   rm -rf /var/lib/gitea /var/lib/gitea-runner "$DEVLAB_GITEA_STATE" || return 1
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
   systemctl daemon-reload || return 1
