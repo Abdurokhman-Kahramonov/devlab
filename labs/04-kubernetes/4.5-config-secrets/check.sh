@@ -9,20 +9,25 @@ source /opt/devlab/lib/k8s.sh
 devlab_k8s_check_trap
 # Leave nothing behind, also when the check is interrupted: it buys one sticker pack and brings it
 # back. PostgreSQL may be on its way back at that moment. The file is for a check that was killed:
-# the next one does it.
+# the next one does it. The number alone isn't enough: before the lab is solved, the shop counts its
+# orders in memory, so a number may belong to an order of the learner in PostgreSQL. Hence the time.
 RECEIPT=/var/lib/devlab/4.5-config-secrets/order
-ORDER=$(cat "$RECEIPT" 2>/dev/null)
+read -r ORDER BOUGHT < <(cat "$RECEIPT" 2>/dev/null)
+ours() {
+  echo "id = $ORDER and product_id = 2 and quantity = 1
+    and abs(extract(epoch from created_at - timestamptz '$BOUGHT')) < 0.01"
+}
 bring_back() {
-  if [ -n "$ORDER" ]; then
+  if [ -n "$ORDER" ] && [ -n "$BOUGHT" ]; then
     kubectl -n default rollout status statefulset/postgres --timeout=60s >/dev/null 2>&1
-    sql "with gone as (delete from orders where id = $ORDER returning quantity)
+    sql "with gone as (delete from orders where $(ours) returning quantity)
       update products set stock = stock + gone.quantity from gone where id = 2" >/dev/null 2>&1 &&
       rm -f "$RECEIPT"
   fi
 }
 sql() { kubectl -n default exec postgres-0 -- psql -U shop -d shop -qtA -c "$1"; }
 bring_back
-ORDER=""
+ORDER="" BOUGHT=""
 trap 'bring_back; devlab_k8s_check_cleanup' EXIT
 
 PASSWORD=$(cat /var/lib/devlab/4.5-config-secrets/password 2>/dev/null)
@@ -69,12 +74,13 @@ check "PostgreSQL reads POSTGRES_USER and POSTGRES_PASSWORD from the Secret" \
 # Annotations too: kubectl apply keeps a copy of the whole file in one of them.
 has_password() {
   local all
+  [ -n "$PASSWORD" ] || return 2
   all=$(kubectl get deployments,statefulsets,configmaps -A -o json) || return 2
   jq -e "[.items[] | ($1) | .. | strings | select(contains(env.PASSWORD))] | length > 0" <<<"$all"
 }
 export -f has_password
 check "the password is in no Deployment, StatefulSet or ConfigMap" '
-  test -n "$PASSWORD" && has_password ".spec, .data, .metadata.annotations"; test $? = 1'
+  has_password ".spec, .data, .metadata.annotations"; test $? = 1'
 if has_password .metadata.annotations >/dev/null 2>&1; then
   info "The password stands in the annotation last-applied-configuration, a copy of your file from the last kubectl apply. Take it out of the file and apply the file again."
 fi
@@ -93,14 +99,15 @@ retry "the shop and PostgreSQL are running and ready" 90 'running'
 
 CLIENT=""
 if running >/dev/null 2>&1 && CLIENT=$(devlab_k8s_client); then
-  ORDER=$(kubectl -n default exec "$CLIENT" -- wget -qO- -T 10 \
+  read -r ORDER BOUGHT < <(kubectl -n default exec "$CLIENT" -- wget -qO- -T 10 \
     --header 'Content-Type: application/json' --post-data '{"productId":2,"quantity":1}' \
-    http://shop/api/orders 2>/dev/null | jq -r '.id // empty' 2>/dev/null)
+    http://shop/api/orders 2>/dev/null |
+    jq -r 'select((.id | type) == "number" and (.createdAt | test("^[0-9TZ:.+-]+$"))) | "\(.id) \(.createdAt)"' 2>/dev/null)
 fi
-if [ -n "$ORDER" ]; then echo "$ORDER" >"$RECEIPT"; fi
+if [ -n "$ORDER" ]; then echo "$ORDER $BOUGHT" >"$RECEIPT"; fi
 export CLIENT ORDER
 IN_DB=no
-if [ -n "$ORDER" ] && [ "$(sql "select quantity from orders where id = $ORDER" 2>/dev/null)" = 1 ]; then
+if [ -n "$ORDER" ] && [ "$(sql "select quantity from orders where $(ours)" 2>/dev/null)" = 1 ]; then
   IN_DB=yes
 fi
 export IN_DB
