@@ -97,7 +97,8 @@ devlab_jenkins_install() {
   done
   echo "Downloading ${#DEVLAB_JENKINS_PLUGINS[@]} Jenkins plugins..."
   curl -fsSL --proto '=https' --proto-redir '=https' --parallel --parallel-max 8 --retry 5 \
-    --connect-timeout 20 --max-time 900 --output-dir "$DEVLAB_JENKINS_DIR/plugins" -K "$list/urls" || return 1
+    --connect-timeout 20 --speed-limit 1000 --speed-time 60 --max-time 900 \
+    --output-dir "$DEVLAB_JENKINS_DIR/plugins" -K "$list/urls" || return 1
   if ! (cd "$DEVLAB_JENKINS_DIR/plugins" && sha256sum -c --quiet "$list/sums"); then
     rm -rf "$DEVLAB_JENKINS_DIR/plugins" "$list"
     echo "devlab: a Jenkins plugin does not match its pinned SHA-256; refusing it" >&2

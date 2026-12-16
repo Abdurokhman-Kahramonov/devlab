@@ -81,7 +81,7 @@ devlab_k8s_fetch() {
   fi
   echo "Downloading ${url##*/}..."
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
-    --max-time 900 -o "$dest.tmp" "$url"; then
+    --speed-limit 1000 --speed-time 60 --max-time 900 -o "$dest.tmp" "$url"; then
     rm -f "$dest.tmp"
     return 1
   fi

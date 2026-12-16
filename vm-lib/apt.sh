@@ -24,8 +24,34 @@ devlab_apt_install() {
   # (a typo, a held package, an interrupted dpkg).
   printf '%s\n' "$out" | tail -n 3
   echo "Could not install from the local package cache; trying the Ubuntu archive..."
-  apt-get update "${DEVLAB_APT_OPTS[@]}"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" "$@"
+  devlab_apt_archive 3 "$@"
+}
+
+# devlab_apt_archive <attempts> [apt-get options] pkg...
+# Fresh package lists and an install from the Ubuntu archive. While Ubuntu publishes an update, some of
+# its servers answer 404 for a file that the list names (seen 2026-12-16 with vim), so it tries again
+# after a pause, with a new list.
+devlab_apt_archive() {
+  local attempts=$1 attempt
+  shift
+  for attempt in $(seq "$attempts"); do
+    if apt-get update "${DEVLAB_APT_OPTS[@]}" &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y "${DEVLAB_APT_OPTS[@]}" "$@"; then
+      return 0
+    fi
+    echo "devlab: apt failed (attempt $attempt of $attempts)" >&2
+    [ "$attempt" -lt "$attempts" ] || break
+    sleep $((attempt * 15))
+  done
+  return 1
+}
+
+# devlab_apt_base pkg...
+# For base-cloud-init.yaml: the packages of every VM. Most are in Ubuntu's image already;
+# --no-upgrade leaves those alone.
+devlab_apt_base() {
+  devlab_apt_archive 5 --no-upgrade "$@" || return 1
+  echo "devlab: base packages ready"
 }
 
 # devlab_apt_keep_debs: tells apt to keep downloaded .deb files (also used by docker.sh, D27).

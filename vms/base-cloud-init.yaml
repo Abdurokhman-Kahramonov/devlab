@@ -19,19 +19,6 @@ ssh_pwauth: false
 # rewrite the file on every boot.
 manage_etc_hosts: false
 
-package_update: true
-packages:
-  - curl
-  - jq
-  - vim
-  - nano
-  - net-tools
-  - dnsutils
-  - tcpdump
-  - htop
-  - tree
-  - unzip
-
 write_files:
   - path: /etc/profile.d/devlab-prompt.sh
     permissions: "0644"
@@ -41,5 +28,14 @@ write_files:
         PS1='\[\e[1;32m\]\u@\[\e[1;36m\]\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
       fi
 
+# All runcmd lists are merged into one script. `set -e`: the first step that fails ends it and fails
+# cloud-init, so a VM never silently lacks a part. The base packages are not in cloud-init's own
+# `packages`, which tries only once and also upgrades what the image has (see devlab_apt_base).
 runcmd:
+  - set -e
   - mkdir -p /opt/devlab/run
+  - - bash
+    - -c
+    - >-
+      source /opt/devlab/lib/apt.sh &&
+      devlab_apt_base curl jq vim nano net-tools dnsutils tcpdump htop tree unzip

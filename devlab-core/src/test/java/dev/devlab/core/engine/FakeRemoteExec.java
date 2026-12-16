@@ -28,6 +28,9 @@ final class FakeRemoteExec implements RemoteExec {
   /** VMs where uploads work but running a command loses the connection (sshd restarted). */
   final Set<String> dropsOnExec = new HashSet<>();
 
+  /** Commands containing a key throw its exception. */
+  final Map<String, RuntimeException> failures = new LinkedHashMap<>();
+
   private void reach(String vm) {
     if (unreachable.contains(vm)) {
       throw new SshException("Could not connect to VM '" + vm + "'.");
@@ -63,6 +66,11 @@ final class FakeRemoteExec implements RemoteExec {
     reach(vm);
     if (dropsOnExec.contains(vm)) {
       throw new SshException("Lost the SSH connection to VM '" + vm + "' while running a command.");
+    }
+    for (var e : failures.entrySet()) {
+      if (command.contains(e.getKey())) {
+        throw e.getValue();
+      }
     }
     if (blockOn != null && command.contains(blockOn)) {
       entered.countDown();

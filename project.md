@@ -401,7 +401,7 @@ cloudInit: [base-cloud-init.yaml]   # merged in order; add VM-specific files if 
 ### 7.3 Base cloud-init must
 - Create user `learner` with passwordless sudo, bash shell.
 - Add devlab's SSH public key to `learner` and `root` (root login only by key; devlab uses root for setup/check, learner terminal logs in as `learner`).
-- Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`.
+- Install base packages: `curl`, `jq`, `vim`, `nano`, `net-tools`, `dnsutils`, `tcpdump`, `htop`, `tree`, `unzip`. Through `devlab_apt_base` (`vm-lib/apt.sh`), not cloud-init's `packages`: it tries again when Ubuntu's servers are in the middle of an update, and doesn't upgrade what the image has. `set -e` at the start of `runcmd` makes every failed step fail the first boot.
 - Install the `vm-lib/` helpers (`check.sh`, `shop.sh`, `apt.sh`, `apps.sh`, `postgres.sh`, `docker.sh`, from Module 4 `k8s.sh`, from Module 5 `gitea.sh`, `guard.sh`, `hello-repo.sh`, `jenkins.sh`, `gitlab.sh`, from Module 7 `mon.sh`) in `/opt/devlab/lib/`.
 - Set a friendly prompt showing the VM name.
 
@@ -944,7 +944,7 @@ Each milestone ends with a working, demoable state and passing CI. Don't start a
 | D38 | Demo app images | Built inside the VM from released artifacts; no GHCR image, no `shop-image.yml`. go-hello gets an optional `APP_VERSION` (`apps-v0.4.0`). | A published shop image would redistribute Java and Ubuntu, against §4. In Module 5 learners push to their own GHCR. |
 | D39 | Gateway API in 4.7 | devlab switches on Traefik's Gateway provider; the learner writes one Ingress and one HTTPRoute. | Teaches the standard APIs, not k3s-specific Traefik setup. |
 | D40 | How Module 4 checks prove it | API state (`kubectl get -o json`) plus behaviour from the check's own pods; k6 runs as a Job from its official image. | Grading YAML rejects valid styles and accepts things that don't work (as D31). |
-| D41 | First boot on slow links | Launch and cloud-init limits 20 → 30 minutes, a log line before the wait, and `shop.jar` in `clean` for Module 2's VMs too. | The `k8s` VM downloads about 0.86 GB and creates a cluster; Resets stop downloading the jar. |
+| D41 | First boot on slow links | Launch and cloud-init limits 20 → 30 minutes, a log line before the wait, and `shop.jar` in `clean` for Module 2's VMs too. A download that stalls (under 1 kB/s for a minute) is tried again. When a first boot fails, the job's log ends with cloud-init's errors and the last lines of `/var/log/cloud-init-output.log`, since the next Reset deletes the VM. | The `k8s` VM downloads about 0.86 GB and creates a cluster; Resets stop downloading the jar. |
 | D42 | Module 4 in labs-e2e | The existing per-module matrix, no registry login; split only above 60 min (as D33). | Nothing new to maintain. |
 | D43 | Where Module 5's pipelines run | A local Gitea with Gitea Actions (GitHub's workflow syntax) in the VM, not the learner's GitHub account. *(D43–D50 were decided while the owner was away, with the order to go on; open for review.)* | No account or token needed, works offline, labs-e2e can test every lab; GitHub advises against own runners on public repositories. |
 | D44 | Module 5 VM | One VM `ci`, fixed 4 CPU / 4 GB / 25 GB, with a one-node cluster to deploy to. | `ci` and `k8s` together would need 8 GB. |

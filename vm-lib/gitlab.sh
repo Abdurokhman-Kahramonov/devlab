@@ -24,6 +24,17 @@ export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 # before a digit stays as it is.
 DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'set \$who \"\$remote_addr \$server_addr \$host\"; if (\$who !~ \"$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS\") { return 403; }'"
 
+# devlab_gitlab_log <lines>: the end of its log on stderr, without the password and the token of this
+# VM: devlab writes it into a job log on the host, which people paste into bug reports.
+devlab_gitlab_log() {
+  local text secret
+  text=$(tail -n "$1" /var/log/devlab-gitlab.log)
+  for secret in "$DEVLAB_GITLAB_STATE/root-password" "$DEVLAB_GITLAB_STATE/token"; do
+    if [ -s "$secret" ]; then text=${text//"$(cat "$secret")"/***}; fi
+  done
+  printf '%s\n' "$text" >&2
+}
+
 # devlab_gitlab_guard: the same for VMs created by devlab 0.5.0. Nothing to do in newer ones.
 devlab_gitlab_guard() {
   if devlab_guard_test "$DEVLAB_GITLAB_URL/" 2>/dev/null; then return 0; fi
@@ -31,7 +42,7 @@ devlab_gitlab_guard() {
   sed -i '/custom_gitlab_server_config/d' /etc/gitlab/gitlab.rb || return 1
   printf '%s\n' "$DEVLAB_GITLAB_GUARD" >>/etc/gitlab/gitlab.rb || return 1
   # GitLab goes on without it if that fails; devlab_guard_test tells.
-  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || tail -n 20 /var/log/devlab-gitlab.log >&2
+  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || devlab_gitlab_log 20
   devlab_gitlab_wait 300 || return 1
   devlab_guard_test "$DEVLAB_GITLAB_URL/" || true
 }
@@ -39,7 +50,7 @@ devlab_gitlab_guard() {
 # devlab_gitlab_provision: everything, once, from cloud-init.
 devlab_gitlab_provision() {
   grep -qE '[[:space:]]gitlab$' /etc/hosts || echo '127.0.0.1 gitlab' >>/etc/hosts
-  devlab_apt_install git jq perl openssh-server || return 1
+  devlab_apt_install --no-upgrade git jq perl openssh-server || return 1
   devlab_go_install || return 1
   devlab_gitlab_install || return 1
   devlab_gitlab_accounts || return 1
@@ -107,10 +118,10 @@ RUBY
   # The log of the configuration is for root only, like the settings in it.
   (umask 077 && : >/var/log/devlab-gitlab.log) || return 1
   echo "Installing GitLab..."
-  apt-get install -y -q "$deb" >>/var/log/devlab-gitlab.log 2>&1 || { tail -n 20 /var/log/devlab-gitlab.log >&2; return 1; }
+  apt-get install -y -q "$deb" >>/var/log/devlab-gitlab.log 2>&1 || { devlab_gitlab_log 20; return 1; }
   rm -f "$deb"
   echo "Configuring GitLab (several minutes)..."
-  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || { tail -n 40 /var/log/devlab-gitlab.log >&2; return 1; }
+  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || { devlab_gitlab_log 40; return 1; }
   devlab_gitlab_wait 300 && devlab_guard_test "$DEVLAB_GITLAB_URL/"
 }
 
@@ -158,7 +169,7 @@ RUBY
   ) || return 1
   chown git "$DEVLAB_GITLAB_STATE" "$DEVLAB_GITLAB_STATE/accounts.rb" || return 1
   gitlab-rails runner "$DEVLAB_GITLAB_STATE/accounts.rb" >>/var/log/devlab-gitlab.log 2>&1 ||
-    { tail -n 20 /var/log/devlab-gitlab.log >&2; return 1; }
+    { devlab_gitlab_log 20; return 1; }
   rm -f "$DEVLAB_GITLAB_STATE/accounts.rb"
   chown root "$DEVLAB_GITLAB_STATE"
 }

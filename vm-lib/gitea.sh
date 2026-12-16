@@ -55,7 +55,7 @@ DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
 devlab_ci_packages() {
   # Ubuntu's own nginx service must never start: port 80 belongs to the cluster.
   systemctl mask nginx >/dev/null 2>&1
-  devlab_apt_install libatomic1 nginx "$@"
+  devlab_apt_install --no-upgrade libatomic1 nginx "$@"
 }
 
 # devlab_gitea_guard: the guard for Gitea, also in VMs created by devlab 0.5.0, where Gitea itself

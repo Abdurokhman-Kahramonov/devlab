@@ -25,6 +25,9 @@ final class FakeVmProvider implements VmProvider {
   boolean snapshotsKnownUnsupported;
   RuntimeException launchFailure;
 
+  /** The VM exists although launch failed: Multipass ran out of time waiting for cloud-init. */
+  boolean launchFailureLeavesVm;
+
   /** Called when a VM's disk is wiped (restore or delete); tests clear in-VM state with it. */
   java.util.function.Consumer<String> onWipe = name -> {};
 
@@ -45,6 +48,9 @@ final class FakeVmProvider implements VmProvider {
   public synchronized void launch(VmSpec spec, Path cloudInit, LogSink log) {
     ops.add("launch " + spec.name());
     if (launchFailure != null) {
+      if (launchFailureLeavesVm) {
+        with(spec.name(), VmState.RUNNING);
+      }
       throw launchFailure;
     }
     with(spec.name(), VmState.RUNNING);

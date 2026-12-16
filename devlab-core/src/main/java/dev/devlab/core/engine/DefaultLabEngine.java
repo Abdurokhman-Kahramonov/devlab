@@ -496,13 +496,20 @@ public final class DefaultLabEngine implements LabEngine {
     Path cloudInit = d.cloudInit().render(name, d.sshKeys().publicKeyLine());
     // Before launch: Multipass itself waits for cloud-init and prints nothing meanwhile (D41).
     log.line(firstStart(name));
-    d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
+    try {
+      d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
+    } catch (VmException e) {
+      // Multipass waits for cloud-init itself and may run out of time: then there is a VM to ask.
+      showFirstBootLog(name, log);
+      throw e;
+    }
     d.hostKeys().forget(name);
     log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");
     ExecResult r =
         d.remote().exec(name, "cloud-init status --wait", CLOUD_INIT_TIMEOUT, log.prefixed("  "));
     // Exit code 2 means "done, with recoverable warnings" (e.g. a deprecated key); that's fine.
     if (r.timedOut() || (r.exitCode() != 0 && r.exitCode() != 2)) {
+      showFirstBootLog(name, log);
       throw new LabFailedException(
           "VM " + name + " did not finish its first-boot setup. Click Reset to recreate it.");
     }
@@ -515,6 +522,33 @@ public final class DefaultLabEngine implements LabEngine {
             "Snapshots are not available with this VM driver; Reset will recreate VMs instead (slower).");
       }
       d.vms().start(name, log);
+    }
+  }
+
+  /**
+   * cloud-init's own list of errors, apt's errors, and the end of the log. All three: what
+   * cloud-init itself failed at early is long gone from the end of the log.
+   */
+  private static final String FIRST_BOOT_LOG =
+      "cloud-init status --long 2>/dev/null | sed -n '/^errors:/,$p';"
+          + " grep -E '^(E|W|Err:[0-9]+):? ' /var/log/cloud-init-output.log | tail -n 10;"
+          + " echo ...; tail -n 25 /var/log/cloud-init-output.log";
+
+  /**
+   * Why a first boot failed, e.g. which download: the next Reset deletes the VM with its log. Only
+   * helps to explain a failure, so nothing that goes wrong here may hide that failure.
+   */
+  private void showFirstBootLog(String name, LogSink log) {
+    try {
+      if (d.vms().status(name).filter(vm -> vm.state() == VmState.RUNNING).isEmpty()) {
+        return;
+      }
+      d.hostKeys().forget(name);
+      log.line("The errors and the last lines of its first boot:");
+      d.remote().exec(name, FIRST_BOOT_LOG, Duration.ofSeconds(30), log.prefixed("  "));
+    } catch (RuntimeException e) {
+      LOG.log(System.Logger.Level.WARNING, "Could not read the first-boot log of VM " + name, e);
+      log.line("  (its log can't be read)");
     }
   }
 

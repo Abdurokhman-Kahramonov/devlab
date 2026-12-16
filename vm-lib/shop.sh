@@ -32,7 +32,7 @@ devlab_fetch_shop_jar() {
   elif ! devlab_shop_jar_ok "$dest"; then
     echo "Downloading shop.jar ($DEVLAB_SHOP_VERSION)..."
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 \
-      --max-time 600 -o "$dest.tmp" "$DEVLAB_SHOP_URL" || { rm -f "$dest.tmp"; return 1; }
+      --speed-limit 1000 --speed-time 60 --max-time 600 -o "$dest.tmp" "$DEVLAB_SHOP_URL" || { rm -f "$dest.tmp"; return 1; }
     if ! devlab_shop_jar_ok "$dest.tmp"; then
       rm -f "$dest.tmp"
       echo "shop.jar download is corrupt (SHA-256 mismatch)." >&2
