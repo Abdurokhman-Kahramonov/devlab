@@ -416,7 +416,7 @@ VM names in Multipass are prefixed to avoid clashes with the user's own VMs: `de
 | 4 | `k8s` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D34) | `k8s-cloud-init.yaml`: Docker Engine (D27), k3d + kubectl, a three-node cluster (D35, D36) and a local registry holding every image the labs use (D37), all part of `clean` |
 | 5 | `ci` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D44) | `ci-cloud-init.yaml`: Gitea with Gitea Actions and its runner (D43, D46), Docker Engine (D27), Go, a one-node k3d cluster, and Jenkins (started only by 5.5), all part of `clean` |
 | 5 | `gitlab` (5.6 only) | fixed `{ cpus: 4, memory: 6G, disk: 30G }` (D45) | `gitlab-cloud-init.yaml`: GitLab CE set up for little memory, GitLab Runner, Go, and the service `hello` that 5.6 deploys to |
-| 7 | `mon` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D52) | `mon-cloud-init.yaml`: Prometheus, Alertmanager, node_exporter, Loki, Alloy and Grafana, with the smallest configuration that starts (D53), shop with PostgreSQL and nginx, and `customers` (D55) |
+| 7 | `mon` | fixed `{ cpus: 4, memory: 4G, disk: 25G }` on both profiles (D52) | `mon-cloud-init.yaml`: Prometheus, Alertmanager, node_exporter, Loki, Alloy and Grafana, with the smallest configuration that starts (D53), shop with PostgreSQL and nginx, and `customers` (D55). Lab 7.1 uses `k8s` |
 
 Setup installs packages with `devlab_apt_install` (`vm-lib/apt.sh`): from the cache when it is
 there, otherwise a normal download. Learners still type `apt install` where installing is the

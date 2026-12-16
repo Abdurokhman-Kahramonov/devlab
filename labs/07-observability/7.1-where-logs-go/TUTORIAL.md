@@ -117,8 +117,8 @@ docker rm talker
 docker logs talker
 ```
 
-So: **read first, then remove or start again.** The same is true for updates: a new version means a new
-container. That is why companies copy their logs to a central place. You build one in lab 7.3.
+So: **read first, then remove.** (`docker restart` keeps the log, but an update doesn't: a new version means a
+new container.) That is why companies copy their logs to a central place. You build one in lab 7.3.
 
 ## Kubernetes: pods
 
@@ -171,7 +171,7 @@ Logs grow day and night. The journal knows its own size:
 journalctl --disk-usage
 ```
 
-By itself it stops at a tenth of the disk, and then deletes its oldest lines. On a small disk that is
+By itself it stops at a tenth of the disk (4 GB at most), and then deletes its oldest lines. On a small disk that is
 often still too much. The setting is in `journald.conf`; a `#` in front means "this is the default":
 
 ```run

@@ -21,7 +21,7 @@ done
 # journald says at every start how much it may use: this message has the numbers as fields.
 USE=$(journalctl -o json MESSAGE_ID=ec387f577b844b8fa948f33cad9a75e6 _SYSTEMD_UNIT=systemd-journald.service 2>/dev/null |
   jq -r 'select((.JOURNAL_PATH // "") | startswith("/var/log/journal")) | .MAX_USE' | tail -n 1)
-# What a restart would give.
+# Whether a limit is in the configuration at all, not only in the running journald.
 SET=$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | sed -n 's/^[[:space:]]*SystemMaxUse[[:space:]]*=[[:space:]]*//p' | tail -n 1)
 export USE SET
 check "the journal's limit is in its configuration (SystemMaxUse)" 'test -n "$SET"'
@@ -35,7 +35,7 @@ check "the journal still has last night's lines of stock-sync" \
 
 check "Docker runs, and its settings file is valid for the next start" 'docker info && dockerd --validate'
 # A container that is made, never started, and removed.
-NEW=$(docker create --label devlab.check=1 alpine:3.25 true 2>/dev/null)
+NEW=$(docker create --pull=never --label "$DEVLAB_CHECK_LABEL=1" alpine:3.25 true 2>/dev/null)
 trap 'if [ -n "$NEW" ]; then docker rm -f "$NEW" >/dev/null 2>&1; fi' EXIT
 LOG=$(docker inspect -f '{{json .HostConfig.LogConfig}}' "$NEW" 2>/dev/null)
 export LOG

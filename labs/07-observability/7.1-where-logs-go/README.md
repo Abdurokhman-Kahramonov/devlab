@@ -6,7 +6,7 @@ Monday morning at **Acme Tea Co.** Three programs had a bad night, and each runs
 |---|---|---|
 | `stock-sync` | a systemd service | it has failed; the stock numbers are from Friday |
 | `price-feed` | a Docker container | it has stopped |
-| `mailer` | a pod in the namespace `mail` | it restarts about once a minute |
+| `mailer` | a pod in the namespace `mail` | it restarts again and again |
 
 Each of them wrote down why, but each in another place. Nobody has looked yet. There is a second
 worry: nobody ever set a limit for these logs, and a full disk is the next bad night.
@@ -30,7 +30,8 @@ worry: nobody ever set a limit for these logs, and a full disk is the next bad n
 3. Limit the logs of **every new container** in Docker: no container may keep more than **50 MB** of
    logs in total.
 
-Read before you restart: a container keeps the log of its last run only.
+Read before you repair anything: a removed container takes its log with it, and Kubernetes keeps only
+the run before the current one.
 
 ## Done when
 - `~/answers/reasons.txt` has the three right answers.

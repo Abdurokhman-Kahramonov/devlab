@@ -9,9 +9,9 @@ source /opt/devlab/lib/mon.sh
 
 PRODUCT=$(cat /var/lib/devlab/7.2-json-logs/product)
 ORDER=/home/learner/answers/order.txt ERRORS=/home/learner/answers/errors.txt
-LINES=$(mktemp -d)
-trap 'rm -rf "${LINES:?}"' EXIT
-export PRODUCT ORDER ERRORS LINES
+OWN=$(mktemp -d)
+trap 'rm -rf "${OWN:?}"' EXIT
+export PRODUCT ORDER ERRORS OWN
 export -f devlab_port_8080_is_service
 
 check "the shop runs as shop.service and answers through nginx" \
@@ -21,14 +21,14 @@ ID=$(curl -s -m 10 -o /dev/null -D - "localhost/api/products/1?check=$RANDOM" | 
 export ID
 sleep 2
 # What the shop itself wrote since its last start, without systemd's own lines.
-journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value shop)" _TRANSPORT=stdout -o cat --no-pager >"$LINES/now" 2>/dev/null
+journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value shop)" _TRANSPORT=stdout -o cat --no-pager >"$OWN/now" 2>/dev/null
 # All JSON lines of the shop, also from before a restart.
-journalctl -u shop -o cat --no-pager 2>/dev/null | grep '^{' | jq -cR 'fromjson?' >"$LINES/json"
+journalctl -u shop -o cat --no-pager 2>/dev/null | grep '^{' | jq -cR 'fromjson?' >"$OWN/json"
 
 check "every line that the shop writes is JSON" \
-  'test -s "$LINES/now" && ! grep -qv "^{" "$LINES/now" && jq -e . "$LINES/now"'
+  'test -s "$OWN/now" && ! grep -qv "^{" "$OWN/now" && jq -e . "$OWN/now"'
 check "the shop logs a line for every request: the check's own one is there, with its id" '
-  test -n "$ID" && jq -es --arg id "$ID" "any(.[]; .requestId == \$id and .path == \"/api/products/1\" and .status == 200)" "$LINES/json"'
+  test -n "$ID" && jq -es --arg id "$ID" "any(.[]; .requestId == \$id and .path == \"/api/products/1\" and .status == 200)" "$OWN/json"'
 check "the same id is in nginx's log" \
   'test -n "$ID" && grep -F "\"requestId\":\"$ID\"" /var/log/nginx/shop.log | jq -e "select(.status == 200)"'
 
@@ -39,7 +39,7 @@ if [ ! -f "$ORDER" ]; then info "There is no ~/answers/order.txt yet (two lines:
 check "order.txt: the id belongs to a failed order of that customer" '
   id=$(value id) && test -n "$id" &&
   jq -es --arg id "$id" --arg p "$PRODUCT" "map(select(.requestId == \$id))
-    | any(.[]; .path == \"/api/orders\" and .status == 400) and any(.[]; .message | endswith(\"product with id \" + \$p))" "$LINES/json"'
+    | any(.[]; .path == \"/api/orders\" and .status == 400) and any(.[]; .message | endswith(\"product with id \" + \$p))" "$OWN/json"'
 check "order.txt: the product number that is wrong" 'test "$(value product)" = "$PRODUCT"'
 
 # The learner's minute, counted again. Only a full minute after the change counts: one with a request
@@ -51,10 +51,10 @@ if [ ! -f "$ERRORS" ]; then
 fi
 full_minute() {
   [[ $MINUTE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$ ]] &&
-    jq -es --arg m "$MINUTE" 'map(select(.status) | .["@timestamp"][:16]) | (min < $m) and (max > $m) and any(.[]; . == $m)' "$LINES/json"
+    jq -es --arg m "$MINUTE" 'map(select(.status) | .["@timestamp"][:16]) | (min < $m) and (max > $m) and any(.[]; . == $m)' "$OWN/json"
 }
 counted() {
-  jq -r --arg m "$MINUTE" 'select(.status and .status >= 400 and (.["@timestamp"] | startswith($m))) | .path' "$LINES/json" |
+  jq -r --arg m "$MINUTE" 'select(.status and .status >= 400 and (.["@timestamp"] | startswith($m))) | .path' "$OWN/json" |
     sort | uniq -c | awk '{print $1, $2}'
 }
 given() { tr -d '\r' <"$ERRORS" | grep -E '^[[:space:]]*[0-9]+[[:space:]]+/' | awk '{print $1, $2}' | sort -k2; }
