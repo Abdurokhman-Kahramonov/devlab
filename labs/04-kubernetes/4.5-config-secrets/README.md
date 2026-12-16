@@ -29,8 +29,9 @@ In the namespace `default`:
 
 ## Done when
 - `shop-config` and `shop-db` hold the right values.
-- The shop and PostgreSQL read them through references, and both run.
-- The password is in no Deployment, StatefulSet or ConfigMap.
+- The shop and PostgreSQL read them through references, each variable from the right key, and both run.
+- The password is in no Deployment, StatefulSet or ConfigMap, and in none of their annotations
+  (`kubectl apply` keeps a copy of your file there).
 - An order is stored in PostgreSQL. It is still there after the check has deleted the database pod
   and the shop pod.
 

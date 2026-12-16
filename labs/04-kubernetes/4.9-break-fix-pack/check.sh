@@ -40,6 +40,9 @@ answers() {
 retry "shop is ready" 8 'ready deployment/shop'
 answers shop "http://shop/api/products lists the products" \
   'ask http://shop/api/products | jq -e "length >= 5"'
+# Without DB_URL the shop starts too, with a database in memory: same products, no orders.
+answers shop "http://shop/api/orders lists the orders from PostgreSQL" \
+  'ask http://shop/api/orders | jq -e "length >= 40"'
 retry "hello is ready" 4 'ready deployment/hello'
 answers hello "http://hello/ answers from version 1.1" \
   'ask http://hello/ | grep -q "^Hello from go-hello 1\.1 on hello-"'
@@ -60,9 +63,10 @@ check "PostgreSQL is ready and still uses its volume" '
 check "all orders and products are still in the database" '
   test -s "$A/data" && test "$(kubectl -n prod exec postgres-0 -- psql -U shop -d shop -qtA -c "$SUM_SQL")" = "$(cat "$A/data")"'
 
-# No restarts for 20 seconds: names, restart counts and readiness of all pods stay the same.
+# No restarts for 20 seconds: names, restart counts and readiness of the five apps' pods stay the
+# same. A pod that the learner started to try something doesn't count.
 pods() {
-  kubectl -n prod get pods -l "!$DEVLAB_K8S_CHECK_LABEL" -o json | jq -c '[.items[]
+  kubectl -n prod get pods -l "app in (shop, hello, web, report, postgres)" -o json | jq -c '[.items[]
     | select(.metadata.deletionTimestamp == null)
     | [.metadata.name, (.status.containerStatuses[0] | .restartCount, .ready)]] | sort'
 }

@@ -7,6 +7,17 @@ source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/k8s.sh
 devlab_k8s_check_trap
+ORDER=""
+# Leave nothing behind, also when the check is interrupted: it buys one sticker pack and brings it
+# back. PostgreSQL may be on its way back at that moment.
+bring_back() {
+  if [ -n "$ORDER" ]; then
+    kubectl -n default rollout status statefulset/postgres --timeout=60s >/dev/null 2>&1
+    sql "with gone as (delete from orders where id = $ORDER returning quantity)
+      update products set stock = stock + gone.quantity from gone where id = 2" >/dev/null 2>&1
+  fi
+}
+trap 'bring_back; devlab_k8s_check_cleanup' EXIT
 
 PASSWORD=$(cat /var/lib/devlab/4.5-config-secrets/password 2>/dev/null)
 CONFIG=$(kubectl -n default get configmap shop-config -o json 2>/dev/null) || CONFIG=null
@@ -17,13 +28,20 @@ export PASSWORD CONFIG SECRET SHOP PG
 
 # secret_value <key>: the decoded value, with a visible end so a trailing newline isn't lost.
 secret_value() { jq -r --arg k "$1" '.data[$k] // "" | @base64d + "|"' <<<"$SECRET"; }
-# from <workload JSON> <variable> <configMap|secret> <name>: true if the first container's variable
-# comes from that ConfigMap or Secret, by valueFrom or envFrom.
+# from <workload JSON> <variable> <configMap|secret> <name> <value>: true if the first container's
+# variable comes from that ConfigMap or Secret, by valueFrom or envFrom, and from a key that holds
+# this value. PostgreSQL reads its variables only once, with an empty volume, so a wrong key there
+# would show up much later. (A line break at the end of the Secret has its own message.)
 from() {
-  jq -e --arg v "$2" --arg kind "$3" --arg name "$4" '.spec.template.spec.containers[0]
+  WANT=$5 jq -e --arg v "$2" --arg kind "$3" --arg name "$4" '
+    (env[if $kind == "secret" then "SECRET" else "CONFIG" end] | fromjson | .data // {}) as $data
+    | .spec.template.spec.containers[0]
     | [.env[]? | select(.name == $v)] as $own
-    | if ($own | length) > 0 then $own[-1].valueFrom[$kind + "KeyRef"].name == $name
-      else any(.envFrom[]?; .[$kind + "Ref"].name == $name) end' <<<"$1"
+    | (if ($own | length) > 0 then [$own[-1].valueFrom[$kind + "KeyRef"] | select(.name == $name) | .key]
+      else [.envFrom[]? | select(.[$kind + "Ref"].name == $name) | .prefix // ""
+        | . as $prefix | select($v | startswith($prefix)) | $v | ltrimstr($prefix)] end) as $keys
+    | any($keys[]; $data[.] // empty | if $kind == "secret" then @base64d | rtrimstr("\n") else . end
+      | . == env.WANT)' <<<"$1"
 }
 export -f secret_value from
 
@@ -36,14 +54,24 @@ if [ "$(secret_value password)" = "$PASSWORD"$'\n|' ]; then
   info "The password in the Secret ends with a line break. echo adds one; use kubectl create secret with --from-literal, or echo -n before base64."
 fi
 check "the shop reads DB_URL and LOG_FORMAT from the ConfigMap" \
-  'from "$SHOP" DB_URL configMap shop-config && from "$SHOP" LOG_FORMAT configMap shop-config'
+  'from "$SHOP" DB_URL configMap shop-config jdbc:postgresql://postgres:5432/shop &&
+    from "$SHOP" LOG_FORMAT configMap shop-config plain'
 check "the shop reads DB_USER and DB_PASSWORD from the Secret" \
-  'from "$SHOP" DB_USER secret shop-db && from "$SHOP" DB_PASSWORD secret shop-db'
+  'from "$SHOP" DB_USER secret shop-db shop && from "$SHOP" DB_PASSWORD secret shop-db "$PASSWORD"'
 check "PostgreSQL reads POSTGRES_USER and POSTGRES_PASSWORD from the Secret" \
-  'from "$PG" POSTGRES_USER secret shop-db && from "$PG" POSTGRES_PASSWORD secret shop-db'
+  'from "$PG" POSTGRES_USER secret shop-db shop && from "$PG" POSTGRES_PASSWORD secret shop-db "$PASSWORD"'
+# Annotations too: kubectl apply keeps a copy of the whole file in one of them.
+has_password() {
+  local all
+  all=$(kubectl get deployments,statefulsets,configmaps -A -o json) || return 2
+  jq -e "[.items[] | ($1) | .. | strings | select(contains(env.PASSWORD))] | length > 0" <<<"$all"
+}
+export -f has_password
 check "the password is in no Deployment, StatefulSet or ConfigMap" '
-  all=$(kubectl get deployments,statefulsets,configmaps -A -o json) || exit 1
-  jq -e --arg p "$PASSWORD" "[.items[] | (.spec, .data) | .. | strings | select(contains(\$p))] | length == 0" <<<"$all"'
+  test -n "$PASSWORD" && has_password ".spec, .data, .metadata.annotations"; test $? = 1'
+if has_password .metadata.annotations >/dev/null 2>&1; then
+  info "The password stands in the annotation last-applied-configuration, a copy of your file from the last kubectl apply. Take it out of the file and apply the file again."
+fi
 if grep -lsF -- "$PASSWORD" /home/learner/k8s/* >/dev/null; then
   info "The password still stands in a file in ~/k8s/. In real life that folder goes into Git, for everyone to read."
 fi
@@ -59,7 +87,6 @@ export -f running sql
 retry "the shop and PostgreSQL are running and ready" 90 'running'
 
 CLIENT=""
-ORDER=""
 if running >/dev/null 2>&1 && CLIENT=$(devlab_k8s_client); then
   ORDER=$(kubectl -n default exec "$CLIENT" -- wget -qO- -T 10 \
     --header 'Content-Type: application/json' --post-data '{"productId":2,"quantity":1}' \
@@ -80,8 +107,6 @@ if [ "$IN_DB" = yes ]; then
   kubectl -n default rollout status deployment/shop --timeout=120s >/dev/null 2>&1
   retry "the order is still there after both pods were replaced" 30 '
     test "$(kubectl -n default exec "$CLIENT" -- wget -qO- -T 5 "http://shop/api/orders/$ORDER" | jq -r .id)" = "$ORDER"'
-  # Leave nothing behind: the check buys one sticker pack and brings it back.
-  sql "delete from orders where id = $ORDER; update products set stock = stock + 1 where id = 2" >/dev/null 2>&1
 else
   check "the order is still there after both pods were replaced (needs an order in PostgreSQL first)" 'false'
 fi

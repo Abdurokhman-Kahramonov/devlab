@@ -57,7 +57,7 @@ How does Kubernetes know that a new pod works? By its **readiness probe**. This 
 the page `/` every 2 seconds:
 
 ```run
-kubectl get deployment demo -o yaml | grep -A 9 readinessProbe
+kubectl get deployment demo -o yaml | grep -A 9 'readinessProbe:$'
 ```
 
 A pod whose probe fails is *not ready*: it gets no traffic from the Service, and the rollout waits

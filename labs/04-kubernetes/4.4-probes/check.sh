@@ -40,18 +40,25 @@ complete() {
 export -f complete
 retry "both shop pods are ready" 90 'complete'
 
+SLOW=no
 if complete >/dev/null 2>&1 &&
   jq -e '.startupProbe or .readinessProbe' <<<"$CONTAINER" >/dev/null; then
   RESULT=""
   if CLIENT=$(devlab_k8s_client) &&
     devlab_k8s_requests_start "$CLIENT" http://shop/api/products &&
-    kubectl -n default rollout restart deployment/shop >/dev/null 2>&1 &&
-    kubectl -n default rollout status deployment/shop --timeout=150s >/dev/null 2>&1; then
-    RESULT=$(devlab_k8s_requests_stop "$CLIENT")
+    kubectl -n default rollout restart deployment/shop >/dev/null 2>&1; then
+    if kubectl -n default rollout status deployment/shop --timeout=200s >/dev/null 2>&1; then
+      RESULT=$(devlab_k8s_requests_stop "$CLIENT")
+    else
+      SLOW=yes
+    fi
   fi
   export RESULT
   check "no request fails while all shop pods are restarted" \
     'read -r ok failed <<<"$RESULT" && test "${ok:-0}" -ge 30 && test "$failed" = 0'
+  if [ "$SLOW" = yes ]; then
+    info "The restart wasn't finished after 200 seconds. Does a probe wait too long before it asks for the first time (initialDelaySeconds)?"
+  fi
   if [ -n "$RESULT" ]; then info "Requests during the restart: ${RESULT% *} answered, ${RESULT#* } failed."; fi
 else
   check "no request fails while all shop pods are restarted (needs two ready pods with a readiness probe first)" 'false'
