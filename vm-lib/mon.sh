@@ -56,7 +56,7 @@ devlab_mon_fetch() {
   local url=$1 sha=$2 dest=$3
   echo "Downloading ${url##*/}..."
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \
-    --connect-timeout 20 --max-time 1500 -o "$dest" "$url" || return 1
+    --connect-timeout 20 --speed-limit 5000 --speed-time 60 --max-time 1500 -o "$dest" "$url" || return 1
   if ! echo "$sha  $dest" | sha256sum -c --quiet - >/dev/null 2>&1; then
     echo "devlab: ${url##*/} does not match its pinned SHA-256; refusing it" >&2
     return 1
@@ -177,6 +177,8 @@ FILE = "/var/lib/pager/messages"
 
 
 class Pager(BaseHTTPRequestHandler):
+    timeout = 10
+
     def do_POST(self):
         size = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
         try:
@@ -207,9 +209,11 @@ HTTPServer(("127.0.0.1", 9095), Pager).serve_forever()
 PY
 }
 
-# The customers (D55): about five requests a second through nginx, every tenth one an order. With
-# BROKEN_ORDER=1 in /etc/default/customers one of them tries the same impossible order again and
-# again (7.2). They never list all orders: that list only grows, and would get slower by itself.
+# The customers (D55): five requests a second through nginx, every tenth one an order, also while the
+# shop is slow: new customers don't wait for the ones before them. /etc/default/customers can name
+# two products that don't exist: BROKEN_ORDER, which one customer tries to order again and again, and
+# BROKEN_LINK, which some look at (7.2). They never list all orders: that list only grows, and would
+# get slower by itself.
 devlab_mon_customers() {
   cat <<'PY'
 """Customers of Acme Tea Co.: they look at products and order, all the time, at the same pace."""
@@ -218,15 +222,19 @@ import itertools
 import json
 import os
 import random
+import threading
 import time
 
 PAUSE = 0.2
+PATIENCE = 10  # seconds until a customer gives up
 HEADERS = {"Content-Type": "application/json", "User-Agent": "customer"}
-broken = os.environ.get("BROKEN_ORDER") == "1"
+broken_order = os.environ.get("BROKEN_ORDER")
+broken_link = os.environ.get("BROKEN_LINK")
+room = threading.BoundedSemaphore(int(PATIENCE / PAUSE))
 
 
-def ask(method, path, body=None):
-    shop = http.client.HTTPConnection("127.0.0.1", 80, timeout=10)
+def ask(method, path, body):
+    shop = http.client.HTTPConnection("127.0.0.1", 80, timeout=PATIENCE)
     try:
         shop.request(method, path, json.dumps(body) if body else None, HEADERS)
         shop.getresponse().read()
@@ -234,20 +242,26 @@ def ask(method, path, body=None):
         pass  # The shop is down or slow. Customers come back.
     finally:
         shop.close()
+        room.release()
 
 
-due = time.monotonic()
-for n in itertools.count():
+def visit(n):
     if n % 10 == 0:
-        ask("POST", "/api/orders", {"productId": random.randint(1, 4), "quantity": random.randint(1, 3)})
-    elif broken and n % 25 == 7:
-        ask("POST", "/api/orders", {"productId": 77, "quantity": 1})
-    elif n % 3 == 0:
-        ask("GET", "/api/products")
-    else:
-        ask("GET", f"/api/products/{random.randint(1, 4)}")
-    due = max(due + PAUSE, time.monotonic() - 1)
-    time.sleep(max(0.0, due - time.monotonic()))
+        return "POST", "/api/orders", {"productId": random.randint(1, 4), "quantity": random.randint(1, 3)}
+    if broken_order and n % 25 == 7:
+        return "POST", "/api/orders", {"productId": int(broken_order), "quantity": 1}
+    if broken_link and n % 35 == 13:
+        return "GET", f"/api/products/{broken_link}", None
+    if n % 3 == 0:
+        return "GET", "/api/products", None
+    return "GET", f"/api/products/{random.randint(1, 4)}", None
+
+
+start = time.monotonic()
+for n in itertools.count():
+    if room.acquire(blocking=False):  # Nobody comes into a shop that is full.
+        threading.Thread(target=ask, args=visit(n), daemon=True).start()
+    time.sleep(max(0.0, start + (n + 1) * PAUSE - time.monotonic()))
 PY
 }
 
@@ -258,8 +272,9 @@ PY
 DEVLAB_MON_SHOP_VERSION=apps-v0.6.0
 DEVLAB_MON_SHOP_SHA256=cbdd67cf662036df179430d993592d8ea336dfb928530e61bf20fb610e8d02ac
 
-# devlab_mon_shop: shop's program, user and database.
+# devlab_mon_shop: shop's program and user, and an empty database with a new password.
 devlab_mon_shop() {
+  local password
   # shellcheck disable=SC2034 # shop.sh reads them
   {
     DEVLAB_SHOP_VERSION=$DEVLAB_MON_SHOP_VERSION
@@ -267,29 +282,38 @@ devlab_mon_shop() {
     DEVLAB_SHOP_SHA256=$DEVLAB_MON_SHOP_SHA256
   }
   devlab_install_shop || return 1
+  if ! command -v java >/dev/null || ! id shop &>/dev/null; then
+    echo "devlab: Java or the user shop is missing" >&2
+    return 1
+  fi
   devlab_pg_install || return 1
-  install -d -o root -g shop -m 750 /etc/shop || return 1
-  if [ ! -s /etc/shop/db-password ]; then
-    (umask 077 && openssl rand -hex 16 >/etc/shop/db-password) || return 1
-  fi
+  # Ends open transactions, and starts a cluster that was stopped alone.
+  systemctl restart postgresql && devlab_pg_wait 60 || return 1
+  password=$(openssl rand -hex 16) && [ -n "$password" ] || return 1
   if [ "$(devlab_pg_sql "select 1 from pg_roles where rolname = 'shop'")" != 1 ]; then
-    devlab_pg_sql "create role shop login password '$(cat /etc/shop/db-password)'" || return 1
-    devlab_pg_sql "create database shop owner shop" || return 1
+    devlab_pg_sql "create role shop" || return 1
   fi
-}
-
-# devlab_mon_shop_config: shop (on 127.0.0.1:8080) and nginx (on port 80) as every lab finds them.
-devlab_mon_shop_config() {
-  rm -rf /etc/systemd/system/shop.service.d
+  # Through stdin: sudo and runuser write their command line into the journal, which 7.3 ships to Loki.
+  (cd / && runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1) \
+    <<<"alter role shop login password '$password'" || return 1
+  devlab_pg_sql "drop database if exists shop with (force)" || return 1
+  devlab_pg_sql "create database shop owner shop" || return 1
+  rm -rf /etc/shop
+  install -d -o root -g shop -m 750 /etc/shop || return 1
   (umask 027 && cat >/etc/shop/shop.env) <<ENV || return 1
 SERVER_ADDRESS=127.0.0.1
 DB_URL=jdbc:postgresql://localhost:5432/shop
 DB_USER=shop
-DB_PASSWORD=$(cat /etc/shop/db-password)
+DB_PASSWORD=$password
 CHAOS_ENABLED=true
 LOG_FORMAT=plain
 ENV
-  chown root:shop /etc/shop/shop.env || return 1
+  chown root:shop /etc/shop/shop.env
+}
+
+# devlab_mon_shop_config: shop (on 127.0.0.1:8080) and nginx (on port 80) as every lab finds them.
+devlab_mon_shop_config() {
+  local problem
   cat >/etc/systemd/system/shop.service <<'UNIT' || return 1
 [Unit]
 Description=shop
@@ -306,11 +330,12 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 UNIT
-  rm -f /etc/nginx/sites-enabled/default
+  find /etc/nginx/sites-enabled /etc/nginx/conf.d -mindepth 1 -delete || return 1
   cat >/etc/nginx/sites-available/shop <<'NGINX' || return 1
-# The access log as JSON, with the id that shop gets in X-Request-Id and logs too.
+# The access log as JSON, with the id that shop gets in X-Request-Id and logs too. The path as it was
+# sent ($request_uri): decoded, it could hold bytes that are no text.
 log_format shop_json escape=json
-  '{"time":"$time_iso8601","client":"$remote_addr","method":"$request_method","path":"$uri",'
+  '{"time":"$time_iso8601","client":"$remote_addr","method":"$request_method","path":"$request_uri",'
   '"status":$status,"seconds":$request_time,"requestId":"$request_id","agent":"$http_user_agent"}';
 
 server {
@@ -331,21 +356,24 @@ server {
 }
 NGINX
   ln -sf ../sites-available/shop /etc/nginx/sites-enabled/shop || return 1
-  nginx -t >/dev/null 2>&1
+  if ! problem=$(nginx -t 2>&1); then
+    echo "$problem" >&2
+    return 1
+  fi
 }
 
-# devlab_mon_shop_start: a shop that has just opened: the first products with plenty of stock, no orders.
+# devlab_mon_shop_start: starts shop, which fills its empty database with the first products.
 devlab_mon_shop_start() {
   systemctl daemon-reload || return 1
-  devlab_pg_wait 60 || return 1
-  systemctl enable shop nginx >/dev/null 2>&1 || return 1
-  systemctl reset-failed shop 2>/dev/null
+  systemctl enable --quiet shop nginx || return 1
+  systemctl reset-failed shop nginx 2>/dev/null || true
   systemctl restart shop || return 1
-  if ! devlab_wait_shop 120; then
+  if ! devlab_wait_shop 120 || ! devlab_port_8080_is_service; then
+    echo "devlab: shop.service doesn't answer on port 8080:" >&2
     journalctl -u shop -n 20 --no-pager >&2
     return 1
   fi
-  devlab_pg_sql -d shop "truncate orders restart identity" || return 1
+  # Enough for all customers.
   devlab_pg_sql -d shop "update products set stock = 100000000" || return 1
   systemctl restart nginx
 }
@@ -354,8 +382,8 @@ devlab_mon_shop_start() {
 # The tools' smallest configuration that starts
 
 devlab_mon_config() {
+  rm -rf /etc/prometheus /etc/alertmanager /etc/loki /etc/alloy
   install -d -m 755 /etc/prometheus/rules /etc/alertmanager /etc/loki /etc/alloy || return 1
-  find /etc/prometheus/rules -mindepth 1 -delete || return 1
   cat >/etc/prometheus/prometheus.yml <<'YAML' || return 1
 # Prometheus reads this file at its start and after `sudo systemctl reload prometheus`.
 global:
@@ -419,8 +447,7 @@ ALLOY
 # Grafana: only local users, no reports home, no plugins from the internet, its own alerts off
 # (Alertmanager does that here).
 devlab_mon_grafana_config() {
-  install -d -o root -g grafana -m 755 /etc/grafana/provisioning || return 1
-  find /etc/grafana/provisioning -mindepth 1 -delete || return 1
+  rm -rf /etc/grafana/provisioning /etc/grafana/grafana.ini
   install -d -o root -g grafana -m 755 /etc/grafana/provisioning/{datasources,dashboards,plugins,alerting} || return 1
   (umask 027 && cat >/etc/grafana/grafana.ini) <<INI || return 1
 [paths]
@@ -444,6 +471,8 @@ check_for_plugin_updates = false
 feedback_links_enabled = false
 [news]
 news_feed_enabled = false
+[snapshots]
+external_enabled = false
 [plugins]
 preinstall_disabled = true
 plugin_admin_enabled = false
@@ -463,11 +492,6 @@ devlab_mon_provision() {
   grep -qE '[[:space:]]mon$' /etc/hosts || echo '127.0.0.1 mon' >>/etc/hosts
   devlab_apt_install nginx python3 unzip openssl || return 1
   devlab_mon_tools || return 1
-  devlab_mon_services || return 1
-  devlab_guard prometheus 9090 19090 || return 1
-  devlab_guard alertmanager 9093 19093 || return 1
-  devlab_guard grafana-server 3000 13000 || return 1
-  devlab_mon_shop || return 1
   # Once from start to end: shows that all of it starts and that the guard works.
   devlab_mon_reset || return 1
   devlab_mon_start loki alloy prometheus alertmanager pager grafana-server customers || return 1
@@ -485,21 +509,35 @@ devlab_mon_stop() {
 }
 
 # devlab_mon_reset: for setup scripts: the tools stopped, empty and with the smallest configuration,
-# a shop that has just opened, the learner's folders empty.
+# a shop that has just opened, an empty journal, the learner's folders empty. Puts back what the
+# learner may have changed, so setup works on a used VM too.
 devlab_mon_reset() {
   local name
   devlab_mon_stop
-  for name in "${DEVLAB_MON_SERVICES[@]}"; do
-    rm -rf "/etc/systemd/system/${name:?}.service.d"
-    if [ "$name" != grafana-server ]; then rm -rf "/var/lib/${name:?}"; fi
+  systemctl stop shop nginx >/dev/null 2>&1 || true
+  for name in "${DEVLAB_MON_SERVICES[@]}" shop nginx postgresql; do
+    # Also a masked unit, and a full copy of a package's unit.
+    rm -rf "/etc/systemd/system/${name:?}.service.d" "/etc/systemd/system/${name:?}.service"
   done
-  # The learner writes this one in 7.4.
-  rm -f /etc/systemd/system/node_exporter.service
-  if id node_exporter &>/dev/null; then userdel node_exporter || return 1; fi
+  for name in prometheus alertmanager loki alloy pager customers node_exporter; do
+    rm -rf "/var/lib/${name:?}"
+  done
+  # The learner makes this user in 7.4.
+  if id node_exporter &>/dev/null; then
+    pkill -KILL -u node_exporter || true
+    userdel node_exporter || return 1
+  fi
+  install -d -o grafana -g grafana -m 755 /var/lib/grafana || return 1
   find /var/lib/grafana -mindepth 1 -delete || return 1
   rm -f /etc/default/customers
+  # Yesterday's lines would count in today's answers, and Alloy would ship them.
+  journalctl --quiet --rotate --vacuum-size=1K 2>/dev/null || true
   devlab_mon_services || return 1
   devlab_mon_config || return 1
+  devlab_guard prometheus 9090 19090 || return 1
+  devlab_guard alertmanager 9093 19093 || return 1
+  devlab_guard grafana-server 3000 13000 || return 1
+  devlab_mon_shop || return 1
   devlab_mon_shop_config || return 1
   devlab_mon_shop_start || return 1
   : >/var/log/nginx/shop.log
@@ -523,14 +561,20 @@ devlab_mon_start() {
     grafana-server) devlab_mon_wait "$name" "$DEVLAB_GRAFANA_URL/api/health" && devlab_guard_test "$DEVLAB_GRAFANA_URL/api/health" ;;
     loki) devlab_mon_wait "$name" "$DEVLAB_LOKI_URL/ready" ;;
     alloy) devlab_mon_wait "$name" http://127.0.0.1:12345/-/ready ;;
-    esac || return 1
+    # It only takes messages: a GET is "not implemented".
+    pager) devlab_mon_wait "$name" http://127.0.0.1:9095/ 501 ;;
+    *) sleep 1 && systemctl is-active --quiet "$name" ;;
+    esac || {
+      echo "devlab: $name doesn't run" >&2
+      return 1
+    }
   done
 }
 
-# devlab_mon_wait <service> <url>: until it answers, at most two minutes.
+# devlab_mon_wait <service> <url> [status]: until it answers with 200 (or <status>), at most two minutes.
 devlab_mon_wait() {
   local deadline=$((SECONDS + 120))
-  until curl -fs -m 5 -o /dev/null "$2"; do
+  until [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$2")" = "${3:-200}" ]; do
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "devlab: $1 doesn't answer:" >&2
       journalctl -u "$1" -u "devlab-guard@$1" -n 20 --no-pager >&2

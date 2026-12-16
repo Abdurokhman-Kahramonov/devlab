@@ -41,6 +41,8 @@ http {
     if (\$who !~ "$DEVLAB_GUARD_INSIDE|$DEVLAB_GUARD_ADDRESS") {
       return 403 "This page only answers at the address of the VM: http://\$server_addr:$port/\n";
     }
+    # Not inside a frame of another website, which could trick people into clicking.
+    add_header X-Frame-Options SAMEORIGIN always;
     # Image layers, git pushes and Jenkins's command line: any size, passed on as it comes.
     client_max_body_size 0;
     location / {
