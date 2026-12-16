@@ -217,6 +217,32 @@ Docker and is therefore as good as root **inside the VM** (D46); 5.3 teaches exa
   the closing section of every tutorial.
 - Memory on 8 GB computers can't be tested here (as D34).
 
+## Review of 2026-12-16
+After the release of v0.5.0, the agents code-reviewer, security-reviewer and tester went through
+Modules 4 and 5. The security review found nothing critical or high. What they found here and is
+fixed now:
+- **Interrupted checks.** A check that was killed could take the learner's newer commits back, leave
+  workflows switched off, or leave its own commits on a protected `main`. Now the state to bring back
+  stays on disk (`$DEVLAB_CHECK_STATE`) until everything is back, only the check's own commits are
+  removed, and the next check finishes what a killed one left. Only one check runs at a time, and a
+  check doesn't push when `main` is protected; it says so instead.
+- **Node.js didn't start** in the `ci` VM (`libatomic1` was missing). The runner hid this by
+  downloading another Node.js for every fresh lab, so labs failed without internet. Now the library is
+  installed, also in existing VMs at the next start or reset of a lab, and the runner uses our pinned Node.js.
+- **Jenkins**: a build is ended before it is deleted; otherwise it kept its executor for good.
+- **Correct solutions that failed**: 5.1 with `on: [push, pull_request]`, 5.5 with waiting builds.
+- **Wrong solution that passed**: 5.4 with a `promote.yml` that changes production and takes it back.
+- **5.2**: the check brings moving tags such as `latest` back to the learner's image.
+
+Known and left as it is: 5.1 doesn't notice a missing `go vet` or `go build`, and 5.4 doesn't notice a
+staging job without `rollout status` (D48: the result is graded, not the text of the workflow).
+
+Not tested: interrupting the check of 5.6, and the renewal of GitLab's token after it expires.
+
+Open, needs a decision: Gitea, Jenkins and GitLab have a public password and answer to every host
+name, so a website might reach them through DNS rebinding while the VM runs (not tried). It concerns
+the VM, not the computer itself.
+
 Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
 [Gitea runner](https://docs.gitea.com/runner/registration/),
 [GitHub on self-hosted runners](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners),

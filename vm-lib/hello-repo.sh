@@ -559,6 +559,11 @@ devlab_hello_main_push() {
     for ns in staging production; do
       image=$(devlab_hello_running "$ns") && [ -n "$image" ] && echo "$ns $image"
     done >"$DEVLAB_CHECK_STATE/running"
+    # Names that move, such as latest: the learner's pipeline puts them on the check's images.
+    install -d -m 700 "$DEVLAB_CHECK_STATE/tags" || return 1
+    while read -r image; do
+      devlab_hello_manifest GET "$image" >"$DEVLAB_CHECK_STATE/tags/$image" 2>/dev/null
+    done < <(grep -vE '^([0-9a-f]{40}|sha256:.*)$' "$DEVLAB_CHECK_STATE/images")
     git -C "$repo" rev-parse origin/main >"$DEVLAB_CHECK_STATE/head" || return 1
   fi
   devlab_hello_commit "$repo" "devlab check: $1" || return 1
@@ -625,6 +630,13 @@ devlab_hello_main_restore() {
       fi
     done <"$DEVLAB_CHECK_STATE/running"
   fi
+  for file in "$DEVLAB_CHECK_STATE"/tags/*; do
+    [ -s "$file" ] || continue
+    if [ "$(devlab_hello_digest "${file##*/}")" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]; then
+      devlab_hello_manifest PUT "${file##*/}" -o /dev/null -H "Content-Type: $(jq -r .mediaType "$file")" \
+        --data-binary "@$file" 2>/dev/null
+    fi
+  done
   while read -r image; do
     devlab_gitea_api DELETE "/packages/acme/container/hello/$image" >/dev/null 2>&1
     docker image rm "ci:3000/acme/hello:$image" >/dev/null 2>&1

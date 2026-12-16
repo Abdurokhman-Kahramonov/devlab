@@ -32,7 +32,7 @@ tried there goes to **production** when a person says so. The same image, not a 
 - Staging and production run the image of the newest commit on `main`.
 - A new commit is on staging without anybody's help, while production stays as it was.
 - After `promote.yml` was started with that commit, production runs the same image as staging.
-- Started with a version that doesn't exist, `promote.yml` fails and production is unchanged.
+- Started with a version that doesn't exist, `promote.yml` fails and never touches production.
 - A commit whose tests fail doesn't reach staging.
 
 (The check pushes commits of its own and starts your workflow. It takes everything back, but don't

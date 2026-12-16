@@ -260,11 +260,20 @@ devlab_jenkins_answer() {
   printf '%s\n' "$state"
 }
 
-# devlab_jenkins_delete_from <number>: removes this build and all newer ones (the check's own).
+# devlab_jenkins_delete_from <number>: removes this build and all newer ones (the check's own). A build
+# has to end before it is deleted, or it keeps its executor for good.
 devlab_jenkins_delete_from() {
   devlab_jenkins_groovy "
     def job = jenkins.model.Jenkins.get().getItem('hello')
-    job.builds.findAll { it.number >= $1 }.each { if (it.building) { it.doKill() }; it.delete() }
+    def queue = jenkins.model.Jenkins.get().queue
+    queue.getItems(job).each { queue.cancel(it) }
+    def builds = job.builds.findAll { it.number >= $1 }
+    for (int i = 0; i < 100 && builds.any { it.building }; i++) {
+      // Politely first; a build that is only just starting doesn't listen yet, so ask again.
+      builds.findAll { it.building }.each { if (i < 25) { it.doStop() } else if (i % 10 == 0) { it.doKill() } }
+      sleep(200)
+    }
+    builds.each { it.delete() }
     job.updateNextBuildNumber($1)" >/dev/null 2>&1
 }
 

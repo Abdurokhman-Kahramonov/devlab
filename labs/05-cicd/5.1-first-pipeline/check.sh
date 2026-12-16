@@ -60,6 +60,8 @@ elif [ "$HEAD_RUN" != none ] && [ "$HEAD_RUN" != running ] && [ "$BAD_RUN" = non
   info "No run started for a pull request. Does the workflow have on: pull_request?"
 fi
 if [ "$BAD_MERGE" = 405 ] && [ "$GOOD_RUN" = success ]; then
+  # With on: push for every branch, a second run reports to the same pull request.
+  devlab_hello_run "$sha" 90 >/dev/null
   GOOD_MERGE=$(devlab_hello_learner POST "/pulls/${number:-0}/merge" \
     "{\"Do\":\"merge\",\"head_commit_id\":\"$(printf '0%.0s' {1..40})\"}" -o /dev/null -w '%{http_code}')
   export GOOD_MERGE
