@@ -132,7 +132,9 @@ their owners in `labs-e2e-modules.py`.
    `CrashLoopBackOff`) only without it. The lesson teaches both.
 5. **Labs 7.3, 7.4.**
 6. **Labs 7.5, 7.6.**
-7. **Lab 7.7** (boss).
+7. **Lab 7.7** (boss). Measured in step 7: a heap of 36 MB and a pool of two connections don't slow this shop down, so
+   they are no causes (with a pool of one it doesn't start). The three causes are: a dead second server in nginx,
+   a "nightly" report that locks the products every minute, and a missing index behind every order.
 8. **Release v0.6.0**: notes, README, both labs by hand, tag after the owner's yes.
 
 Each lab step ends as in Module 5: solved twice, every tutorial command run as `learner`, likely wrong

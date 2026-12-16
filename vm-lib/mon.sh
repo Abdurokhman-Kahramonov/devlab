@@ -529,6 +529,11 @@ devlab_mon_empty_journal() {
 devlab_mon_reset() {
   local name
   devlab_mon_stop
+  # What 7.7 adds: a report that locks a table, a backup, and the network of a server that is gone.
+  systemctl disable --now nightly-report.timer backup.service devlab-shop2net.service >/dev/null 2>&1 || true
+  systemctl stop nightly-report.service >/dev/null 2>&1 || true
+  rm -rf /etc/systemd/system/{nightly-report.timer,nightly-report.service,backup.service,devlab-shop2net.service}{,.d}
+  rm -f /etc/postgresql/*/main/conf.d/devlab-*.conf
   systemctl stop shop nginx >/dev/null 2>&1 || true
   for name in "${DEVLAB_MON_SERVICES[@]}" shop nginx postgresql; do
     # Also a masked unit, and a full copy of a package's unit.

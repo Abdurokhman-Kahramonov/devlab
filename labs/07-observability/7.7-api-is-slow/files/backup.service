@@ -1,0 +1,14 @@
+[Unit]
+Description=Backup of the old invoices
+
+[Service]
+ExecStart=/usr/local/bin/backup
+User=nobody
+Nice=19
+CPUWeight=1
+CPUQuota=80%
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
