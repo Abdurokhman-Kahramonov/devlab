@@ -39,12 +39,97 @@ DEVLAB_CHECKOUT_COMMIT=3d3c42e5aac5ba805825da76410c181273ba90b1
 DEVLAB_CHECKOUT_TAG=v7
 
 DEVLAB_GITEA_URL=http://ci:3000
+# Where Gitea itself listens, behind devlab_guard.
+DEVLAB_GITEA_BEHIND=13000
 DEVLAB_GITEA_HOME=/var/lib/gitea
 DEVLAB_GITEA_STATE=/var/lib/devlab/gitea
 # The learner's login for the web page. Not a secret: the VM is throwaway, on Multipass's private
-# network. Other programs on the learner's computer can reach it, and so can web pages in its browser
-# under some conditions (DNS rebinding), so nothing private belongs into it.
+# network. Other programs on the learner's computer can reach it, so nothing private belongs into it.
+# Web pages in the learner's browser can't log in with it: devlab_guard refuses them (D51).
 DEVLAB_GITEA_LEARNER_PASSWORD=learner-devlab
+
+# devlab_guard <service> <port> <port behind>: nginx on <port> in front of the web pages of <service>,
+# which listens on 127.0.0.1:<port behind> (D51). It only answers when it is asked for by this VM's
+# name or by an IP address. A website that points its own name at the VM (DNS rebinding), to use the
+# login that everybody knows, gets 403. It starts and stops together with the service.
+devlab_guard() {
+  local service=$1 port=$2 behind=$3 run=/run/devlab-guard-$1
+  if [ ! -x /usr/sbin/nginx ]; then
+    devlab_apt_install nginx || return 1
+    # Ubuntu's own nginx service isn't needed, and port 80 belongs to the cluster.
+    systemctl disable --now nginx >/dev/null 2>&1
+    systemctl reset-failed nginx >/dev/null 2>&1
+  fi
+  install -d -m 755 /etc/devlab-guard || return 1
+  cat >"/etc/devlab-guard/$service.conf" <<NGINX || return 1
+worker_processes 1;
+pid $run/nginx.pid;
+events {}
+http {
+  access_log off;
+  server_tokens off;
+  default_type text/plain;
+  client_body_temp_path $run/body;
+  proxy_temp_path $run/proxy;
+  fastcgi_temp_path $run/fastcgi;
+  uwsgi_temp_path $run/uwsgi;
+  scgi_temp_path $run/scgi;
+  map \$http_upgrade \$connection_upgrade {
+    default upgrade;
+    "" "";
+  }
+  server {
+    listen $port default_server;
+    listen [::]:$port default_server;
+    return 403 "This page only answers at the address of the VM: http://\$server_addr:$port/\n";
+  }
+  server {
+    listen $port;
+    listen [::]:$port;
+    server_name ci localhost "~^\d{1,3}(\.\d{1,3}){3}\$" "~^\[[0-9a-f:.]+\]\$";
+    # Image layers, git pushes and Jenkins's command line: any size, passed on as it comes.
+    client_max_body_size 0;
+    location / {
+      proxy_pass http://127.0.0.1:$behind;
+      proxy_http_version 1.1;
+      proxy_request_buffering off;
+      proxy_buffering off;
+      proxy_read_timeout 1h;
+      proxy_send_timeout 1h;
+      proxy_set_header Host \$http_host;
+      proxy_set_header X-Forwarded-For \$remote_addr;
+      proxy_set_header X-Forwarded-Proto http;
+      proxy_set_header Upgrade \$http_upgrade;
+      proxy_set_header Connection \$connection_upgrade;
+    }
+  }
+}
+NGINX
+  cat >/etc/systemd/system/devlab-guard@.service <<'UNIT' || return 1
+[Unit]
+Description=devlab: refuses foreign host names in front of %i
+After=%i.service
+PartOf=%i.service
+
+[Service]
+User=www-data
+RuntimeDirectory=devlab-guard-%i
+ExecStart=/usr/sbin/nginx -e stderr -c /etc/devlab-guard/%i.conf -g 'daemon off;'
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=%i.service
+UNIT
+  systemctl daemon-reload && systemctl enable "devlab-guard@$service" >/dev/null 2>&1
+}
+
+# devlab_gitea_guard: the guard for Gitea, also in VMs created by devlab 0.5.0, where Gitea itself
+# listens on port 3000. Call it while Gitea is stopped.
+devlab_gitea_guard() {
+  devlab_guard gitea 3000 "$DEVLAB_GITEA_BEHIND" || return 1
+  sed -i "s/^HTTP_PORT = 3000\$/HTTP_ADDR = 127.0.0.1\nHTTP_PORT = $DEVLAB_GITEA_BEHIND/" /etc/gitea/app.ini
+}
 
 # devlab_go_install: Go in /usr/local (the VM `gitlab` uses it too).
 devlab_go_install() {
@@ -132,7 +217,8 @@ RUN_USER = git
 WORK_PATH = $DEVLAB_GITEA_HOME
 
 [server]
-HTTP_PORT = 3000
+HTTP_ADDR = 127.0.0.1
+HTTP_PORT = $DEVLAB_GITEA_BEHIND
 DOMAIN = ci
 ROOT_URL = $DEVLAB_GITEA_URL/
 ; Links for whoever asks: http://ci:3000 for git and the runner, the VM's address for the browser.
@@ -191,7 +277,8 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 UNIT
-  systemctl daemon-reload && systemctl enable --now gitea >/dev/null 2>&1 || return 1
+  devlab_gitea_guard || return 1
+  systemctl enable --now gitea >/dev/null 2>&1 || return 1
   devlab_gitea_wait 120
 }
 
@@ -347,6 +434,7 @@ devlab_ci_reset() {
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
   # Without internet, an older VM goes on as before.
   devlab_ci_node || echo "Node.js doesn't start; the runner will download its own." >&2
+  devlab_gitea_guard || echo "nginx is missing; Gitea's pages are not protected from other websites." >&2
   systemctl daemon-reload || return 1
   systemctl enable --now gitea >/dev/null 2>&1 || return 1
   devlab_gitea_wait 60 || return 1

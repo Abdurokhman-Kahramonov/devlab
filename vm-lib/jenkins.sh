@@ -77,6 +77,8 @@ DEVLAB_JENKINS_DIR=/opt/jenkins
 DEVLAB_JENKINS_HOME=/var/lib/jenkins
 DEVLAB_JENKINS_STATE=/var/lib/devlab/jenkins
 DEVLAB_JENKINS_URL=http://ci:8080
+# Where Jenkins itself listens, behind devlab_guard (gitea.sh).
+DEVLAB_JENKINS_BEHIND=18088
 
 # devlab_jenkins_install: Java, Jenkins and its plugins, and the service, not started.
 devlab_jenkins_install() {
@@ -114,13 +116,22 @@ After=network.target gitea.service docker.service
 User=jenkins
 WorkingDirectory=$DEVLAB_JENKINS_HOME
 Environment=HOME=$DEVLAB_JENKINS_HOME JENKINS_HOME=$DEVLAB_JENKINS_HOME GOTOOLCHAIN=local
-ExecStart=/usr/bin/java -Xmx512m -Djenkins.install.runSetupWizard=false -jar $DEVLAB_JENKINS_DIR/jenkins.war --httpPort=8080
+ExecStart=/usr/bin/java -Xmx512m -Djenkins.install.runSetupWizard=false -jar $DEVLAB_JENKINS_DIR/jenkins.war --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND
 SuccessExitStatus=143
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+  systemctl daemon-reload
+}
+
+# devlab_jenkins_guard: the guard for Jenkins, also in VMs created by devlab 0.5.0, where Jenkins
+# itself listens on port 8080. Call it while Jenkins is stopped.
+devlab_jenkins_guard() {
+  devlab_guard jenkins 8080 "$DEVLAB_JENKINS_BEHIND" || return 1
+  sed -i "s/ --httpPort=8080\$/ --httpListenAddress=127.0.0.1 --httpPort=$DEVLAB_JENKINS_BEHIND/" \
+    /etc/systemd/system/jenkins.service || return 1
   systemctl daemon-reload
 }
 
@@ -133,6 +144,7 @@ devlab_jenkins_stop() { systemctl disable --now jenkins >/dev/null 2>&1 || true;
 devlab_jenkins_start() {
   local api
   devlab_jenkins_stop
+  devlab_jenkins_guard || echo "nginx is missing; Jenkins's pages are not protected from other websites." >&2
   rm -rf "$DEVLAB_JENKINS_HOME" || return 1
   install -d -o jenkins -g jenkins -m 750 "$DEVLAB_JENKINS_HOME" "$DEVLAB_JENKINS_HOME/plugins" \
     "$DEVLAB_JENKINS_HOME/init.groovy.d" || return 1

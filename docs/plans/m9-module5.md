@@ -242,9 +242,10 @@ Tested by killing the checks of 5.4, 5.5 and 5.6 at several moments and checking
 letting GitLab's token expire (the next reset renews it). Known: the `git revert` that a check
 suggests can end in a conflict if the learner changed the same line of the README as the check.
 
-Open, needs a decision: Gitea, Jenkins and GitLab have a public password and answer to every host
-name, so a website might reach them through DNS rebinding while the VM runs (not tried). It concerns
-the VM, not the computer itself.
+Gitea, Jenkins and GitLab have a public password and answered to every host name, so a website could
+have reached them through DNS rebinding while the VM runs. It concerned the VM, not the computer
+itself. Since 0.5.1 they refuse foreign host names (D51); VMs created by 0.5.0 get that at the next
+Reset of a Module 5 lab (or the first Start of another one).
 
 Sources: [Gitea Actions compared to GitHub Actions](https://docs.gitea.com/usage/actions/comparison),
 [Gitea runner](https://docs.gitea.com/runner/registration/),

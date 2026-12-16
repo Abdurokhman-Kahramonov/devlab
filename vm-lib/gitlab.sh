@@ -20,6 +20,23 @@ DEVLAB_GITLAB_STATE=/var/lib/devlab/gitlab
 DEVLAB_GITLAB_PROJECT=acme%2Fhello
 export DEVLAB_GITLAB_URL DEVLAB_GITLAB_PROJECT
 
+# GitLab's own nginx only answers when it is asked for by the VM's name or an IP address (D51, see
+# devlab_guard in gitea.sh).
+DEVLAB_GITLAB_GUARD="nginx['custom_gitlab_server_config'] = 'if (\$host !~ \"^(gitlab|localhost|[0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])\$\") { return 403; }'"
+
+# devlab_gitlab_guard: the same for VMs created by devlab 0.5.0. Nothing to do in newer ones.
+devlab_gitlab_guard() {
+  local code
+  code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Host: devlab.invalid' "$DEVLAB_GITLAB_URL/")
+  if [ "$code" = 403 ]; then return 0; fi
+  echo "Protecting GitLab's pages from other websites (a minute or two)..."
+  if ! grep -qF custom_gitlab_server_config /etc/gitlab/gitlab.rb; then
+    printf '%s\n' "$DEVLAB_GITLAB_GUARD" >>/etc/gitlab/gitlab.rb || return 1
+  fi
+  gitlab-ctl reconfigure >>/var/log/devlab-gitlab.log 2>&1 || return 1
+  devlab_gitlab_wait 300
+}
+
 # devlab_gitlab_provision: everything, once, from cloud-init.
 devlab_gitlab_provision() {
   grep -qE '[[:space:]]gitlab$' /etc/hosts || echo '127.0.0.1 gitlab' >>/etc/hosts
@@ -86,6 +103,7 @@ prometheus_monitoring['enable'] = false
 gitlab_kas['enable'] = false
 registry['enable'] = false
 letsencrypt['enable'] = false
+$DEVLAB_GITLAB_GUARD
 RUBY
   # The log of the configuration is for root only, like the settings in it.
   (umask 077 && : >/var/log/devlab-gitlab.log) || return 1
@@ -342,6 +360,7 @@ devlab_gitlab_reset() {
   # GitLab that somebody has stopped; the next line tells whether it works.
   gitlab-ctl start >/dev/null 2>&1 || true
   devlab_gitlab_wait 300 || return 1
+  devlab_gitlab_guard || return 1
   devlab_gitlab_token_renew || return 1
   systemctl enable --now gitlab-runner >/dev/null 2>&1 || return 1
   for id in $(devlab_gitlab_api GET '/projects?per_page=100&include_pending_delete=true' | jq '.[].id'); do
