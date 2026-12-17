@@ -231,7 +231,9 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    `IPv4:port`); the reset uses Module 3's `devlab_docker_reset` with Juice Shop as the only pinned image.
    Tested again on `spike-sec`: guard 200/403, no way out, a network without the bridge name is made again at
    start, a learner's ACCEPT rules (v4, v6, one with a comment) are gone after a reset, two resets give the
-   same state, a missing drop makes the start fail.
+   same state, a missing drop makes the start fail. A fresh `spike-sec` from these files: first boot 563 s,
+   0.62 GB received (Juice Shop straight from Docker Hub this time, no stall), the Maven log there, offline
+   `mvn clean verify`/`install` as `learner` 5–7 s, and all of the above again.
 3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
    advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
    Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
