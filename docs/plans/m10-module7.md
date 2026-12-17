@@ -1,7 +1,7 @@
 # Plan: M10 — Module 7 "Observability" → v0.6
 
-Status: **approved by the owner (2026-12-16)**, with D52–D57 as below. v0.6.0 itself is published after a
-separate yes.
+Status: **approved by the owner (2026-12-16)**, with D52–D57 as below. The owner said yes to v0.6.0 on
+2026-12-17 ("yes, let's goo").
 
 ## Goal
 Learners find out what a running system does without guessing: they read its logs in every place
@@ -130,7 +130,7 @@ their owners in `labs-e2e-modules.py`.
 
    | Question | Result |
    |---|---|
-   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. After an hour of traffic: not measured yet, follows with step 5. |
+   | (a) memory, everything on | 1.2 of 4 GB; shop 356 MB, Grafana 315, Alloy 212, Loki 151, Prometheus 93, PostgreSQL 51. Disk 5 GB. After an hour of traffic (solved 7.7: everything on, plus the backup and 6 M rows): 1.52 GB used (1.49 at the start), 2.4 GB available; shop 370 MB, Grafana 301, Loki 86 (+6), Prometheus 77 (+15); PostgreSQL's 1.3 GB is page cache. Steady, no swap. |
    | (b) restart | all 14 services back, shop answers 34 s after boot; after a snapshot and with a new address lab 7.2 works; `devlab_mon_reset` 14 s, starting all tools 17 to 27 s |
    | (c) log line to Loki | 0.4 to 1.3 s |
    | (c) errors to the message / "resolved" | 30 s / 30 s |
@@ -149,6 +149,15 @@ their owners in `labs-e2e-modules.py`.
 6. **Labs 7.5, 7.6.**
 7. **Lab 7.7** (boss), as described in the 7.7 paragraph under "Labs" above.
 8. **Release v0.6.0**: notes, README, both labs by hand, tag after the owner's yes.
+   *Status (2026-12-17):* every lab merged with `tester` and `code-reviewer` before its merge (#84–#87), and the
+   labs-e2e Module 7 job green on each. Locally (Windows 11, HCS, Multipass 1.17) every lab passed solved,
+   solved twice, wrong solutions and the tutorials on the spike VMs. Security review of everything since
+   0.5.1: OK to release; one low finding for later: Alertmanager answers with `Access-Control-Allow-Origin: *`,
+   and the guard lets IP addresses through, so a website that guesses the VM's address could read or
+   silence the lab's alerts in that VM (nothing on the computer). Fix: hide the header in the guard and
+   refuse a foreign `Origin`. By hand with the packaged 0.6.0 app image (own data folder, its CLI, a new VM
+   `devlab-mon`): doctor all OK; **7.5** start 1126 s (creates `mon`) → 1/9 → solved → 9/9 → reset 76 s → 1/9;
+   **7.7** start 112 s → 6/11 → solved → 11/11 → reset 123 s → 6/11.
 
 Each lab step ends as in Module 5: solved twice, every tutorial command run as `learner`, likely wrong
 solutions tried, the check killed half way; and, new, `tester` and `code-reviewer` before the merge.

@@ -7,7 +7,7 @@ click.
 
 ![The lesson page](docs/images/lesson.png)
 
-**v0.5 covers five modules, 45 labs.**
+**v0.6 covers six modules, 52 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -71,7 +71,18 @@ account anywhere needed):
 6. the same pipeline in GitLab CI (optional: a VM of its own with 6 GB of memory)
 7. the pipeline nobody trusts (boss: four faults between `git push` and production)
 
-Later modules add AWS/GCP, observability and security. See [project.md](project.md) for the plan.
+**Module 7, Observability** (one VM with a small shop, customers who visit it all the time, and
+Prometheus, Loki, Grafana and Alertmanager; 7.1 uses the Kubernetes VM of Module 4):
+
+1. where logs go, and logs that don't fill the disk
+2. JSON logs, and one request followed by its id
+3. logs to Loki, and questions in LogQL
+4. metrics with Prometheus, and questions in PromQL
+5. a Grafana dashboard from files
+6. alerts that wake somebody only when it matters
+7. the API is slow (boss: three causes, and a report with the proof of each)
+
+Later modules add AWS/GCP and security. See [project.md](project.md) for the plan.
 
 ## What you need
 
@@ -105,6 +116,11 @@ Module 5 also runs one VM with 4 GB of memory and 4 CPUs. Creating it the first 
 minutes; later, starting a lab takes one to two minutes. Lab 5.6 is the only one with another
 VM: GitLab needs 6 GB of memory, downloads another 1 GB and takes about 10 to 20 minutes the first
 time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 GB of disk.
+
+Module 7 runs one VM with 4 GB of memory and 4 CPUs (lab 7.1 uses the VM of Module 4). Creating it
+the first time downloads about 0.9 GB (Prometheus, Loki, Grafana Alloy, Grafana, Java, PostgreSQL)
+and takes about 10 to 20 minutes; later, starting a lab takes one to two minutes. With everything
+running it uses about 1.5 GB of its memory and about 7 GB of disk.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -210,6 +226,10 @@ devlab quit            # stop devlab (VMs keep running)
 - **Module 5: the web page of the Git server, Jenkins or GitLab doesn't open:** use the VM's address
   (`devlab vms` shows it), not its name, and `http://`, not `https://`. The address can change after
   a restart of your computer. GitLab needs up to a minute after the VM has started.
+- **Module 7: Grafana or Prometheus doesn't open:** use the buttons on the lab page, or the VM's
+  address with `http://` (`devlab vms` shows it). The login is `learner` / `learner-devlab`.
+- **A VM's first start fails:** devlab shows the lines from the VM that say why, often a download
+  that failed. Click **Start machine** again; downloads are tried again.
 - **Windows: "virtualization is not enabled":** turn on Intel VT-x / AMD-V (SVM) in the BIOS/UEFI.
 
 ## Uninstall
@@ -228,8 +248,9 @@ devlab quit            # stop devlab (VMs keep running)
 - No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages, the demo apps
   from this repository's releases, for Modules 3 and 4 Docker's packages and official images (pinned
   by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
-  and 5 Kubernetes (k3s, k3d, kubectl) and k6, and for Module 5 Gitea, Go, Node.js, Jenkins with its
-  plugins and GitLab, pinned by checksum or digest.
+  and 5 Kubernetes (k3s, k3d, kubectl) and k6, for Module 5 Gitea, Go, Node.js, Jenkins with its
+  plugins and GitLab, and for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
+  and Grafana, pinned by checksum or digest.
 
 ## Building from source
 
@@ -239,7 +260,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.5.1                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.6.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
