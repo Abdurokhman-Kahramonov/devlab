@@ -1,0 +1,240 @@
+# Plan: M11 — Module 8 "Security" → v0.7
+
+Status: **approved by the owner (2026-12-17)**: "yes I approve, go ahead", with the three recommended
+answers: D64 keep root login by key, D65 slower Starts with a hint on older `ci` VMs, and HTTPS/TLS left to
+the Capstone (eight labs). D58–D66 are in project.md §17.
+
+## Goal
+Learners look at the systems they built in earlier modules the way an attacker would, and close what
+they find: a private network for the database, a smaller attack surface, the OWASP Top 10 on a
+deliberately broken shop (OWASP Juice Shop), the same kind of bug found and fixed in our own shop,
+scans in the pipeline, leaked secrets found and rotated, secrets kept encrypted in git, and finally a
+security audit of the Module 2 setup. Eight labs, released as **v0.7**. (Module 6, the cloud, still
+comes later, §14.)
+
+Every lab says it plainly: **attack only your own lab machines.** Doing the same to someone else's
+system without permission is a crime in most countries.
+
+**Done when:**
+- every Module 8 lab (8.1–8.8) passes the real-VM cycle `start → check FAIL → solve → check PASS →
+  reset → check FAIL` in the `labs-e2e` Module 8 job(s), and locally (Windows/HCS); Modules 1–5 and 7
+  stay green;
+- `devlab lint` and shellcheck are green;
+- every lab has `TUTORIAL.md`, `README.md`, 3 hints and `solution/`; every `run` command of every
+  tutorial has been run on a real VM as `learner`;
+- every lab was tried by `tester` and every PR was read by `code-reviewer` before its merge;
+  `security-reviewer` has seen the `sec` VM, the tool downloads, Juice Shop's isolation and every lab
+  that runs an attack tool or a vulnerable program;
+- no command in a Module 8 tutorial, README, solution or check targets anything but the lab VMs (D63);
+- v0.7.0 is published, and 8.3 and 8.8 were done by hand with the packaged app on Windows. macOS/Linux
+  as in D25.
+
+## What earlier modules already teach (and what this module does with it)
+| Outline item (§13) | Already taught | Here |
+|---|---|---|
+| 8.1 DB reachable only from web VMs | 2.7: `pg_hba` only from web1, SCRAM. 2.11: ufw default deny, a port only from lb | **Deepened**: a real private network with WireGuard; PostgreSQL listens only there; the proof is on the wire |
+| 8.2 fail2ban + SSH hardening, nmap | 2.11: every sshd setting, ufw | **SSH hardening dropped** (2.11 has it; the boss checks it again). Kept and deepened: the outside view with nmap, closing services at the source, fail2ban |
+| 8.3 OWASP with Juice Shop | nothing | **New** |
+| 8.4 same bug class in shop | nothing | **New**; also teaches password rotation after a leak |
+| 8.5 Trivy in CI | 5.1–5.4: pipelines, registry | **New**: a scan gate before the push |
+| 8.6 secrets path hardcoded → env → K8s Secret → CI secret → SOPS | 3.3/3.4: `.env`, 4.5: K8s Secret, 5.2: CI secret | **Merged**: the first four steps become a short recap in 8.7's tutorial; the lab itself is SOPS + age |
+| 8.7 gitleaks on history | nothing | **New**, moved to 8.6, with rotation and a gate on pull requests |
+| 8.8 (B) audit of Module 2 | 2.12 is break-fix, not security | **New** |
+
+## Decisions
+
+**D58 — Where it runs.** Three places, each reused where it already has what the lab needs:
+- Module 2's `lb`, `web1`, `db` (size from Settings, at most three per lab as D19) for 8.1, 8.2, 8.8;
+- `ci` of Module 5 (4 GB, Gitea, runner, Docker, a one-node cluster) for 8.5, 8.6, 8.7;
+- one new VM **`sec`**, fixed 2 CPU / 2 GB / 20 GB on both profiles (as `docker`, D26), for 8.3 and 8.4:
+  Docker Engine (D27), Juice Shop, nginx with the guard (D51), PostgreSQL, Java 21 JDK and Maven with
+  the shop's dependencies already downloaded.
+Worst case on an 8 GB computer: 4 GB (`ci`), as in Module 5. *Instead:* (a) Juice Shop and the shop build on
+the `docker` VM: no new VM, but `docker`'s `clean` of existing installs lacks the image, so every Start and
+Reset would download it again, and Module 3's reset helper checks an exact image list; (b) all on Module 2's
+VMs: on the lite profile (1 GB) Juice Shop and a Maven build don't fit.
+
+**D59 — Juice Shop.** OWASP Juice Shop (MIT licence), the official image `bkimminich/juice-shop`
+pinned by index digest (amd64 + arm64), pulled once at VM creation, so it is part of `clean`. Run as a
+container listening on 127.0.0.1 only; nginx with `devlab_guard` (D51) shows it on the VM's address.
+The container has **no way out**: it sits on a Docker network without outbound traffic (or a
+`DOCKER-USER` rule; the spike picks one), so its SSRF challenges can't reach the internet, the computer
+or other lab VMs. It runs in CTF mode with a random key per setup, so each solved challenge shows a flag
+that only this VM's key can make. Attack traffic only goes from the learner's browser or terminal to
+`sec`. *Instead:* the packaged Node.js release is x64 only (no Apple Silicon); building from source runs
+`npm install` with ~1 GB of downloads at every VM creation.
+
+**D60 — How the tools get in.** From the Ubuntu archive with apt (D21 cache for new VMs): `nmap`,
+`fail2ban`, `wireguard-tools`, `age`, `openjdk-21-jdk-headless`, `maven`. From the makers' GitHub
+releases, pinned by SHA-256 in `vm-lib/sec.sh` (D49 style): **Trivy**, **gitleaks**, **SOPS**. Trivy needs
+extra care: its own release process was attacked in March 2026 (malicious v0.69.4 and Docker Hub
+images 0.69.5/0.69.6, GHSA-69fq-xp46-6x23). So the pin is a version not named in that advisory, its
+checksum file and cosign signature are checked by hand in the bump PR, and devlab never uses
+`trivy-action`, `setup-trivy` or the `aquasec/trivy` image. Nothing is downloaded on the computer itself.
+*Instead:* each tool as a Docker image: more Docker Hub pulls, and exactly the path the attack used.
+
+**D61 — Trivy's vulnerability database.** Pinned by digest (the OCI artifact
+`ghcr.io/aquasecurity/trivy-db:2@sha256:…`, `mirror.gcr.io` as fallback for the same digest), downloaded
+once at VM creation into `clean`, and every scan in the labs runs offline (`--skip-db-update
+--offline-scan`). So a finding today is the same finding in a month, for the learner and for the nightly
+CI run. It is bumped by PR together with the pinned images and Go, at each module release. Size measured in
+the spike (expected tens of MB compressed). The data comes from many advisories with their own terms;
+devlab downloads it from its maker inside the VM and never redistributes it (§4). Checks never count CVEs:
+they use a planted old base image whose old, well-known findings stay in every later database, and compare
+with their own scan on the same database. *Instead:* the database of the day at each Start: ~tens of MB per
+Start, and the nightly run turns red whenever a new CVE appears in a pinned image.
+
+**D62 — A vulnerable shop, only inside 8.4's VM.** No vulnerable code in `apps/shop` and no new release.
+8.4's `files/` holds a small patch (a search endpoint that builds SQL from text, and an `application`
+setting that shows Actuator's `env` and `heapdump`); setup applies it to the pinned `shop-src.tar.gz`
+(`apps-v0.6.0`) inside `sec` and builds it there, offline. The normal `shop.jar` of every other lab never
+contains it. *Instead:* (a) a Maven profile that builds `shop-vuln.jar` into the apps release: CI-tested, but
+the vulnerable code lives in the real shop's source and its release, and code scanners flag the repository;
+(b) a separate small vulnerable app: clean, but one more app, and the outline says "in shop".
+
+**D63 — Safety: scope of every attack.** Targets are only lab VM names (`web1`, `db`, `sec`, …). Juice Shop
+has no outbound traffic (D59). Attack tools exist only inside VMs (nmap from Ubuntu; no brute-force tools,
+no sqlmap: SQL injection is done by hand with `curl`). The check's own "attacks" (failed SSH logins,
+injection payloads, scans) go only from one lab VM to another and are taken back in a `trap` (bans lifted).
+Every Module 8 README and TUTORIAL starts with the "only your own lab" sentence. `security-reviewer`
+confirms the targets in every lab PR, and `tester` greps the lab's files for scan and request targets.
+*Instead:* a technical block of all outbound traffic from lab VMs: breaks `apt`, Gitea's registry and the
+tutorials; a learner with `sudo` could lift it anyway.
+
+**D64 — D24, root login: defer.** **Owner decision** (it is the security model). Options:
+(a) **keep root login by key only** (`prohibit-password`), as today; Module 8's READMEs and the audit boss
+name it as the one accepted exception and say why; re-open before v1.0. (b) devlab logs in as its own user
+`devlab` with a key and passwordless `sudo`, root login off: the lessons can say `PermitRootLogin no`
+without an exception, but `RemoteExec`, setup/check and every VM's base cloud-init change, every existing VM
+must be recreated, and a learner who breaks `sudoers` locks devlab out just as before; about the same
+security in the VM. (c) devlab uses `learner` + `sudo`: mixes devlab's actions with the learner's account,
+which the learner can change. **Recommended: (a)**: (b) is a big change for little gain inside a throwaway
+VM, and it doesn't belong in a content milestone.
+
+**D65 — Existing `ci` VMs.** 8.5–8.7 need Trivy, its database, gitleaks, SOPS and age on `ci`. New `ci`
+VMs get them in `ci-cloud-init.yaml`. A `ci` VM made by 0.5/0.6 doesn't have them in `clean`, so its setup
+downloads the pinned files (~0.2 GB) at every Start and Reset and the log says: "This ci VM was made by an
+older devlab; delete it once (Settings → delete all devlab VMs) to make Start fast." The same for the apt
+packages on Module 2's VMs (small). *Instead:* a `revision` in `vms/*.yaml` that makes Start recreate an
+older VM: fixes this for good (and D51's leftover), but it is an engine change and deletes a VM without
+asking. Open question for the owner.
+
+**D66 — How Module 8 checks prove it.** By result, as D48/D56: the check attacks from another lab VM (scan,
+connect, injection payloads, failed logins) and expects to fail; it uses its own commits and pull requests
+on `ci`; it compares with random values that setup made (ports, tokens, flags, passwords), so answers
+can't be copied from another computer; it restarts the services it tests, so a fix that lives only in
+memory fails; and it takes back everything it changed in a `trap`, keeping the state on disk until it is
+back (as 5.x). Text of a file is read only for "this secret is not written here".
+
+## The VM `sec` (new)
+| Part | Pin | Download (amd64, estimate) |
+|---|---|---|
+| Docker Engine | D27's pins (`vm-lib/docker.sh`) | 94 MB |
+| Juice Shop | v20.x image by index digest | ~200 MB |
+| nginx, PostgreSQL 16, Java 21 JDK, Maven | Ubuntu's archive | ~200 MB |
+| shop source | `shop-src.tar.gz` of `apps-v0.6.0`, SHA-256 | <1 MB |
+| shop's Maven dependencies | downloaded once by a build in cloud-init (Maven Central) | ~130 MB |
+
+About 0.6 GB once. On `ci` (D65): Trivy, its database, gitleaks, SOPS, `age`, and two pinned old base
+images for 8.5 (~0.2 GB). On `lb`/`web1`/`db`: `nmap`, `fail2ban`, `wireguard-tools` in their apt cache.
+
+## Labs (refined §13 table)
+
+| ID | Level / min | VMs, needs | Start state | Task | Check verifies |
+|---|---|---|---|---|---|
+| 8.1-private-network | hard / 50 | `db`, `web1`, `lb`; 2.7, 2.11 | shop on web1 uses PostgreSQL on db over the shared network; PostgreSQL listens everywhere, `pg_hba` allows the whole subnet; no firewall on db. "The provider has no private network." | WireGuard tunnel db ↔ web1 (keys made on each machine, private key mode 600, starts at boot); PostgreSQL listens only on localhost and the tunnel; `pg_hba` only web1's tunnel address; shop uses the tunnel; ufw on db: 22, WireGuard's port only from web1, 5432 only on `wg0` | A recent handshake, the peer keys match each machine's own key; PostgreSQL listens on no other address; from lb, db's 5432 and the WireGuard port don't answer; from web1, `psql` over db's normal address fails; the shop's connections come from web1's tunnel address; a capture on web1's normal interface during the check's requests has no TCP 5432, only WireGuard; still works after the check restarts WireGuard, PostgreSQL and shop |
+| 8.2-attack-surface | medium / 45 | `lb`, `web1`; 1.8, 2.11 | web1 serves go-hello for lb, plus leftovers on random ports: Redis without password on every address, shop's Actuator, a Java debug port, a `python3 -m http.server` over a backup folder; no fail2ban | From lb, scan web1 with nmap (all ports, versions); write each unexpected port and its program to `~/answers/ports.txt`; close each **at the source** (stop + disable, or bind to 127.0.0.1); fail2ban for sshd: at most 5 tries, ban 10 minutes, devlab's own address in `ignoreip` | Answers equal setup's random ports and programs; the check's own nmap from lb finds exactly the allowed ports; `ss` on web1 shows no planted program on a non-loopback address, also after the check restarts their units; fail2ban active and enabled; 6 failed SSH logins from lb get lb banned within 30 s, while devlab still reaches web1; `ignoreip` contains the address the check's own SSH session came from |
+| 8.3-juice-shop | medium / 60 | `sec`; 2.2 | Juice Shop on sec's address (guard, no way out, CTF key per setup) | Solve five challenges, one per OWASP Top 10:2025 category: Injection (log in as the admin), Broken Access Control (another user's basket), Security Misconfiguration (a confidential document), Authentication Failures (the admin's weak password), Mishandling of Exceptional Conditions (an error page that tells too much); paste each flag and its category into `~/answers/flags.txt` | Each flag equals the HMAC of this setup's key and the challenge (a flag from another VM or an invented one fails, line by line); each category right; Juice Shop still runs; nothing depends on Juice Shop's progress in memory, so a restart of the container changes nothing |
+| 8.4-fix-shop | hard / 60 | `sec`; 8.3, 3.5 | shop built from the patched source (D62) runs behind nginx with PostgreSQL; its search builds SQL from text, Actuator shows `env` and `heapdump`, errors show stack traces; a secret table `staff_notes` holds a random token | Prove the injection (read the token with `curl`), fix the code with a bound parameter, rebuild from `~/shop-src`, redeploy; show only `health` and `prometheus`, no stack traces; the heap dump leaked the DB password: rotate it | Token right; the check's payloads (UNION, boolean, comment, URL-encoded; through nginx and on 127.0.0.1:8080) return no hidden row and no 500; normal searches still work, also for a name with an apostrophe (so stripping quotes fails); only `health` and `prometheus` under `/actuator`; an error has no stack trace; the running jar was built from `~/shop-src` (setup's build token, as 3.5); the leaked password is refused by PostgreSQL and the shop works with the new one; all again after the check restarts shop and nginx |
+| 8.5-trivy-gate | medium / 40 | `ci`; 5.2 | `acme/hello`'s pipeline builds and pushes on `main`; someone changed the Dockerfile to an old base image "for a shell"; Trivy and its database are on the VM | A job step that scans the built image with Trivy (offline database) **before** the push and fails on HIGH or CRITICAL findings that have a fix; fix the image | Newest `main` run green and its image in the registry; the check's own scan of that image (same database) has no HIGH/CRITICAL with a fix; the check pushes a commit with the old base: red and **no** image for it (so `--exit-code 0`, an ignore file for the finding, or a scan after the push fail); the check's clean commit is green |
+| 8.6-leaked-secrets | medium / 45 | `ci`; 5.2 | `acme/hello`'s history holds a Gitea token and a password of the user `deployer` (both "removed" in later commits) and one known fake key in a test | Scan the whole history with gitleaks; list each finding (commit, file, rule) in `~/answers/leaks.txt`; **rotate** both real secrets; ignore only the known fake (by its fingerprint); a `secrets` job that runs gitleaks on every pull request, required before merging | Answers match setup's leaks; the old token and the old password are refused by Gitea's API; the check's pull request with a new realistic secret is red and can't be merged, also when a later commit of that pull request removes it again; one with a different fake key of the same kind is red too (so the ignore is not by rule or path); a clean one is green |
+| 8.7-sops-age | hard / 50 | `ci`; 4.5, 5.4 | The registry is private now; the cluster's pull secret was made by hand by "the old admin"; its value is in `~/secrets/registry.env`; nothing about it in git | An age key for CI; `.sops.yaml` for two recipients (CI and the teammate whose public key the README gives); the Secret encrypted with SOPS (only `data`/`stringData`) in the repository; the CI key as the secret `SOPS_AGE_KEY`; the deploy job decrypts and applies it | The file is SOPS-encrypted for both public keys, values are `ENC[…]`; the plaintext value and any `AGE-SECRET-KEY-` are in no commit of any branch and no run log; the cluster's Secret holds the value and a new pod pulls the private image; the check commits a newly encrypted value: it reaches the cluster through the pipeline within 3 minutes (so applying by hand fails); the teammate's private key (held by the check) can decrypt the file |
+| 8.8-security-audit (B) | boss / 75 | `lb`, `web1`, `db`; 8.1, 8.2, 2.12 | The Module 2 shop (lb → web1 → db), with six weaknesses and some things that only look dangerous | Audit the three machines, fix what is wrong without taking the site down, write `~/audit.md`: each finding, its risk, the fix | Each weakness gone by its result: PostgreSQL reachable only from web1; a stranger's key gone from root's `authorized_keys` on web1 (devlab's stays); `shop.env` and its old backup not readable by others; `/actuator/env` and `heapdump` not reachable through lb; a root cron job no longer runs a file everybody can write; sshd on lb back to key-only (2.11). Products through lb, data intact; the decoys untouched (an exporter on 127.0.0.1, devlab's root key login (D64), `learner`'s sudo, public keys); `audit.md` names every finding (checked only for "not empty", as 7.7) |
+
+**How the harder checks hold** (restarts, wrong solutions):
+- **8.1:** checks run on db, web1, lb in that order. A port-forward over SSH instead of WireGuard fails the
+  handshake line; ufw "only from web1" with PostgreSQL still on db's normal address fails the listen line;
+  a tunnel that doesn't start at boot fails after the check's restart. After a computer restart the VMs get
+  new addresses: web1's `Endpoint` (by name) is out of date until `wg-quick@wg0` restarts; the check says so
+  in an INFO, as 2.11 does for ufw.
+- **8.2:** check order is lb, then web1: lb makes the failed logins and sees the ban; web1 reads the ban list
+  and lifts it (also when it finds one left by an interrupted check). Blocking a port only with ufw fails the
+  `ss` line. The ban test uses an unknown user name, which fail2ban's normal sshd filter matches (spike).
+- **8.3:** if the spike finds that the CTF flags are not what D59 expects, fallback: setup starts a small
+  recorder that saves Juice Shop's solved challenges to `/var/lib/devlab/` every 10 s, so a restart loses
+  nothing.
+- **8.4:** setup builds the vulnerable jar from the patch (offline, ~90 s); 8.4's setup timeout 600 s. Payloads
+  are sent with and without nginx, so a WAF-like `location` rule in nginx alone fails.
+- **8.5–8.7:** as D48: the check's commits and pull requests are removed in a `trap`, and the state to bring
+  back stays on disk until it is back.
+- **8.8:** six weaknesses, each in another place, each found with a tool from this module or Module 2. The check
+  restarts PostgreSQL, nginx and shop before it tests, and runs nmap from lb.
+
+## CI
+A Module 8 job appears in `labs-e2e` by itself. Estimate: creating `lb`, `web1`, `db` ~5 min, `sec` ~3 min,
+`ci` ~5 min, the eight labs 40–45 min: **55–60 min**, and ~27 GB of VM disk with ~39 GB free after the
+cleanup step. Measured in steps 2–4. If the job passes 60 minutes or the disk gets short, it is split in two
+(D42): `8a` with Module 2's VMs (8.1, 8.2, 8.8) and `8b` with `sec` and `ci` (8.3–8.7), through a part list in
+`labs-e2e-modules.py` (a small PR for `release-engineer`). New owned files (`vms/sec*.yaml`, `vm-lib/sec.sh`) go
+into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
+
+## Files
+- create: `labs/08-security/8.1-private-network/` … `8.8-security-audit/`
+- create: `vms/sec.yaml`, `vms/sec-cloud-init.yaml`, `vm-lib/sec.sh` (Juice Shop, tool pins, Trivy database,
+  check helpers)
+- change: `vms/ci-cloud-init.yaml` (tools, D65), `vms/lb-cache-cloud-init.yaml`, `vms/web-cache-cloud-init.yaml`,
+  `vms/db-cache-cloud-init.yaml` (apt cache)
+- change: `vm-lib/guard.sh` only if `sec` needs it (no change expected)
+- change: `labs/course.yaml` (module 8, in step 4), `.github/scripts/labs-e2e-modules.py` (owners; the split if
+  needed), `README.md`, `project.md` (§2, §7.3/§7.4, §13, §14, §17)
+
+## Steps (one PR each, in order)
+1. **project.md**: D58–D66 as the owner decided them, the Module 8 table, §7.4. *Done when:* docs PR merged.
+2. **`sec` VM + spike** (lab-author; security-reviewer: downloads, isolation, guard). Measure and write down here:
+   (a) memory with Juice Shop, and with shop + PostgreSQL + a Maven build (Juice Shop stopped); (b) all back
+   after a restart and after restoring `clean`, also with a new address; (c) Juice Shop has no way out:
+   from its container, a request to the internet, to the computer and to another lab VM fails, and its SSRF
+   challenge can't reach them; (d) the CTF flag formula and that the key can be set per setup; (e) the image
+   is multi-arch and its digest pullable; another registry for the same digest?; (f) the patched shop builds
+   offline from the cached dependencies; time; (g) first boot: time and download. *Stop and ask again* if
+   2 GB isn't enough (D58) or Juice Shop can't be closed off (D59).
+3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
+   advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
+   Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
+   (b) offline scans give the same result twice and with no network; (c) the planted old base image has
+   HIGH/CRITICAL findings with a fix, the clean image none; (d) WireGuard works on HCS and QEMU kernels;
+   (e) fail2ban's sshd filter on Ubuntu 24.04 (journal) catches the check's failed logins; (f) setup time on an
+   old `ci` VM (D65). *Stop and ask again* if an older database digest can't be fetched (D61).
+4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
+5. **Labs 8.3, 8.4.**
+6. **Labs 8.5, 8.6.**
+7. **Lab 8.7.**
+8. **Lab 8.8** (boss).
+9. *(Only if needed)* **labs-e2e split** `8a`/`8b` (release-engineer), as soon as a job passes 60 min.
+10. **Release v0.7.0**: notes, README, 8.3 and 8.8 by hand with the packaged app on Windows, security review
+    of everything since 0.6.0, tag after the owner's yes.
+
+Each lab step ends as in Module 7: solved twice, every tutorial command run as `learner`, likely wrong solutions
+tried (each fails only its own lines), the check killed half way and run again, setup on a solved VM;
+`tester` and `code-reviewer` before the merge; `security-reviewer` for 8.2, 8.3, 8.4, 8.8 and the steps 2–3.
+
+## Risks / open questions for the owner
+1. **D64 (D24):** keep root login by key and defer (recommended), or move devlab to its own user now?
+2. **D65:** accept slow Starts on old `ci` VMs with a hint, or add a VM `revision` to the engine?
+3. **TLS/HTTPS is taught nowhere yet** (no lab uses certificates). Add a ninth lab "HTTPS with your own CA" on
+   `lb`, or leave it to the Capstone? This plan keeps eight.
+4. **Trivy's database** may not keep old digests (D61); then the fallback is the database of the VM's creation
+   day, frozen in `clean`, and the nightly run can change when a new VM is made.
+5. **Juice Shop** comes from Docker Hub only (anonymous limit; not an official image, so no ECR copy); its
+   image is the largest download of `sec`.
+6. **8.4 changes Java code.** For a DevOps learner the tutorial shows the line and the fix; the lab is about
+   finding it, proving it and rotating the leaked password.
+7. **arm64:** not tested here (as D25); Juice Shop's image says it has arm64.
+8. **CI time:** close to 60 minutes; step 9 is likely.
+
+Sources: [Trivy advisory GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23),
+[Aqua on the Trivy attack](https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/),
+[Trivy offline use](https://trivy.dev/docs/v0.56/advanced/air-gap/),
+[OWASP Top 10:2025](https://owasp.org/Top10/2025/0x00_2025-Introduction/),
+[Juice Shop](https://owasp.org/www-project-juice-shop/), [Juice Shop v20](https://owasp.org/blog/2026/05/13/juice-shop-v20.html),
+[Juice Shop downloads](https://sourceforge.net/projects/juice-shop/files/v20.0.0/).
