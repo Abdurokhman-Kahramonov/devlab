@@ -56,17 +56,18 @@ VMs: on the lite profile (1 GB) Juice Shop and a Maven build don't fit.
 
 **D59 — Juice Shop.** OWASP Juice Shop (MIT licence), the official image `bkimminich/juice-shop`
 pinned by index digest (amd64 + arm64), pulled once at VM creation, so it is part of `clean`. Run as a
-container listening on 127.0.0.1 only; nginx with `devlab_guard` (D51) shows it on the VM's address.
-The container has **no way out**: it sits on a Docker network without outbound traffic (or a
-`DOCKER-USER` rule; the spike picks one), so its SSRF challenges can't reach the internet, the computer
-or other lab VMs. It runs in CTF mode with a random key per setup, so each solved challenge shows a flag
+container on its own internal Docker network at a fixed address (10.250.250.2), published on no port of the
+VM; nginx with `devlab_guard` (D51) on port 3000 shows it on the VM's address. The container has **no way
+out**: the internal network has no route beyond itself, and two firewall drops (INPUT and `DOCKER-USER`, set
+by a unit that runs before Docker) stop it from starting a connection to the VM or past it, so its SSRF
+challenges can't reach the internet, the computer or other lab VMs (the spike's choice: all three). It runs in CTF mode with a random key per setup, so each solved challenge shows a flag
 that only this VM's key can make. Attack traffic only goes from the learner's browser or terminal to
 `sec`. *Instead:* the packaged Node.js release is x64 only (no Apple Silicon); building from source runs
 `npm install` with ~1 GB of downloads at every VM creation.
 
 **D60 — How the tools get in.** From the Ubuntu archive with apt (D21 cache for new VMs): `nmap`,
 `fail2ban`, `wireguard-tools`, `age`, `openjdk-21-jdk-headless`, `maven`. From the makers' GitHub
-releases, pinned by SHA-256 in `vm-lib/sec.sh` (D49 style): **Trivy**, **gitleaks**, **SOPS**. Trivy needs
+releases, pinned by SHA-256 in `vm-lib/sectools.sh` (D49 style): **Trivy**, **gitleaks**, **SOPS**. Trivy needs
 extra care: its own release process was attacked in March 2026 (malicious v0.69.4 and Docker Hub
 images 0.69.5/0.69.6, GHSA-69fq-xp46-6x23). So the pin is a version not named in that advisory, its
 checksum file and cosign signature are checked by hand in the bump PR, and devlab never uses
@@ -180,11 +181,13 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 
 ## Files
 - create: `labs/08-security/8.1-private-network/` … `8.8-security-audit/`
-- create: `vms/sec.yaml`, `vms/sec-cloud-init.yaml`, `vm-lib/sec.sh` (Juice Shop, tool pins, Trivy database,
-  check helpers)
+- create: `vms/sec.yaml`, `vms/sec-cloud-init.yaml`, `vm-lib/sec.sh` (Juice Shop, the shop's source and
+  offline build, check helpers; step 2)
+- create: `vm-lib/sectools.sh` (tool pins, Trivy database; step 3)
 - change: `vms/ci-cloud-init.yaml` (tools, D65), `vms/lb-cache-cloud-init.yaml`, `vms/web-cache-cloud-init.yaml`,
   `vms/db-cache-cloud-init.yaml` (apt cache)
-- change: `vm-lib/guard.sh` only if `sec` needs it (no change expected)
+- change: `vm-lib/guard.sh` (the name `sec`, an address behind the guard; step 2), `vm-lib/apps.sh` (a release
+  for `devlab_apps_extract`; step 2)
 - change: `labs/course.yaml` (module 8, in step 4), `.github/scripts/labs-e2e-modules.py` (owners; the split if
   needed), `README.md`, `project.md` (§2, §7.3/§7.4, §13, §14, §17)
 
@@ -209,7 +212,7 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | (c) no way out | Juice Shop's network is a Docker network with `--internal`: the container's only route is its own /24, no default route, no IPv6 address. From inside (`docker exec juice-shop node …`, TCP 3 s): 1.1.1.1:443, 8.8.8.8:53, the computer (gateway 10.97.0.1:22 and :53), another lab address (10.97.0.200:22), the VM's own address (:22, :3000), docker0 (172.17.0.1) all `ENETUNREACH`; the bridge's gateway on the VM (10.250.250.1:22) `timeout` (INPUT rule); `example.com` doesn't resolve (`EAI_AGAIN`). The VM itself reaches 1.1.1.1:443 and example.com at the same moment. Juice Shop's own server-side request (profile image from a URL, the SSRF challenge) to example.com, the gateway, the VM and the bridge gateway: each "fetch failed" in its log. Second wall: with a default route forced into the container's namespace (`nsenter … ip route add default via 10.250.250.1`, as if it had `NET_ADMIN`), every target times out; INPUT and `DOCKER-USER` (both `-i devlab-juice`, set by `devlab-juice-firewall.service` before Docker) counted the drops. The container also runs with `--cap-drop ALL`, `no-new-privileges`, `--pids-limit 256`. Ports can't be published on an internal network, so the guard proxies to the container's fixed address (10.250.250.2:3000). **Choice: the internal network, plus both rules.** |
    | (d) CTF flags | v20.5.0's `lib/utils.ts`: `ctfFlag(text) = HMAC-SHA1(key, text)` in hex, key from `CTF_KEY` (else the file `ctf.key`), text = the challenge's `name` (as in `/api/Challenges`). Flags appear in the "challenge solved" messages with `NODE_CONFIG={"ctf":{"showFlagsInNotifications":true}}`; socket.io replays unread messages to a new connection, so a script can read them. Key `271480ce…`: Juice Shop's message for "Login Admin" = `24dc919552069af5ea3af332790a96fef3ab3125`, `openssl dgst -sha1 -hmac KEY` of "Login Admin" = the same; "Error Handling" `77b57fd0…` = the same. After `devlab_juice_start` with a new key (`d92d06f4…`) "Login Admin" is `421e6814…`, again equal to the hand-made one. The key is set per setup in a root-only env file; a restart of the container empties Juice Shop's progress. The 8.3 fallback (a recorder of solved challenges) is not needed. |
    | (e) image | `bkimminich/juice-shop:v20.5.0` = index `sha256:c9fee339…fedd09` (read from `registry-1.docker.io` `Docker-Content-Digest`, matching Hub's tag list), linux/amd64 + linux/arm64 (+ attestations), each 119 MB compressed in 24 layers; pulled on amd64, the image ID is the index digest; arm64's manifest and largest layer download (HTTP 206). No copy of the project's own outside Docker Hub (ghcr: none), but **`mirror.gcr.io/bkimminich/juice-shop` serves the same index digest**. In the second launch Docker Hub's blobs ran at 17 KB/s for an hour (the slow-pull guard gave up three times and the first boot failed) while mirror.gcr.io gave 3.4 MB/s; so `sec.sh` pulls from Docker Hub, then mirror.gcr.io, by digest (97 s including one 60 s stall window). |
-   | (f) offline build | `devlab_sec_maven_cache` builds the source of `apps-v0.6.0` once (`clean package`, Maven Central) into a 143 MB repository; the learner gets a copy in `~/.m2` and `settings.xml` with `<offline>true</offline>`. As `learner` in a namespace with no network (`unshare -n`): `mvn -o package` 4–7 s, plain `mvn clean package` 5–7 s (Maven 3.8.7, OpenJDK 21.0.13). Found: without `clean` in the cache build, `mvn clean …` failed offline (maven-clean-plugin missing). |
+   | (f) offline build | Tested on the **unpatched** source of `apps-v0.6.0` (8.4's patch comes in step 5). `devlab_sec_maven_cache` builds it once (`clean install`, Maven Central; output in `/var/log/devlab-sec-maven.log`) into a 160 MB repository (143 MB with `clean package` only), then again with `-o`; the shop's own jar that `install` adds is taken out. The learner gets a copy in `~/.m2` and `settings.xml` with `<offline>true</offline>`. As `learner` in a namespace with no network (`unshare -n`): `mvn -o package` 4–7 s, plain `mvn clean package` 4–7 s, `mvn clean verify` and `mvn clean install` 6 s each (Maven 3.8.7, OpenJDK 21.0.13). `verify` runs the format check (Spotless with google-java-format), which passes on the unchanged source. Found: with `package` only in the cache build, `mvn clean …`, `verify` (Spotless) and `install` failed offline (their plugins missing). |
    | (g) first boot | Whole `multipass launch`: 841 s and 886 s, 0.60 GB received (all of the boot, base packages included); disk 3.8 GB. Of the 886 s: base packages 3.6 min, nginx/PostgreSQL/JDK/Maven and Docker 3.5 min, Juice Shop 2.7 min (one 60 s stall window on Docker Hub, then mirror.gcr.io), the Maven dependencies 4.2 min, the Juice Shop test 20 s. The downloads set the pace (the Ubuntu archive at ~1 MB/s that day). The launch in between failed: Docker Hub at 17 KB/s and no second source yet (see (e)). |
 
    Changes against the plan: `guard.sh` changes after all (the name `sec` from inside, and an optional
@@ -217,6 +220,18 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    8 in `labs-e2e-modules.py`. Juice Shop listens on port 3000 (the guard), so port 80 stays free for 8.4's
    nginx. PostgreSQL and nginx are installed but stopped and disabled in `clean`; only Docker runs. The
    offline build takes seconds, not ~90 s.
+
+   After the review: Juice Shop runs by its digest (not its tag) with `--cpus 1.5`; `devlab_juice_start` takes
+   only a 32-hex-digit key and ends by checking the walls (Juice Shop on its network and bridge at
+   10.250.250.2, Docker's jump to `DOCKER-USER`, both drops, IPv4 and IPv6, a drop as the first rule about the
+   bridge), else it stops Juice Shop again; the firewall unit (also run at every reset) first deletes every
+   rule about the bridge, so one a learner put before devlab's doesn't stay, and skips IPv6 with a message
+   where it is off; a network with another bridge name or gateway is made again; `devlab_juice_no_way_out`
+   returns 2 with its own message when it can't test (no container, no route, a target that isn't
+   `IPv4:port`); the reset uses Module 3's `devlab_docker_reset` with Juice Shop as the only pinned image.
+   Tested again on `spike-sec`: guard 200/403, no way out, a network without the bridge name is made again at
+   start, a learner's ACCEPT rules (v4, v6, one with a comment) are gone after a reset, two resets give the
+   same state, a missing drop makes the start fail.
 3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
    advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
    Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
@@ -224,8 +239,12 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    HIGH/CRITICAL findings with a fix, the clean image none; (d) WireGuard works on HCS and QEMU kernels;
    (e) fail2ban's sshd filter on Ubuntu 24.04 (journal) catches the check's failed logins; (f) setup time on an
    old `ci` VM (D65); (g) `ci`'s memory while Trivy scans, with Gitea, the runner and the cluster running. *Stop and ask again* if an older database digest can't be fetched (D61).
+   The tool pins go into their own helper, `vm-lib/sectools.sh`, not into `sec.sh`: `sec.sh` is owned by
+   module 8 only and pulls in `docker.sh`, `postgres.sh` and the guard, which `ci`'s and Module 2's cloud-init
+   don't need; `sectools.sh` gets the owners of the VMs that use it in `labs-e2e-modules.py`.
 4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
-5. **Labs 8.3, 8.4.**
+5. **Labs 8.3, 8.4.** 8.4: build the **patched** source offline again (as `learner`, `unshare -n`; step 2
+   only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).
@@ -241,8 +260,9 @@ tried (each fails only its own lines), the check killed half way and run again, 
 Answered by the owner (2026-12-17): D64 keep root login by key; D65 slow Starts with a hint; TLS/HTTPS is
 left to the Capstone (no lab here uses certificates), so the module keeps eight labs.
 
-1. **8.3: the CTF key is in the container's environment**, so a learner with `sudo` can read it with
-   `docker inspect` and make every flag. Accepted: the learner owns the VM and only cheats themselves; the
+1. **8.3: the CTF key is in the container's environment**, so a learner can read it with `docker inspect`
+   (`learner` is in the `docker` group; `sudo` works too) and make every flag; the env file itself is root's
+   only. Accepted: the learner owns the VM and only cheats themselves; the
    check is there to show progress, not to stop a determined learner.
 2. **8.3: Juice Shop's own categories are not OWASP Top 10:2025** (Confidential Document is "Sensitive Data
    Exposure" there). The README lists the five challenges by name, the tutorial teaches the 2025 category of

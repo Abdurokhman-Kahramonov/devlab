@@ -11,9 +11,9 @@
 DEVLAB_GUARD_ADDRESS='^[^ ]+ [^ ]+ ([0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])$'
 DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|mon|sec|localhost)$'
 
-# devlab_guard <service> <port> <port behind> [address behind]: nginx on <port> in front of the web
-# pages of <service>, which listens on <address behind>:<port behind> (default 127.0.0.1; Juice Shop's
-# container has its own address on a Docker network that can't publish ports). A website that points
+# devlab_guard <service> <port> <port behind> [IPv4 address behind]: nginx on <port> in front of the
+# web pages of <service>, which listens on <IPv4 address behind>:<port behind> (default 127.0.0.1;
+# Juice Shop's container has its own address on a Docker network that can't publish ports). A website that points
 # its own name at the VM (DNS rebinding), to use the login that everybody knows, gets 403. It starts
 # and stops with the service.
 devlab_guard() {
