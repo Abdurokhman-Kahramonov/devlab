@@ -81,19 +81,22 @@ checksum file and cosign signature are checked by hand in the bump PR, and devla
 `ghcr.io/aquasecurity/trivy-db:2`), with each source's own manifest digest for that build: ghcr.io, then
 `mirror.gcr.io/aquasec/trivy-db` (Trivy's maker pushes the same layer to each registry with `oras push`, which
 gives each its own manifest; step 3). Downloaded once at VM creation into `clean` (155 MB; 2.0 GB unpacked,
-shared read-only by root, `learner` and the runner), and every scan in the labs runs offline (`--skip-db-update
+shared read-only by root, `learner` and the runner; only `trivy.db` and `metadata.json` are taken from the archive, as regular files, at most 8 GiB), and every scan in the labs runs offline (`--skip-db-update
 --offline-scan`; `TRIVY_SKIP_DB_UPDATE=true` for logins and the runner, so a plain `trivy image` stays on it
 too). So a finding today is the same finding in a month, for the learner and for the nightly CI run. It is
-bumped by PR together with the pinned images and Go, at each module release. If neither source has the
-pinned build any more (risk 4), the newest build (tag `2`) of the same sources is taken, checked for its
-media type and its single layer, logged loudly and stamped "unpinned" with the day; it stays frozen in
+bumped by PR together with the pinned images and Go, at each module release. Only if every source answers
+the pinned manifest with HTTP 404 or `MANIFEST_UNKNOWN` (risk 4; any other failure, such as no answer, a crawl,
+429 or 5xx, takes nothing, and 8.5–8.7's Start tries the pinned build again), the newest build (tag `2`) of
+the same sources is taken, refused if its `org.opencontainers.image.created` is missing or older than the
+pinned build (no rollback; Trivy's maker's workflow always writes it), checked for its media type and its
+single layer, logged loudly and stamped "unpinned" with the day; it stays frozen in
 `clean` (`devlab_trivy_db_state` tells setups and checks), and the self-test then only asks that the planted
 image has findings. No Java database: Trivy would download 1.5 GB of it at the first jar it meets;
 `TRIVY_SKIP_JAVA_DB_UPDATE=true` makes such a scan stop with Trivy's own message instead, and Module 8's
 scan labs use images without Java. The data comes from many advisories with their own terms;
 devlab downloads it from its maker inside the VM and never redistributes it (§4). Checks never count CVEs:
 they use a planted old base image whose old, well-known findings stay in every later database, and compare
-with their own scan on the same database. *Instead:* the database of the day at each Start: ~tens of MB per
+with their own scan on the same database. *Instead:* the database of the day at each Start: 155 MB per
 Start, and the nightly run turns red whenever a new CVE appears in a pinned image.
 
 **D62 — A vulnerable shop, only inside 8.4's VM.** No vulnerable code in `apps/shop` and no new release.
@@ -330,6 +333,19 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    nothing. `trivy.db` removed: not ready, repaired in 27 s. ghcr dropped: on to mirror.gcr.io after one 20 s
    connect timeout (46 s in all); ghcr's blob CDN at 80% packet loss: "Operation too slow" twice, on to the
    mirror after 149 s (176 s in all). A second `devlab_sectools_ci`: 1 s.
+
+   Last review round (2026-12-18, `spike-ci` from `clean`): the fallback needs a 404 or `MANIFEST_UNKNOWN`
+   from every source (both sources answer an unknown digest that way). Both pinned manifests 404: tag `2`
+   taken (ghcr's build of 19:43, 87 s), stamped unpinned. ghcr answering 503, or black-holed, with the mirror
+   404: nothing taken, state missing, rc 1. ghcr black-holed with the mirror serving the pin: pinned (63 s).
+   Tag `2` older than the reference (reference moved to 2026-12-18): both refused, rc 1; a manifest without the
+   date or with a bad one: refused. Crafted archives (served through a stand-in fetch): `trivy.db` as a
+   symlink to a root file, as a hardlink, twice, as a folder, and above the cap: all refused, no leftovers,
+   the link's target untouched. The settings are written before any download: with the database failing in
+   the first-boot function, `/etc/environment` and the runner (after its restart) still have all five, and a
+   plain `trivy image` stops with "--skip-db-update cannot be specified on the first run" instead of
+   downloading. Repair at a lab's Start: 89 s; then 1 s, and a third run changes no file. A failing self-test
+   at a lab's Start says "devlab's own test of Trivy failed on this VM …; please report it."
 4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
 5. **Labs 8.3, 8.4.** 8.4: build the **patched** source offline again (as `learner`, `unshare -n`; step 2
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.

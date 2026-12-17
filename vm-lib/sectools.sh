@@ -60,10 +60,15 @@ DEVLAB_SOPS_SHA256_arm64=53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7
 # digests of one build (the tags `2` at the same time, or the workflow's log) and checks that they name
 # the same layer. 155 MB to download, 2.0 GB unpacked (trivy.db). Measured 2026-12-17: builds of four
 # weeks and two months before were still served by both sources.
-# If neither source has the pinned build any more (plan risk 4), the newest build (tag `2`) is taken
-# from the same sources and marked "unpinned" with the day it was fetched: frozen in `clean` like the
-# pinned one, but findings may differ from other computers' (devlab_trivy_db_state tells).
+# Only if every source says it doesn't have the pinned build any more (HTTP 404 or MANIFEST_UNKNOWN;
+# plan risk 4), the newest build (tag `2`) is taken from the same sources, if it isn't older than the
+# pinned one (no rollback to an old database), and marked "unpinned" with the day it was fetched:
+# frozen in `clean` like the pinned one, but findings may differ from other computers'
+# (devlab_trivy_db_state tells). Any other failure (no answer, too slow, 429, 5xx) takes nothing: the
+# next devlab_sectools_ci tries the pinned build again.
 DEVLAB_TRIVY_DB_BUILT="2026-12-17 13:38 UTC (manifests' created time; workflow run 50048395554)"
+# The earliest of the pinned build's manifests' org.opencontainers.image.created (ghcr.io's).
+DEVLAB_TRIVY_DB_CREATED=2026-12-17T13:38:17Z
 DEVLAB_TRIVY_DB_SHA256=sha256:7692491aec87cf5df2b8e48a9b62384aad5b53bcb76f02d963f511802bb15925
 DEVLAB_TRIVY_DB_SOURCES=(
   "ghcr.io/aquasecurity/trivy-db@sha256:862065ea682eb609960e8c4273d30a42c9ecceb898837c3708daff8b036cdada"
@@ -75,6 +80,8 @@ DEVLAB_TRIVY_DB_MEDIATYPE=application/vnd.aquasec.trivy.db.layer.v1.tar+gzip
 # source; no layer above 1 GiB is accepted, whatever a manifest says.
 DEVLAB_TRIVY_DB_MIN_RATE=$((DEVLAB_DOCKER_MIN_BYTES / 60))
 DEVLAB_TRIVY_DB_MAX_BYTES=$((1024 * 1024 * 1024))
+# Unpacked, trivy.db may grow to 8 GiB (2.0 GB in 2026-12); more is refused, not written to the disk.
+DEVLAB_TRIVY_DB_MAX_UNPACKED=$((8 * 1024 * 1024 * 1024))
 # A Trivy cache folder that holds only the database (db/trivy.db, db/metadata.json), read by everyone,
 # and the stamp that says which database it is. Checks use it directly (devlab_trivy_scan); root,
 # learner and the runner find it at ~/.cache/trivy/db.
@@ -203,10 +210,12 @@ devlab_sops_install() {
 
 # devlab_registry_get <host> <repository> <manifests/…|blobs/…> <dest> <max bytes> [Accept]: a GET of
 # the OCI distribution API, anonymous, with the pull token the registry asks for (if it asks for one).
-# A registry that doesn't answer is left after 20 s; a download that crawls (DEVLAB_TRIVY_DB_MIN_RATE)
-# is tried again once within two minutes, then given up, so the next source gets its turn.
+# Returns 0 with the answer in <dest>; 2 if the registry says it doesn't have it (HTTP 404, or an error
+# MANIFEST_UNKNOWN); 1 for anything else. A registry that doesn't answer is left after 20 s; a download
+# that crawls (DEVLAB_TRIVY_DB_MIN_RATE), and a 429 or 5xx, are tried again within two minutes, then
+# given up, so the next source gets its turn.
 devlab_registry_get() {
-  local host=$1 repo=$2 path=$3 dest=$4 max=$5 accept=${6:-*/*} challenge realm service token
+  local host=$1 repo=$2 path=$3 dest=$4 max=$5 accept=${6:-*/*} challenge realm service token out rc code
   local -a auth=()
   challenge=$(curl -sS -o /dev/null -D - --proto '=https' --connect-timeout 20 -m 60 \
     "https://$host/v2/") || return 1
@@ -220,22 +229,57 @@ devlab_registry_get() {
     [ -n "$token" ] || return 1
     auth=(-H "Authorization: Bearer $token")
   fi
-  # A blob answers with a redirect to a CDN; curl doesn't send the token there.
-  curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 2 \
+  # A blob answers with a redirect to a CDN; curl doesn't send the token there. No -f: the status and
+  # the error's body tell "not there" from "not now".
+  out=$(curl -sSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 2 \
     --retry-max-time 120 --speed-limit "$DEVLAB_TRIVY_DB_MIN_RATE" --speed-time 60 --max-time 1800 \
-    --max-filesize "$max" -H "Accept: $accept" "${auth[@]}" -o "$dest" "https://$host/v2/$repo/$path"
+    --max-filesize "$max" -w '%{http_code}' -H "Accept: $accept" "${auth[@]}" -o "$dest" \
+    "https://$host/v2/$repo/$path")
+  rc=$? code=${out: -3}
+  [ "$rc" = 0 ] && [ "$code" = 200 ] && return 0
+  if [ "$rc" = 0 ] && { [ "$code" = 404 ] || { [[ $code == 4?? ]] &&
+    jq -e 'any(.errors[]?; .code == "MANIFEST_UNKNOWN")' "$dest" >/dev/null 2>&1; }; }; then
+    rm -f "$dest"
+    echo "devlab: $host doesn't have ${path%%/*} ${path#*/} (HTTP $code)" >&2
+    return 2
+  fi
+  rm -f "$dest"
+  echo "devlab: $host: download failed (HTTP ${code:-none}, curl exit $rc)" >&2
+  return 1
+}
+
+# devlab_trivy_db_newer <manifest>: the manifest says it was made no earlier than the pinned build. One
+# without a valid date is refused (Trivy's maker's workflow always writes it), so a stale or rolled-back
+# tag never replaces the pin.
+devlab_trivy_db_newer() {
+  local created
+  created=$(jq -r '.annotations["org.opencontainers.image.created"] // empty' "$1")
+  if [[ $created =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$ ]] &&
+    [ "$(date -u -d "$created" +%s)" -ge "$(date -u -d "$DEVLAB_TRIVY_DB_CREATED" +%s)" ]; then
+    return 0
+  fi
+  echo "devlab: refusing a database made ${created:-at an unknown time}: not a valid time at or after" \
+    "the pinned build ($DEVLAB_TRIVY_DB_CREATED)" >&2
+  return 1
 }
 
 # devlab_trivy_db_get <host> <repository> <digest or tag> <dest> [layer]: the database layer of that
-# manifest, after checking that the manifest has the digest it was asked for by (when asked by digest),
-# exactly one layer of the database's media type, of a sane size, and, if given, that layer; then the
-# download's SHA-256 against the layer's digest. Prints the layer's digest.
+# manifest, after checking that the manifest has the digest it was asked for by (when asked by digest)
+# or isn't older than the pin (when asked by tag), exactly one layer of the database's media type, of a
+# sane size, and, if given, that layer; then the download's SHA-256 against the layer's digest. Prints
+# the layer's digest. Returns 2 if the registry doesn't have the manifest, 1 for any other failure.
 devlab_trivy_db_get() {
-  local host=$1 repo=$2 ref=$3 dest=$4 want=${5:-} manifest layer size
+  local host=$1 repo=$2 ref=$3 dest=$4 want=${5:-} manifest layer size rc
   manifest=$(mktemp) || return 1
-  if devlab_registry_get "$host" "$repo" "manifests/$ref" "$manifest" 65536 \
-    application/vnd.oci.image.manifest.v1+json &&
-    { [[ $ref != sha256:* ]] || [ "sha256:$(sha256sum <"$manifest" | cut -d' ' -f1)" = "$ref" ]; } &&
+  devlab_registry_get "$host" "$repo" "manifests/$ref" "$manifest" 65536 \
+    application/vnd.oci.image.manifest.v1+json
+  rc=$?
+  if [ "$rc" = 0 ] &&
+    if [[ $ref == sha256:* ]]; then
+      [ "sha256:$(sha256sum <"$manifest" | cut -d' ' -f1)" = "$ref" ]
+    else
+      devlab_trivy_db_newer "$manifest"
+    fi &&
     read -r layer size < <(jq -er --arg t "$DEVLAB_TRIVY_DB_MEDIATYPE" \
       '[.layers[] | select(.mediaType == $t)] | if length == 1 and (.[0].digest | test("^sha256:[0-9a-f]{64}$"))
        and (.[0].size | type == "number") then "\(.[0].digest) \(.[0].size)" else error end' "$manifest") &&
@@ -248,24 +292,34 @@ devlab_trivy_db_get() {
     return 0
   fi
   rm -f "$manifest" "$dest"
+  [ "$rc" = 2 ] && return 2
   return 1
 }
 
 # devlab_trivy_db_fetch <dest>: db.tar.gz into <dest>, and prints its stamp: the pinned layer from the
-# first source that has it; else (plan risk 4) the newest build from the first source that has one,
-# stamped "unpinned <day> <layer> <the pin it stands in for>".
+# first source that has it. Only if every source says it doesn't have the pinned build (plan risk 4):
+# the newest build from the first source that has one, stamped "unpinned <day> <layer> <the pin it
+# stands in for>".
 devlab_trivy_db_fetch() {
-  local dest=$1 src host repo digest layer
+  local dest=$1 src host repo digest layer rc gone=yes
   for src in "${DEVLAB_TRIVY_DB_SOURCES[@]}"; do
     host=${src%%/*} repo=${src#*/} digest=${src##*@}
     repo=${repo%@*}
     echo "Downloading Trivy's vulnerability database from $host..." >&2
-    if devlab_trivy_db_get "$host" "$repo" "$digest" "$dest" "$DEVLAB_TRIVY_DB_SHA256" >/dev/null; then
+    devlab_trivy_db_get "$host" "$repo" "$digest" "$dest" "$DEVLAB_TRIVY_DB_SHA256" >/dev/null
+    rc=$?
+    if [ "$rc" = 0 ]; then
       echo "$DEVLAB_TRIVY_DB_SHA256"
       return 0
     fi
+    [ "$rc" = 2 ] || gone=no
     echo "devlab: $host doesn't give the pinned database; trying the next source" >&2
   done
+  if [ "$gone" = no ]; then
+    echo "devlab: could not download Trivy's pinned database now (a source didn't answer, was too" \
+      "slow or refused); it is tried again at the Start of labs 8.5-8.7" >&2
+    return 1
+  fi
   echo "devlab: WARNING: no source has Trivy's pinned database ($DEVLAB_TRIVY_DB_BUILT) any more." \
     "Taking today's database instead: scans here may differ from other computers' and from the" \
     "lessons. Please report this, so devlab can pin a newer one." >&2
@@ -301,19 +355,37 @@ devlab_trivy_db_state() {
   fi
 }
 
+# devlab_trivy_db_untar <archive> <member> <dest> <max bytes>: the contents of one file of a .tar.gz
+# into <dest>, refused (and not written further) above <max bytes>.
+devlab_trivy_db_untar() {
+  (
+    set -o pipefail
+    tar -xzOf "$1" "$2" | head -c "$(($4 + 1))" >"$3"
+  ) && [ "$(stat -c %s "$3")" -le "$4" ]
+}
+
 # devlab_trivy_db_install: the database in DEVLAB_TRIVY_CACHE/db, readable by everyone; nothing to do
-# when it is there already (also an unpinned one: it stays frozen, see above). In a subshell with its
-# own traps, and leftovers of an interrupted run are swept first.
+# when it is there already (also an unpinned one: it stays frozen, see above). From the archive only
+# trivy.db and metadata.json, each once and as a regular file (no link, no folder), with a size cap.
+# In a subshell with its own traps, and leftovers of an interrupted run are swept first.
 devlab_trivy_db_install() {
   [ "$(devlab_trivy_db_state)" = missing ] || return 0
   install -d -m 755 "$DEVLAB_TRIVY_CACHE" || return 1
   rm -rf "$DEVLAB_TRIVY_CACHE"/.db.*
   (
+    set -o pipefail
     tmp=$(mktemp -d "$DEVLAB_TRIVY_CACHE/.db.XXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' INT TERM HUP
     stamp=$(devlab_trivy_db_fetch "$tmp/db.tar.gz") || exit 1
-    tar -C "$tmp" --no-same-owner -xzf "$tmp/db.tar.gz" trivy.db metadata.json || exit 1
+    types=$(tar -tvzf "$tmp/db.tar.gz" trivy.db metadata.json | cut -c1 | tr -d '\n')
+    if [ "$types" != -- ] ||
+      ! devlab_trivy_db_untar "$tmp/db.tar.gz" trivy.db "$tmp/trivy.db" "$DEVLAB_TRIVY_DB_MAX_UNPACKED" ||
+      ! devlab_trivy_db_untar "$tmp/db.tar.gz" metadata.json "$tmp/metadata.json" 65536; then
+      echo "devlab: Trivy's database archive is not as expected (two regular files of sane size);" \
+        "refusing it" >&2
+      exit 1
+    fi
     rm -f "$tmp/db.tar.gz"
     # Trivy warns about a database whose download time it doesn't know.
     jq -e --arg t "$(date -u +%FT%TZ)" '.DownloadedAt = $t' "$tmp/metadata.json" >"$tmp/m" &&
@@ -391,6 +463,8 @@ devlab_trivy_fixable() {
 # devlab_sectools_install: everything `ci` needs for 8.5-8.7; downloads only what is missing.
 devlab_sectools_install() {
   local user ref digest list
+  # First, so that whatever comes of the rest, Trivy and SOPS never run here without these settings.
+  devlab_sectools_quiet || return 1
   devlab_apt_install --no-upgrade age || return 1
   devlab_trivy_install || return 1
   devlab_gitleaks_install || return 1
@@ -399,7 +473,6 @@ devlab_sectools_install() {
   for user in root learner gitea-runner; do
     devlab_trivy_db_link "$user" || return 1
   done
-  devlab_sectools_quiet || return 1
   list=$(devlab_sectools_images) || return 1
   while read -r ref digest; do
     devlab_docker_pull "$ref" "$digest" || return 1
@@ -429,8 +502,9 @@ devlab_sectools_ready() {
 
 # devlab_sectools_selftest: without any network (a namespace of its own), the first old image has
 # HIGH/CRITICAL findings with a fix, and on the pinned database today's Alpine of Module 3
-# (DEVLAB_SECTOOLS_CLEAN) has none. So a bump that breaks 8.5's premise shows at once. On an unpinned
-# database the clean image's number is only shown: a new CVE may have come since.
+# (DEVLAB_SECTOOLS_CLEAN) has none. It runs in ci's first boot and at every Start of 8.5-8.7, so a
+# bump that breaks 8.5's premise fails there (and in the nightly run), not in a learner's check. On an
+# unpinned database the clean image's number is only shown: a new CVE may have come since.
 devlab_sectools_selftest() {
   local first=${DEVLAB_SECTOOLS_IMAGES[0]%% *} old clean state
   # shellcheck disable=SC2016 # $1 of the inner bash
@@ -465,11 +539,10 @@ devlab_sectools_ci_provision() {
 devlab_sectools_ci() {
   local user state
   if ! devlab_sectools_ready; then
-    echo "This ci VM lacks Module 8's tools (made by an older devlab, or their download failed when it" \
-      "was made): downloading them (about 0.3 GB)..."
+    echo "This ci VM doesn't have all of Module 8's tools yet: downloading them (about 0.3 GB)..."
     devlab_sectools_install || return 1
-    echo "This ci VM was made by an older devlab; delete it once (Settings → delete all devlab VMs)" \
-      "to make Start fast."
+    echo "To make Start fast again, delete this ci VM once (Settings → delete all devlab VMs); devlab" \
+      "makes it again with the tools in it."
   fi
   for user in root learner gitea-runner; do
     devlab_trivy_db_link "$user" || return 1
@@ -480,5 +553,9 @@ devlab_sectools_ci() {
     echo "Note: Trivy's database on this VM is the newest one of ${state#unpinned }, not devlab's pinned" \
       "one, which was gone when the VM was made: findings may differ from the lessons."
   fi
-  devlab_sectools_selftest
+  if ! devlab_sectools_selftest; then
+    echo "devlab's own test of Trivy failed on this VM (the scans of the lab would be wrong); please" \
+      "report it." >&2
+    return 1
+  fi
 }
