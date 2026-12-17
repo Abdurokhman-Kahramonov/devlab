@@ -230,12 +230,14 @@ devlab_registry_get() {
     auth=(-H "Authorization: Bearer $token")
   fi
   # A blob answers with a redirect to a CDN; curl doesn't send the token there. No -f: the status and
-  # the error's body tell "not there" from "not now".
+  # the error's body tell "not there" from "not now". `|| rc=$?` keeps a failure from ending a caller
+  # that runs under set -e.
+  rc=0
   out=$(curl -sSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 2 \
     --retry-max-time 120 --speed-limit "$DEVLAB_TRIVY_DB_MIN_RATE" --speed-time 60 --max-time 1800 \
     --max-filesize "$max" -w '%{http_code}' -H "Accept: $accept" "${auth[@]}" -o "$dest" \
-    "https://$host/v2/$repo/$path")
-  rc=$? code=${out: -3}
+    "https://$host/v2/$repo/$path") || rc=$?
+  code=${out: -3}
   [ "$rc" = 0 ] && [ "$code" = 200 ] && return 0
   if [ "$rc" = 0 ] && { [ "$code" = 404 ] || { [[ $code == 4?? ]] &&
     jq -e 'any(.errors[]?; .code == "MANIFEST_UNKNOWN")' "$dest" >/dev/null 2>&1; }; }; then
@@ -271,9 +273,9 @@ devlab_trivy_db_newer() {
 devlab_trivy_db_get() {
   local host=$1 repo=$2 ref=$3 dest=$4 want=${5:-} manifest layer size rc
   manifest=$(mktemp) || return 1
+  rc=0
   devlab_registry_get "$host" "$repo" "manifests/$ref" "$manifest" 65536 \
-    application/vnd.oci.image.manifest.v1+json
-  rc=$?
+    application/vnd.oci.image.manifest.v1+json || rc=$?
   if [ "$rc" = 0 ] &&
     if [[ $ref == sha256:* ]]; then
       [ "sha256:$(sha256sum <"$manifest" | cut -d' ' -f1)" = "$ref" ]
@@ -306,8 +308,8 @@ devlab_trivy_db_fetch() {
     host=${src%%/*} repo=${src#*/} digest=${src##*@}
     repo=${repo%@*}
     echo "Downloading Trivy's vulnerability database from $host..." >&2
-    devlab_trivy_db_get "$host" "$repo" "$digest" "$dest" "$DEVLAB_TRIVY_DB_SHA256" >/dev/null
-    rc=$?
+    rc=0
+    devlab_trivy_db_get "$host" "$repo" "$digest" "$dest" "$DEVLAB_TRIVY_DB_SHA256" >/dev/null || rc=$?
     if [ "$rc" = 0 ]; then
       echo "$DEVLAB_TRIVY_DB_SHA256"
       return 0
