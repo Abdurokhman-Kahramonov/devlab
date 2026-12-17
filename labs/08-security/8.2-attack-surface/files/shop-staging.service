@@ -1,0 +1,20 @@
+[Unit]
+Description=shop staging copy (OPS-412: debugging the checkout, remove when done)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=shop
+Environment=LOG_FORMAT=plain
+Environment=SERVER_PORT=@HTTP_PORT@
+# Every Actuator endpoint, to look at the beans and the environment while debugging.
+Environment=MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=*
+# Remote debugging from the laptop (IntelliJ: Remote JVM Debug, port @DEBUG_PORT@).
+ExecStart=/usr/bin/java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:@DEBUG_PORT@ -jar /opt/shop/shop.jar
+Restart=on-failure
+RestartSec=5
+# Java ends with 143 after SIGTERM: a normal stop, not a failure.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

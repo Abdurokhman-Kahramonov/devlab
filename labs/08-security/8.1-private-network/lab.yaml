@@ -1,0 +1,34 @@
+id: 8.1-private-network
+module: 8
+order: 1
+title:
+  en: A private network for the database
+  uz: Ma'lumotlar bazasi uchun xususiy tarmoq
+difficulty: hard
+minutes: 50
+requires: [2.7-postgres-remote, 2.11-harden-ssh-firewall]
+profile: lite
+vms: [db, web1, lb]
+# The working stack first (PostgreSQL on db, then the shop on web1, which fills its tables), then
+# lb, which only plays the stranger on the same network.
+setup:
+  - { on: db, script: setup-db.sh, timeoutSeconds: 600 }
+  - { on: web1, script: setup-web1.sh, timeoutSeconds: 900 }
+  - { on: lb, script: setup-lb.sh, timeoutSeconds: 60 }
+# db first: it restarts WireGuard and PostgreSQL the way a boot starts them, and starts counting the
+# WireGuard packets that get past its firewall. web1 restarts its tunnel and the shop, and watches
+# its normal network card while the shop talks to its database. lb tries to reach PostgreSQL and
+# WireGuard on db the way a stranger on the same network can. Last, db reads what got through and
+# who the shop's connections come from.
+check:
+  - { on: db, script: check-db.sh, timeoutSeconds: 120 }
+  - { on: web1, script: check-web1.sh, timeoutSeconds: 300 }
+  - { on: lb, script: check-lb.sh, timeoutSeconds: 60 }
+  - { on: db, script: check-db-net.sh, timeoutSeconds: 60 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: Open the shop's products
+    vm: web1
+    port: 8080
+    path: /api/products
+tags: [security, wireguard, vpn, postgresql, ufw, tcpdump, systemd]

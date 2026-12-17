@@ -19,3 +19,6 @@ modules:
   - id: 7
     dir: 07-observability
     title: { en: "Observability", uz: "Kuzatuv" }
+  - id: 8
+    dir: 08-security
+    title: { en: "Security", uz: "Xavfsizlik" }

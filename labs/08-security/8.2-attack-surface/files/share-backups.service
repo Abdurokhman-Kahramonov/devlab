@@ -1,0 +1,12 @@
+[Unit]
+Description=Share /srv/backups for the move to the new server (temporary)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -m http.server @SHARE_PORT@ --directory /srv/backups
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
