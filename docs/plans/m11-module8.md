@@ -58,9 +58,12 @@ VMs: on the lite profile (1 GB) Juice Shop and a Maven build don't fit.
 pinned by index digest (amd64 + arm64), pulled once at VM creation, so it is part of `clean`. Run as a
 container on its own internal Docker network at a fixed address (10.250.250.2), published on no port of the
 VM; nginx with `devlab_guard` (D51) on port 3000 shows it on the VM's address. The container has **no way
-out**: the internal network has no route beyond itself, and two firewall drops (INPUT and `DOCKER-USER`, set
-by a unit that runs before Docker) stop it from starting a connection to the VM or past it, so its SSRF
-challenges can't reach the internet, the computer or other lab VMs (the spike's choice: all three). It runs in CTF mode with a random key per setup, so each solved challenge shows a flag
+out**: the internal network has no route beyond itself, and two firewall drops (INPUT and `DOCKER-USER`,
+set by a unit that runs before Docker, checked at every start) stop it from starting a connection to the
+VM or past it, so its SSRF challenges can't reach the internet, the computer or other lab VMs (the spike's
+choice: all three). The guard also refuses reads, writes and WebSockets from other websites (wrong
+`Origin`, or a cross-site request that isn't a navigation); their plain GETs still reach it (accepted,
+owner 2026-12-17). It runs in CTF mode with a random key per setup, so each solved challenge shows a flag
 that only this VM's key can make. Attack traffic only goes from the learner's browser or terminal to
 `sec`. *Instead:* the packaged Node.js release is x64 only (no Apple Silicon); building from source runs
 `npm install` with ~1 GB of downloads at every VM creation.
@@ -245,6 +248,22 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    page's Origin work, the same login from a foreign Origin 403. Headless Edge loads the shop from the VM's
    address with its products and socket.io's WebSocket (40×200, 7×304, 1×101, no 403). Only Juice Shop's own
    CSRF challenge stops working; 8.3 doesn't use it.
+
+   Last review round: `Sec-Fetch-Site` is only sent over HTTPS, and a link from the lesson page is a
+   cross-site navigation, so the rule now refuses cross-site requests only when `Sec-Fetch-Mode` isn't
+   `navigate` (nginx's PCRE takes the lookahead): cross-site + `navigate` 200, + `cors`, `no-cors` or no
+   mode 403; the Origin check is unchanged. The walls are stricter: devlab's drop must be the **first**
+   rule of INPUT and `DOCKER-USER`, and Docker's jump to `DOCKER-USER` the first of FORWARD (v4, and v6 where
+   on). That rule check needs no container and runs in the service's `ExecStartPre` (so also at boot and in
+   systemd's restarts) and in `devlab_juice_start` before and after the start; the network check only after.
+   The firewall script also takes out FORWARD rules and subnet rules about Juice Shop and puts Docker's jump
+   first in FORWARD again (Docker keeps its own bridge rules in `DOCKER-FORWARD`/`DOCKER-INTERNAL`, which
+   stay). Tested on `spike-sec` with `-I INPUT 1 -j ACCEPT`, `-I INPUT 1 -s 10.250.250.0/24 -j ACCEPT`,
+   `-I FORWARD 1 -i devlab-juice -j ACCEPT`, `-I FORWARD 1 -j ACCEPT` and the IPv6 ones: each time
+   `systemctl restart juice-shop` and `devlab_juice_start` refuse, a reset puts devlab's rules first again
+   (a blanket ACCEPT that names nothing of Juice Shop stays, behind them), and the start passes. After a
+   reboot Juice Shop comes up by itself with Docker's jumps intact and not doubled; two resets are the same;
+   no way out.
 3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
    advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
    Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
@@ -258,6 +277,8 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
 5. **Labs 8.3, 8.4.** 8.4: build the **patched** source offline again (as `learner`, `unshare -n`; step 2
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.
+   8.3: test its "Open Juice Shop" link by clicking it in the devlab UI (a new tab from 127.0.0.1), not with
+   a typed URL, so the guard's rule for other websites is tried the way learners meet it.
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).

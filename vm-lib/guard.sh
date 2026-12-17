@@ -11,13 +11,18 @@
 DEVLAB_GUARD_ADDRESS='^[^ ]+ [^ ]+ ([0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])$'
 DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|mon|sec|localhost)$'
 
-# A rule for devlab_guard (Juice Shop, D59): a page of another website, open in the same browser, can't
-# use the server: a browser says so in Sec-Fetch-Site, and sends Origin with every WebSocket and form;
-# that Origin must be the address in the browser's bar (Host, with its port). A request without these
-# headers (curl, the checks) passes, and so do the server's own pages.
+# A rule for devlab_guard (Juice Shop, D59): a page of another website, open in the same browser,
+# can't read from the server, write to it or open a WebSocket. A browser sends Origin with POST forms,
+# with every cross-origin request that can read the answer, and with WebSockets; that Origin must be
+# the address in the browser's bar (Host, with its port). Sec-Fetch-Site (sent only over HTTPS and to
+# localhost, so not to http://<VM>:3000 today) refuses cross-site requests too, except navigation:
+# a link from devlab's lesson page (target=_blank) must still open Juice Shop. A request without these
+# headers (curl, the checks) passes, and so do the server's own pages. Other websites' plain GETs
+# (images, links, no-cors) still reach it: accepted in D59.
 # shellcheck disable=SC2016,SC2034 # nginx variables; used by sec.sh
-DEVLAB_GUARD_SAME_ORIGIN='    # Only for its own pages, not for other websites in the same browser (devlab, D59).
-    if ($http_sec_fetch_site = "cross-site") {
+DEVLAB_GUARD_SAME_ORIGIN='    # Only for its own pages, not for other websites in the same browser (D59).
+    set $devlab_fetch "$http_sec_fetch_site $http_sec_fetch_mode";
+    if ($devlab_fetch ~ "^cross-site (?!navigate$)") {
       return 403 "This page does not answer other websites.\n";
     }
     set $devlab_origin $http_origin;
@@ -28,13 +33,13 @@ DEVLAB_GUARD_SAME_ORIGIN='    # Only for its own pages, not for other websites i
       return 403 "This page does not answer other websites.\n";
     }'
 
-# devlab_guard <service> <port> <port behind> [IPv4 address behind] [rule]: nginx on <port> in front of
-# the web pages of <service>, which listens on <IPv4 address behind>:<port behind> (default 127.0.0.1;
-# Juice Shop's container has its own address on a Docker network that can't publish ports). A website that points
-# its own name at the VM (DNS rebinding), to use the login that everybody knows, gets 403. <rule>: more
-# nginx lines for this service's server block, checked right after the name (Juice Shop: no requests
-# from other websites, DEVLAB_GUARD_SAME_ORIGIN); without one the file is the same as before rules
-# existed. It starts and stops with the service.
+# devlab_guard <service> <port> <port behind> [IPv4 address behind] [rule]: nginx on <port> in front
+# of the web pages of <service>, which listens on <IPv4 address behind>:<port behind> (default 127.0.0.1;
+# Juice Shop's container has its own address on a Docker network that can't publish ports). A website
+# that points its own name at the VM (DNS rebinding), to use the login that everybody knows, gets 403.
+# <rule>: more nginx lines for this service's server block, checked right after the name (Juice Shop:
+# no requests from other websites, DEVLAB_GUARD_SAME_ORIGIN); without one the file is the same as
+# before rules existed. It starts and stops with the service.
 devlab_guard() {
   local service=$1 port=$2 behind=$3 address=${4:-127.0.0.1} rule=${5:+$5$'\n'} run=/run/devlab-guard-$1
   [ -x /usr/sbin/nginx ] || return 1

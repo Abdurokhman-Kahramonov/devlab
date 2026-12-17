@@ -74,8 +74,9 @@ devlab_juice_network() {
 # devlab_juice_network_ok: true if Juice Shop's network is as here.
 devlab_juice_network_ok() {
   local have
-  have=$(docker network inspect -f '{{.Internal}} {{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}} {{index .Options "com.docker.network.bridge.name"}}' \
-    "$DEVLAB_JUICE_NET" 2>/dev/null)
+  local format='{{.Internal}} {{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}}'
+  format+=' {{index .Options "com.docker.network.bridge.name"}}'
+  have=$(docker network inspect -f "$format" "$DEVLAB_JUICE_NET" 2>/dev/null)
   [ "$have" = "true $DEVLAB_JUICE_SUBNET $DEVLAB_JUICE_GATEWAY $DEVLAB_JUICE_NET" ]
 }
 
@@ -95,27 +96,36 @@ devlab_juice_tables() {
 # passed on (DOCKER-USER, which Docker reads before its own rules and never empties). Set at every
 # boot, before Docker starts, and again at every reset.
 devlab_juice_units() {
+  local prefix=${DEVLAB_JUICE_SUBNET%0/24}
   {
     printf '#!/bin/sh\nNET=%s\n' "$DEVLAB_JUICE_NET"
+    # A rule about Juice Shop: one that names its bridge, or an address of its subnet.
+    printf "ABOUT='-[io] %s( |\$)|-[sd] %s'\n" "$DEVLAB_JUICE_NET" "${prefix//./[.]}"
     cat <<'SH'
 # devlab (D59): Juice Shop's container answers, but starts no connection to this VM (INPUT) or beyond
-# it (DOCKER-USER). Every rule about its bridge is taken out first and devlab's own go in at the top,
-# so a rule somebody added before them doesn't stay. Safe to run again.
+# it (DOCKER-USER). Every rule about Juice Shop in INPUT, FORWARD and DOCKER-USER is taken out (Docker
+# keeps its own in DOCKER-FORWARD and DOCKER-INTERNAL), then devlab's drops go in first, and Docker's
+# jump to DOCKER-USER first in FORWARD, so nothing somebody added comes before them. Safe to run again.
 set -e
 input="-i $NET -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
 forward="-i $NET -j DROP"
 for t in iptables ip6tables; do
   if [ "$t" = ip6tables ] && ! { command -v ip6tables >/dev/null 2>&1 &&
     [ -e /proc/net/if_inet6 ] && ip6tables -w -S INPUT >/dev/null 2>&1; }; then
-    echo "devlab: no IPv6 rules: ip6tables is missing or IPv6 is off (the container has no IPv6 either)" >&2
+    echo "devlab: no IPv6 rules: no ip6tables or IPv6 is off (the container has no IPv6 either)" >&2
     continue
   fi
   $t -w -N DOCKER-USER 2>/dev/null || true
-  for chain in INPUT DOCKER-USER; do
-    $t -w -S "$chain" | grep -E -- "-i $NET( |\$)" | while read -r rule; do
+  # eval: -S prints a rule with its quotes (a comment with spaces); it comes from the kernel's
+  # tables, which only root can change. A rule it can't take back ends the script (set -e reaches
+  # the loop's subshell), the unit fails and Juice Shop doesn't start.
+  for chain in INPUT FORWARD DOCKER-USER; do
+    $t -w -S "$chain" | grep -E -- "$ABOUT" | while read -r rule; do
       eval "$t -w -D ${rule#-A }"
     done
   done
+  while $t -w -D FORWARD -j DOCKER-USER 2>/dev/null; do :; done
+  $t -w -I FORWARD 1 -j DOCKER-USER
   $t -w -I INPUT 1 $input
   $t -w -I DOCKER-USER 1 $forward
 done
@@ -137,7 +147,8 @@ WantedBy=multi-user.target
 UNIT
   # --pull=never and the image by its digest: Start and Reset never download, and a tag that somebody
   # moved can't change what runs. The limits keep a runaway attack (or Juice Shop itself) from taking
-  # the VM's memory and CPUs.
+  # the VM's memory and CPUs. Every start (also at boot, and systemd's restarts) first checks the
+  # network and that devlab's rules come first.
   cat >/etc/systemd/system/juice-shop.service <<UNIT || return 1
 [Unit]
 Description=OWASP Juice Shop: a web shop full of security holes, for practice
@@ -146,8 +157,11 @@ After=docker.service devlab-juice-firewall.service
 
 [Service]
 ExecStartPre=-/usr/bin/docker rm -f juice-shop
-ExecStartPre=/bin/bash -c 'source /opt/devlab/lib/sec.sh && devlab_juice_network'
-ExecStart=/usr/bin/docker run --rm --name juice-shop --pull=never --network $DEVLAB_JUICE_NET --ip $DEVLAB_JUICE_IP --env-file $DEVLAB_JUICE_ENV --cap-drop ALL --security-opt no-new-privileges --memory 768m --cpus 1.5 --pids-limit 256 $DEVLAB_JUICE_DIGEST
+ExecStartPre=/bin/bash -c 'source /opt/devlab/lib/sec.sh && devlab_juice_network && devlab_juice_rules'
+ExecStart=/usr/bin/docker run --rm --name juice-shop --pull=never \
+  --network $DEVLAB_JUICE_NET --ip $DEVLAB_JUICE_IP --env-file $DEVLAB_JUICE_ENV \
+  --cap-drop ALL --security-opt no-new-privileges --memory 768m --cpus 1.5 --pids-limit 256 \
+  $DEVLAB_JUICE_DIGEST
 ExecStop=/usr/bin/docker stop -t 10 juice-shop
 Restart=always
 RestartSec=2
@@ -162,41 +176,38 @@ UNIT
   devlab_guard juice-shop 3000 3000 "$DEVLAB_JUICE_IP" "$DEVLAB_GUARD_SAME_ORIGIN"
 }
 
-# devlab_juice_walls: true if Juice Shop runs on its internal network behind the bridge that the
-# rules name, and the firewall rules are in place (Docker's jump to DOCKER-USER, both drops), for IPv4
-# and, where it is on, IPv6, with a drop as the first rule about the bridge in each chain. Says what is
-# missing.
+# devlab_juice_rules: true if devlab's rules come first, for IPv4 and, where it is on, IPv6: the
+# first rule of INPUT and of DOCKER-USER is devlab's drop, and the first of FORWARD is the jump to
+# DOCKER-USER. So no rule somebody put in front lets the container through, also one that doesn't
+# name the bridge (`-I INPUT 1 -j ACCEPT`). Needs no container. Says what is wrong.
+devlab_juice_rules() {
+  local t want got
+  for t in $(devlab_juice_tables); do
+    for want in "-A INPUT -i $DEVLAB_JUICE_NET -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP" \
+      "-A DOCKER-USER -i $DEVLAB_JUICE_NET -j DROP" "-A FORWARD -j DOCKER-USER"; do
+      got=$("$t" -w -S "$(cut -d' ' -f2 <<<"$want")" 2>/dev/null | sed -n 2p)
+      if [ "$got" != "$want" ]; then
+        echo "devlab: $t: the first rule is '${got:-none}', not devlab's '$want'" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+# devlab_juice_walls: devlab_juice_rules, and Juice Shop runs on its internal network behind the
+# bridge that the rules name, at its fixed address. Says what is wrong.
 devlab_juice_walls() {
-  local t chain first
+  devlab_juice_rules || return 1
   if ! devlab_juice_network_ok || [ ! -d "/sys/class/net/$DEVLAB_JUICE_NET/bridge" ] ||
     [ "$(devlab_container_ip juice-shop "$DEVLAB_JUICE_NET")" != "$DEVLAB_JUICE_IP" ]; then
     echo "devlab: Juice Shop doesn't run on its own network ($DEVLAB_JUICE_NET, $DEVLAB_JUICE_IP)" >&2
     return 1
   fi
-  for t in $(devlab_juice_tables); do
-    if ! "$t" -w -C FORWARD -j DOCKER-USER 2>/dev/null ||
-      ! "$t" -w -C DOCKER-USER -i "$DEVLAB_JUICE_NET" -j DROP 2>/dev/null ||
-      ! "$t" -w -C INPUT -i "$DEVLAB_JUICE_NET" -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP \
-        2>/dev/null; then
-      echo "devlab: $t: a firewall rule that closes off Juice Shop is missing" >&2
-      return 1
-    fi
-    for chain in INPUT DOCKER-USER; do
-      first=$("$t" -w -S "$chain" | grep -E -m 1 -- "-i $DEVLAB_JUICE_NET( |\$)")
-      case "$first" in
-      *" -j DROP") ;;
-      *)
-        echo "devlab: $t: another rule comes before devlab's in $chain: $first" >&2
-        return 1
-        ;;
-      esac
-    done
-  done
 }
 
 # devlab_juice_start [key]: Juice Shop with this CTF key (default: a new random one, 32 hex digits),
-# also at boot; waits until it answers through the guard and checks that the firewall rules are in
-# place (if not, it is stopped again). Its progress starts empty at every start.
+# also at boot. Checks devlab's rules before it starts, and when it answers through the guard, the
+# rules and its network again (if not, it is stopped again). Its progress starts empty at every start.
 devlab_juice_start() {
   local key=${1:-}
   if [ -z "$key" ]; then
@@ -204,9 +215,10 @@ devlab_juice_start() {
   fi
   [[ $key =~ ^[0-9a-f]{32}$ ]] || return 1
   install -d -m 755 /etc/devlab || return 1
-  (umask 077 && printf 'CTF_KEY=%s\nNODE_CONFIG=%s\n' "$key" "$DEVLAB_JUICE_CONFIG" >"$DEVLAB_JUICE_ENV") ||
-    return 1
+  (umask 077 && printf 'CTF_KEY=%s\nNODE_CONFIG=%s\n' "$key" "$DEVLAB_JUICE_CONFIG" \
+    >"$DEVLAB_JUICE_ENV") || return 1
   [ -f /etc/systemd/system/juice-shop.service ] || devlab_juice_units || return 1
+  devlab_juice_rules || return 1
   systemctl enable --quiet juice-shop || return 1
   systemctl reset-failed juice-shop "devlab-guard@juice-shop" >/dev/null 2>&1 || true
   systemctl restart juice-shop || return 1
@@ -272,16 +284,18 @@ const tries = process.argv.slice(1).map(t => new Promise(done => {
   s.on("error", e => end({ ECONNREFUSED: "refused", ENETUNREACH: "unreachable",
     EHOSTUNREACH: "unreachable" }[e.code] || e.code));
 }));
-tries.push(new Promise(done => dns.lookup("example.com", (e, a) => done(`dns:example.com ${e ? e.code : a}`))));
+tries.push(new Promise(done => dns.lookup("example.com",
+  (e, a) => done(`dns:example.com ${e ? e.code : a}`))));
 Promise.all(tries).then(r => console.log(r.join("\n")));
 ' "$@"
 }
 
 # devlab_juice_no_way_out [host:port...]: whether Juice Shop's container reaches nothing: not the
 # internet, not the computer (the VM's gateway), not the VM, not the given targets (other lab VMs,
-# by IPv4 address: a name would never resolve inside, and so pass for nothing), and resolves no names. Every try must end without an answer;
-# "refused" would mean it got there. Prints the tries. Returns 0: no way out; 1: it reaches something;
-# 2: it couldn't be tested (a target it can't read, no default route or address, no container).
+# by IPv4 address: a name would never resolve inside, and so pass for nothing), and resolves no
+# names. Every try must end without an answer; "refused" would mean it got there. Prints the tries.
+# Returns 0: no way out; 1: it reaches something; 2: it couldn't be tested (a target it can't read,
+# no default route or address, no container).
 # shellcheck disable=SC2120 # checks pass other lab VMs
 devlab_juice_no_way_out() {
   local gw vm out t
@@ -338,7 +352,8 @@ devlab_sec_maven_cache() {
         rc=0
         break
       fi
-      echo "devlab: the shop's Maven build failed (attempt $attempt of 3); the end of $DEVLAB_SEC_MAVEN_LOG:" >&2
+      echo "devlab: the shop's Maven build failed (attempt $attempt of 3)." \
+        "The end of $DEVLAB_SEC_MAVEN_LOG:" >&2
       tail -n 30 "$DEVLAB_SEC_MAVEN_LOG" >&2
       if [ "$attempt" -lt 3 ]; then
         sleep $((attempt * 20))
@@ -348,7 +363,8 @@ devlab_sec_maven_cache() {
       echo "== devlab: offline: mvn -o clean install" >>"$DEVLAB_SEC_MAVEN_LOG"
       if ! (cd "$dir" && mvn -B -ntp -o -Dmaven.repo.local="$DEVLAB_SEC_M2" clean install \
         >>"$DEVLAB_SEC_MAVEN_LOG" 2>&1) || [ ! -f "$dir/target/shop.jar" ]; then
-        echo "devlab: the shop doesn't build offline from the downloaded files; the end of $DEVLAB_SEC_MAVEN_LOG:" >&2
+        echo "devlab: the shop doesn't build offline from the downloaded files." \
+          "The end of $DEVLAB_SEC_MAVEN_LOG:" >&2
         tail -n 30 "$DEVLAB_SEC_MAVEN_LOG" >&2
         rc=1
       fi
@@ -382,8 +398,9 @@ devlab_sec_build() {
   local dir=$1 user=$2 home
   home=$(getent passwd "$user" | cut -d: -f6) || return 1
   # shellcheck disable=SC2016 # $1 of the inner bash
-  (cd / && runuser -u "$user" -- env HOME="$home" bash -c 'cd "$1" && mvn -B -ntp -o -q -DskipTests package' \
-    _ "$dir") && [ -f "$dir/target/shop.jar" ]
+  (cd / && runuser -u "$user" -- env HOME="$home" \
+    bash -c 'cd "$1" && mvn -B -ntp -o -q -DskipTests package' _ "$dir") &&
+    [ -f "$dir/target/shop.jar" ]
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -440,8 +457,8 @@ devlab_sec_reset() {
   rm -f /etc/systemd/system/shop.service
   systemctl daemon-reload || return 1
   systemctl enable --now --quiet containerd docker || return 1
-  # Juice Shop first, from its own registries: devlab_docker_reset can only fetch Docker Official
-  # Images. No download when the image is still there, also under another name.
+  # Juice Shop must be pulled before devlab_docker_reset, which would fetch a missing image from the
+  # Docker Official Images' registries (wrong for it). No download when the image is still there.
   devlab_docker_pull "$DEVLAB_JUICE_IMAGE" "$DEVLAB_JUICE_DIGEST" "${DEVLAB_JUICE_REPOS[@]}" || return 1
   # Module 3's reset with Juice Shop as the only pinned image (bash: the local list is the one that
   # devlab_docker_reset reads): every container, volume, network and other image name goes, then it
