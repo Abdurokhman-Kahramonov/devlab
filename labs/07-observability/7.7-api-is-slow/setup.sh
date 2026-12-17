@@ -40,6 +40,7 @@ Before=nginx.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/ip link delete shop2net
 ExecStart=/usr/sbin/ip link add shop2net type dummy
 ExecStart=/usr/sbin/ip address add 192.0.2.1/24 dev shop2net
 ExecStart=/usr/sbin/ip link set shop2net up
@@ -53,7 +54,7 @@ systemctl enable --quiet --now devlab-shop2net
 sed -i -e 's#proxy_pass http://127.0.0.1:8080;#proxy_pass http://shop;\n        proxy_connect_timeout 2s;#' \
   -e 's#^server {#upstream shop {\n    server 127.0.0.1:8080 max_fails=0;\n    server 192.0.2.20:8080 max_fails=0;  \# shop2, rented for the Christmas sale\n}\n\nserver {#' \
   /etc/nginx/sites-available/shop
-nginx -t 2>/dev/null
+nginx -t
 : >/var/log/nginx/error.log
 
 # 2. Every order looks up a table with six million rows that has no index. PostgreSQL logs what is slow.
@@ -64,6 +65,9 @@ systemctl restart postgresql
 devlab_pg_wait 60
 echo "Filling the shop's database..."
 (cd / && runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d shop) <files/stock-log.sql
+# Every order after this one has a line in stock_log. (The customers don't run yet.)
+install -d -m 755 /var/lib/devlab/7.7-api-is-slow
+devlab_pg_sql -d shop "select coalesce(max(id), 0) from orders" >/var/lib/devlab/7.7-api-is-slow/first-order
 
 # 3. The "nightly" report runs every minute and locks the products.
 install -m 755 files/nightly-report.sh /usr/local/bin/nightly-report

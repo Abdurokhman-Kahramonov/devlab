@@ -31,7 +31,7 @@ database, so a restart doesn't help. And not everything that looks strange is wr
 
 ## Your task
 1. Find the three causes and repair them, so that they stay repaired.
-2. Write `~/answers/report.txt`, two lines for each cause: what it was, in your own words and with the name of
+2. Write `~/answers/report.txt`, two lines for each cause, each cause on its own: what it was, in your own words and with the name of
    the program or table, and the **query** (PromQL or LogQL) that shows it.
 
    ```
@@ -40,9 +40,13 @@ database, so a restart doesn't help. And not everything that looks strange is wr
    ```
 
 ## Done when
-- Nobody waits longer than a second, and an order takes less than 0.3 seconds. The check restarts the shop and
+- Nobody waits longer than a second, and an order takes less than 0.15 seconds. The check restarts the shop and
   nginx, and is a customer itself for more than a minute.
-- Backup, report and stock log still do their work, and so does the monitoring.
+- Every request gets an answer (no errors), and nginx sends none of them to a server that is gone.
+- The backup still runs as before, also after a restart: nice 19, at most 80 % of a CPU.
+- The customers still run, also after a restart, some of them with the old link.
+- The report is planned for 03:00 every night, and still works; the stock log gets every order, with
+  the right balance, and keeps every row; the monitoring runs.
 - The report names the three causes, and its queries find something. The check runs them.
 
 The check takes about **two minutes**.

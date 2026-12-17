@@ -106,8 +106,12 @@ About 0.9 GB once, like `ci`.
   Decoys that must stay: the backup (nice 19, CPU quota 80 %), customers with an old link (404), Java's heap zigzag.
   Measured and dropped: a heap of 36 MB and a pool of two connections didn't slow this shop down; with a pool of one
   it doesn't start (Flyway needs two). `/chaos/leak` is not used: a restart would hide it.
-  The check (~100 s) restarts shop and nginx and is a customer for 75 s: nobody > 1 s, an order < 0.3 s, backup,
-  report (at 03:00) and stock log still work, and the report names the three causes with queries that find data.
+  The check (~100 s) restarts shop and nginx and is a customer for 75 s: nobody > 1 s, an order < 0.15 s (~0.017 s with
+  the index, 0.27–0.9 s without), nginx sends no request elsewhere (error.log, `nginx -T`), backup,
+  report (at 03:00), customers (with the old link) and stock log (every order, right balance, no row
+  deleted) still work, and the report names the three causes with queries that find data.
+  On purpose, the proofs are only checked for "finds real data" (a real metric, or log lines; three different
+  ones), not for their meaning: a person reads the report, the check only stops empty ones.
 
 ## CI
 A Module 7 job appears in `labs-e2e` by itself. `mon` and `k8s` don't run at the same time. New shared files get
