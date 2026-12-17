@@ -1,0 +1,14 @@
+#cloud-config
+# Module 8 security VM (sec): Docker Engine at D27's pins, OWASP Juice Shop pinned by digest on a
+# Docker network with no way out and behind the guard of D51 (D59), nginx, PostgreSQL, Java 21 JDK
+# and Maven with the shop's source (apps-v0.6.0) and every Maven dependency its build needs (D62),
+# all part of the `clean` snapshot, nothing running but Docker. Merged after base-cloud-init.yaml;
+# runcmd runs after the base packages, and Start waits for it. Any failed step fails cloud-init, so a
+# VM never silently lacks a part. HOME: cloud-init's runcmd may not set it (docker CLI, Maven).
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/sec.sh &&
+      devlab_sec_provision

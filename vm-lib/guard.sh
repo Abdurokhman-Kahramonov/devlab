@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # devlab helper for web pages of servers inside a VM that have no login, or one that everybody knows
 # (D51, D57), installed at /opt/devlab/lib/guard.sh. Gitea and Jenkins (VM `ci`), Grafana, Prometheus
-# and Alertmanager (VM `mon`) use devlab_guard; GitLab only the rule, in its own nginx. Needs the
-# package nginx; nginx's own service may run too, or be masked as on `ci`, where port 80 is taken.
+# and Alertmanager (VM `mon`), Juice Shop (VM `sec`, D59) use devlab_guard; GitLab only the rule, in
+# its own nginx. Needs the package nginx; nginx's own service may run too, or be masked as on `ci`,
+# where port 80 is taken.
 
 # What the web servers here answer to (D51), as nginx sees it in "<client> <own address> <host>": an
 # IP address, or the VM's name, and that only from inside the VM: on a strange network, somebody else
 # may answer for a short name like `ci`.
 DEVLAB_GUARD_ADDRESS='^[^ ]+ [^ ]+ ([0-9]{1,3}([.][0-9]{1,3}){3}|[[][0-9a-f:.]+[]])$'
-DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|mon|localhost)$'
+DEVLAB_GUARD_INSIDE='^([^ ]+) \1 (ci|gitlab|mon|sec|localhost)$'
 
-# devlab_guard <service> <port> <port behind>: nginx on <port> in front of the web pages of <service>,
-# which listens on 127.0.0.1:<port behind>. A website that points its own name at the VM (DNS
-# rebinding), to use the login that everybody knows, gets 403. It starts and stops with the service.
+# devlab_guard <service> <port> <port behind> [address behind]: nginx on <port> in front of the web
+# pages of <service>, which listens on <address behind>:<port behind> (default 127.0.0.1; Juice Shop's
+# container has its own address on a Docker network that can't publish ports). A website that points
+# its own name at the VM (DNS rebinding), to use the login that everybody knows, gets 403. It starts
+# and stops with the service.
 devlab_guard() {
-  local service=$1 port=$2 behind=$3 run=/run/devlab-guard-$1
+  local service=$1 port=$2 behind=$3 address=${4:-127.0.0.1} run=/run/devlab-guard-$1
   [ -x /usr/sbin/nginx ] || return 1
   install -d -m 755 /etc/devlab-guard || return 1
   cat >"/etc/devlab-guard/$service.conf" <<NGINX || return 1
@@ -46,7 +49,7 @@ http {
     # Image layers, git pushes and Jenkins's command line: any size, passed on as it comes.
     client_max_body_size 0;
     location / {
-      proxy_pass http://127.0.0.1:$behind;
+      proxy_pass http://$address:$behind;
       proxy_http_version 1.1;
       proxy_request_buffering off;
       proxy_buffering off;

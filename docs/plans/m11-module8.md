@@ -130,7 +130,7 @@ back (as 5.x). Text of a file is read only for "this secret is not written here"
 | Part | Pin | Download (amd64, estimate) |
 |---|---|---|
 | Docker Engine | D27's pins (`vm-lib/docker.sh`) | 94 MB |
-| Juice Shop | v20.x image by index digest | ~200 MB |
+| Juice Shop | v20.5.0 image by index digest (Docker Hub, then mirror.gcr.io) | 119 MB (measured) |
 | nginx, PostgreSQL 16, Java 21 JDK, Maven | Ubuntu's archive | ~200 MB |
 | shop source | `shop-src.tar.gz` of `apps-v0.6.0`, SHA-256 | <1 MB |
 | shop's Maven dependencies | downloaded once by a build in cloud-init (Maven Central) | ~130 MB |
@@ -198,6 +198,25 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    is multi-arch and its digest pullable; another registry for the same digest?; (f) the patched shop builds
    offline from the cached dependencies; time; (g) first boot: time and download. *Stop and ask again* if
    2 GB isn't enough (D58) or Juice Shop can't be closed off (D59).
+
+   **Spike results** (2026-12-17, VM `spike-sec`, 2 CPU / 2 GB / 20 GB, Windows 11, HCS, the cloud-init of
+   this step). Neither stop condition was hit.
+
+   | Question | Result |
+   |---|---|
+   | (a) memory | Juice Shop running: 505 of 1902 MB used, 1395 available; the container 197–198 MB (limit 768 MB), dockerd 96 MB. Juice Shop stopped, shop (`-Xmx256m`, 320 MB) + PostgreSQL running and `mvn clean package` at the same time (sampled every second): at most 921–935 MB used, at least 966 MB available. `clean` itself: 360–420 MB used. |
+   | (b) restart, `clean` | After `multipass restart` (new address, .234 → .137): Juice Shop back with the same CTF key, the firewall unit runs before Docker (8.6 s vs 10.9 s after boot), Juice Shop's unit at 11.2 s; the guard answers on the new address (200) and refuses a foreign name (403). After restoring `clean` (taken after the first boot as devlab does: stop, snapshot, start) on a VM with Juice Shop running and the learner's files changed: the `clean` state again (only Docker and the firewall unit run; Juice Shop, nginx, PostgreSQL stopped and disabled; no key), new address (.169 → .51), Juice Shop starts in 11 s with a new key, guard 200/403 from the computer, no way out. `devlab_sec_reset` takes 4–9 s; twice in a row gives the same state (the rules are not added twice). |
+   | (c) no way out | Juice Shop's network is a Docker network with `--internal`: the container's only route is its own /24, no default route, no IPv6 address. From inside (`docker exec juice-shop node …`, TCP 3 s): 1.1.1.1:443, 8.8.8.8:53, the computer (gateway 10.97.0.1:22 and :53), another lab address (10.97.0.200:22), the VM's own address (:22, :3000), docker0 (172.17.0.1) all `ENETUNREACH`; the bridge's gateway on the VM (10.250.250.1:22) `timeout` (INPUT rule); `example.com` doesn't resolve (`EAI_AGAIN`). The VM itself reaches 1.1.1.1:443 and example.com at the same moment. Juice Shop's own server-side request (profile image from a URL, the SSRF challenge) to example.com, the gateway, the VM and the bridge gateway: each "fetch failed" in its log. Second wall: with a default route forced into the container's namespace (`nsenter … ip route add default via 10.250.250.1`, as if it had `NET_ADMIN`), every target times out; INPUT and `DOCKER-USER` (both `-i devlab-juice`, set by `devlab-juice-firewall.service` before Docker) counted the drops. The container also runs with `--cap-drop ALL`, `no-new-privileges`, `--pids-limit 256`. Ports can't be published on an internal network, so the guard proxies to the container's fixed address (10.250.250.2:3000). **Choice: the internal network, plus both rules.** |
+   | (d) CTF flags | v20.5.0's `lib/utils.ts`: `ctfFlag(text) = HMAC-SHA1(key, text)` in hex, key from `CTF_KEY` (else the file `ctf.key`), text = the challenge's `name` (as in `/api/Challenges`). Flags appear in the "challenge solved" messages with `NODE_CONFIG={"ctf":{"showFlagsInNotifications":true}}`; socket.io replays unread messages to a new connection, so a script can read them. Key `271480ce…`: Juice Shop's message for "Login Admin" = `24dc919552069af5ea3af332790a96fef3ab3125`, `openssl dgst -sha1 -hmac KEY` of "Login Admin" = the same; "Error Handling" `77b57fd0…` = the same. After `devlab_juice_start` with a new key (`d92d06f4…`) "Login Admin" is `421e6814…`, again equal to the hand-made one. The key is set per setup in a root-only env file; a restart of the container empties Juice Shop's progress. The 8.3 fallback (a recorder of solved challenges) is not needed. |
+   | (e) image | `bkimminich/juice-shop:v20.5.0` = index `sha256:c9fee339…fedd09` (read from `registry-1.docker.io` `Docker-Content-Digest`, matching Hub's tag list), linux/amd64 + linux/arm64 (+ attestations), each 119 MB compressed in 24 layers; pulled on amd64, the image ID is the index digest; arm64's manifest and largest layer download (HTTP 206). No copy of the project's own outside Docker Hub (ghcr: none), but **`mirror.gcr.io/bkimminich/juice-shop` serves the same index digest**. In the second launch Docker Hub's blobs ran at 17 KB/s for an hour (the slow-pull guard gave up three times and the first boot failed) while mirror.gcr.io gave 3.4 MB/s; so `sec.sh` pulls from Docker Hub, then mirror.gcr.io, by digest (97 s including one 60 s stall window). |
+   | (f) offline build | `devlab_sec_maven_cache` builds the source of `apps-v0.6.0` once (`clean package`, Maven Central) into a 143 MB repository; the learner gets a copy in `~/.m2` and `settings.xml` with `<offline>true</offline>`. As `learner` in a namespace with no network (`unshare -n`): `mvn -o package` 4–7 s, plain `mvn clean package` 5–7 s (Maven 3.8.7, OpenJDK 21.0.13). Found: without `clean` in the cache build, `mvn clean …` failed offline (maven-clean-plugin missing). |
+   | (g) first boot | Whole `multipass launch`: 841 s and 886 s, 0.60 GB received (all of the boot, base packages included); disk 3.8 GB. Of the 886 s: base packages 3.6 min, nginx/PostgreSQL/JDK/Maven and Docker 3.5 min, Juice Shop 2.7 min (one 60 s stall window on Docker Hub, then mirror.gcr.io), the Maven dependencies 4.2 min, the Juice Shop test 20 s. The downloads set the pace (the Ubuntu archive at ~1 MB/s that day). The launch in between failed: Docker Hub at 17 KB/s and no second source yet (see (e)). |
+
+   Changes against the plan: `guard.sh` changes after all (the name `sec` from inside, and an optional
+   address behind the guard, because an internal network can't publish ports); `guard.sh` gets owner module
+   8 in `labs-e2e-modules.py`. Juice Shop listens on port 3000 (the guard), so port 80 stays free for 8.4's
+   nginx. PostgreSQL and nginx are installed but stopped and disabled in `clean`; only Docker runs. The
+   offline build takes seconds, not ~90 s.
 3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
    advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
    Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
@@ -233,8 +252,10 @@ left to the Capstone (no lab here uses certificates), so the module keeps eight 
    spike of step 4 reboots db once to see what the check must test.
 4. **Trivy's database** may not keep old digests (D61); then the fallback is the database of the VM's creation
    day, frozen in `clean`, and the nightly run can change when a new VM is made.
-5. **Juice Shop** comes from Docker Hub only (anonymous limit; not an official image, so no ECR copy); its
-   image is the largest download of `sec`.
+5. **Juice Shop** is not an official image, so no ECR copy; the project publishes it only on Docker Hub
+   (anonymous limit). The spike found the same digest on `mirror.gcr.io`, Google's public mirror of Docker
+   Hub, now the fallback; a mirror keeps what people pull, so a digest nobody pulls for a long time may drop
+   out of it.
 6. **8.4 changes Java code.** For a DevOps learner the tutorial shows the line and the fix; the lab is about
    finding it, proving it and rotating the leaked password.
 7. **arm64:** not tested here (as D25); Juice Shop's image says it has arm64.
