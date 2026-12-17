@@ -118,9 +118,10 @@ VM: GitLab needs 6 GB of memory, downloads another 1 GB and takes about 10 to 20
 time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 GB of disk.
 
 Module 7 runs one VM with 4 GB of memory and 4 CPUs (lab 7.1 uses the VM of Module 4). Creating it
-the first time downloads about 0.9 GB (Prometheus, Loki, Grafana Alloy, Grafana, Java, PostgreSQL)
-and takes about 10 to 20 minutes; later, starting a lab takes one to two minutes. With everything
-running it uses about 1.5 GB of its memory and about 7 GB of disk.
+the first time downloads about 0.9 GB (Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy,
+Grafana, Java, PostgreSQL, nginx) and takes about 10 to 20 minutes; later, starting a lab takes one to
+two minutes. With everything running it uses about 1.5 GB of its memory and about 7 GB of disk. On an
+8 GB computer, close other programs, above all the browser's other tabs.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:

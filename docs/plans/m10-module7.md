@@ -136,7 +136,7 @@ their owners in `labs-e2e-modules.py`.
    | (c) errors to the message / "resolved" | 30 s / 30 s |
    | (c) shop down to the message / "resolved" | 22 s / 10 s; a pause of 8 s: no message |
    | (d) first boot | 9 and 12 minutes (the second from zero, with the published shop.jar), mostly downloads (0.8 GB) |
-   | (e) other websites | no `Access-Control-Allow-Origin` from any tool; Alertmanager refuses a form's POST (415); foreign host names 403 |
+   | (e) other websites | no `Access-Control-Allow-Origin` from any tool (the API of Alertmanager does send one: see step 8); Alertmanager refuses a form's POST (415); foreign host names 403 |
    | (f) Loki's labels | `app`, `level`, and by itself `job` (Alloy), `filename`, `service_name` |
    | A second Grafana with an empty data folder | ready after 10 s, with the data sources from files |
 
