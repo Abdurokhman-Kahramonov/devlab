@@ -131,7 +131,7 @@ back (as 5.x). Text of a file is read only for "this secret is not written here"
 | Part | Pin | Download (amd64, estimate) |
 |---|---|---|
 | Docker Engine | D27's pins (`vm-lib/docker.sh`) | 94 MB |
-| Juice Shop | v20.5.0 image by index digest (Docker Hub, then mirror.gcr.io) | 119 MB (measured) |
+| Juice Shop | v20.5.0 image by index digest (Docker Hub, then mirror.gcr.io: D67) | 119 MB (measured) |
 | nginx, PostgreSQL 16, Java 21 JDK, Maven | Ubuntu's archive | ~200 MB |
 | shop source | `shop-src.tar.gz` of `apps-v0.6.0`, SHA-256 | <1 MB |
 | shop's Maven dependencies | downloaded once by a build in cloud-init (Maven Central) | ~130 MB |
@@ -234,6 +234,17 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    same state, a missing drop makes the start fail. A fresh `spike-sec` from these files: first boot 563 s,
    0.62 GB received (Juice Shop straight from Docker Hub this time, no stall), the Maven log there, offline
    `mvn clean verify`/`install` as `learner` 5–7 s, and all of the above again.
+
+   Owner's decisions on the review (2026-12-17): the mirror stays (**D67**), and Juice Shop's guard refuses
+   other websites (part of **D59**): `devlab_guard` takes one more rule per service (empty for every other
+   service, whose nginx file stays byte for byte the same: checked for Gitea, Jenkins, Prometheus,
+   Alertmanager, Grafana), and Juice Shop gets `DEVLAB_GUARD_SAME_ORIGIN`. Tested from the computer through
+   the guard: plain GET 200, foreign Host 403, `Sec-Fetch-Site: cross-site` 403, `same-origin` and `none` 200,
+   `Origin: http://evil.example`, `null` or the address without its port 403, `Origin: http://<VM>:3000` 200,
+   WebSocket with a foreign Origin 403 and with the page's own 101; a login and socket.io polling with the
+   page's Origin work, the same login from a foreign Origin 403. Headless Edge loads the shop from the VM's
+   address with its products and socket.io's WebSocket (40×200, 7×304, 1×101, no 403). Only Juice Shop's own
+   CSRF challenge stops working; 8.3 doesn't use it.
 3. **Tools on `ci` and Module 2's VMs + spike** (lab-author; security-reviewer). Pins for Trivy (with the
    advisory check), gitleaks, SOPS; `age`, `nmap`, `fail2ban`, `wireguard-tools` from apt. Measure: (a)
    Trivy's database size, and that an older digest is still downloadable (take the digest of a few weeks ago);
@@ -275,9 +286,10 @@ left to the Capstone (no lab here uses certificates), so the module keeps eight 
 4. **Trivy's database** may not keep old digests (D61); then the fallback is the database of the VM's creation
    day, frozen in `clean`, and the nightly run can change when a new VM is made.
 5. **Juice Shop** is not an official image, so no ECR copy; the project publishes it only on Docker Hub
-   (anonymous limit). The spike found the same digest on `mirror.gcr.io`, Google's public mirror of Docker
-   Hub, now the fallback; a mirror keeps what people pull, so a digest nobody pulls for a long time may drop
-   out of it.
+   (anonymous limit). **D67** (owner, 2026-12-17): the same digest from `mirror.gcr.io`, Google's public
+   mirror of Docker Hub, as the fallback; bumps read the digest from Docker Hub only. Accepted: Google sees
+   the pull when the fallback is used, and a digest nobody pulls for a long time may drop out of the mirror
+   (availability only: the digest still guards the content).
 6. **8.4 changes Java code.** For a DevOps learner the tutorial shows the line and the fix; the lab is about
    finding it, proving it and rotating the leaked password.
 7. **arm64:** not tested here (as D25); Juice Shop's image says it has arm64.

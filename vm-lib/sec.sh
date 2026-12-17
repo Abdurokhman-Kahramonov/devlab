@@ -22,10 +22,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/shop.sh"
 # OWASP Juice Shop v20.5.0 (MIT licence), the multi-arch index (linux/amd64 and linux/arm64). Read on
 # 2026-12-17 from Docker Hub's registry: the header Docker-Content-Digest of
 # registry-1.docker.io/v2/bkimminich/juice-shop/manifests/v20.5.0 (the same as hub.docker.com's tag
-# list). Bump by PR.
+# list). Bump by PR (D67): read the new digest from Docker Hub, never from the mirror below, and
+# compare it with the image named in Juice Shop's GitHub release where it names one.
 DEVLAB_JUICE_IMAGE=bkimminich/juice-shop:v20.5.0
 DEVLAB_JUICE_DIGEST=sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09
-# Where it comes from, in order: Docker Hub, then Google's public mirror of Docker Hub (the project
+# Where it comes from, in order (D67): Docker Hub, then Google's public mirror of Docker Hub (the project
 # publishes no copy of its own elsewhere). Pulled by digest, so the content is the same from either.
 # Seen in the spike: Docker Hub's blobs at 17 KB/s for an hour while mirror.gcr.io ran at 3 MB/s.
 DEVLAB_JUICE_REPOS=(docker.io/bkimminich/juice-shop mirror.gcr.io/bkimminich/juice-shop)
@@ -157,7 +158,8 @@ UNIT
   systemctl daemon-reload || return 1
   systemctl enable --quiet devlab-juice-firewall.service || return 1
   systemctl restart devlab-juice-firewall.service || return 1
-  devlab_guard juice-shop 3000 3000 "$DEVLAB_JUICE_IP"
+  # No requests from other websites either (D59): Juice Shop is open to attacks on purpose.
+  devlab_guard juice-shop 3000 3000 "$DEVLAB_JUICE_IP" "$DEVLAB_GUARD_SAME_ORIGIN"
 }
 
 # devlab_juice_walls: true if Juice Shop runs on its internal network behind the bridge that the
