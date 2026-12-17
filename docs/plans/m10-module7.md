@@ -1,5 +1,7 @@
 # Plan: M10 — Module 7 "Observability" → v0.6
 
+**Done (2026-12-17):** v0.6.0 released (steps 1–8 below). Open for later: the Alertmanager finding of step 8.
+
 Status: **approved by the owner (2026-12-16)**, with D52–D57 as below. The owner said yes to v0.6.0 on
 2026-12-17 ("yes, let's goo").
 
@@ -158,6 +160,9 @@ their owners in `labs-e2e-modules.py`.
    refuse a foreign `Origin`. By hand with the packaged 0.6.0 app image (own data folder, its CLI, a new VM
    `devlab-mon`): doctor all OK; **7.5** start 1126 s (creates `mon`) → 1/9 → solved → 9/9 → reset 76 s → 1/9;
    **7.7** start 112 s → 6/11 → solved → 11/11 → reset 123 s → 6/11.
+   *Released (2026-12-17):* tag `v0.6.0` → `release.yml` built, smoke-tested and published all eight
+   packages and `SHA256SUMS`; the downloaded files all match it, and the Windows zip starts, says
+   0.6.0 and lists 52 labs.
 
 Each lab step ends as in Module 5: solved twice, every tutorial command run as `learner`, likely wrong
 solutions tried, the check killed half way; and, new, `tester` and `code-reviewer` before the merge.
