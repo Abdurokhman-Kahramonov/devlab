@@ -17,8 +17,9 @@ if [ -e "$STOPPED" ]; then
   rm -f "$STOPPED"
 fi
 
+# "static" (no [Install] section) and "transient" (systemd-run) also exit 0 for is-enabled, but never start at boot.
 check "node_exporter runs as a service, and starts at boot" \
-  'systemctl is-active node_exporter && systemctl is-enabled node_exporter'
+  'systemctl is-active node_exporter && test "$(systemctl is-enabled node_exporter)" = enabled'
 check "it has its own user: node_exporter, a system user" '
   pid=$(systemctl show -p MainPID --value node_exporter) && test "$pid" -gt 0 &&
   test "$(ps -o user:32= -p "$pid" | tr -d " ")" = node_exporter && test "$(id -u node_exporter)" -lt 1000'
@@ -61,7 +62,12 @@ export MEMORY RATE STATUS
 # Some more requests than usual, a different number each time. Customers come at a steady pace, and
 # without this, "the last 5 minutes" would give the same as "the last minute".
 if up shop &>/dev/null; then
-  for _ in $(seq $((RANDOM % 100 + 100))); do curl -s -m 5 -o /dev/null http://127.0.0.1:8080/api/products/1; done
+  # At most 40 s, also when the shop hangs.
+  end=$((SECONDS + 40))
+  for _ in $(seq $((RANDOM % 100 + 100))); do
+    [ "$SECONDS" -lt "$end" ] || break
+    curl -s -m 5 -o /dev/null http://127.0.0.1:8080/api/products/1
+  done
   sleep 14
 fi
 # Right after a start (also the one at the end of the last check) there are no numbers yet.
@@ -76,7 +82,7 @@ for f in memory rate status; do
   if [ ! -s "$ANSWERS/$f.promql" ]; then info "There is no query in ~/answers/$f.promql yet."; fi
 done
 check "memory.promql: the available memory in percent" \
-  'same memory.promql "$MEMORY"'
+  'grep -q node_memory "$ANSWERS/memory.promql" && same memory.promql "$MEMORY"'
 check "rate.promql: the shop's requests per second, as one number" \
   'same rate.promql "$RATE"'
 check "status.promql: requests per second for each status" \

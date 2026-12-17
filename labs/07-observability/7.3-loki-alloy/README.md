@@ -18,7 +18,7 @@ On this VM, two programs are installed for that, both as services:
    - the file **`/var/log/nginx/shop.log`**, with the label `app="nginx"`.
 
    Send the lines as they are. Nothing that is different in every request may become a label: no request
-   id, no path, no time.
+   id, no path, no time, no duration.
 2. Answer two questions with **LogQL**, Loki's language:
    - Customers keep following a link to a product that doesn't exist any more (status **404**). Write its
      number to `~/answers/missing.txt`.
@@ -28,7 +28,9 @@ On this VM, two programs are installed for that, both as services:
 ## Done when
 - A request that the check sends is in Loki within 30 seconds: from `shop` and from `nginx`, with the same id.
 - `{app="shop", level="WARN"}` finds the warnings.
-- No label has request ids, paths or other values that never end.
+- The lines arrive as the shop wrote them: `| json` still finds their fields.
+- No label has request ids, paths, durations or other values that never end.
+- Only the shop's part of the journal goes to Loki, and `app` is only `shop` or `nginx`.
 - Alloy starts at boot; after a restart it goes on, and no line is there twice.
 - Both answers are right. The check runs your query.
 

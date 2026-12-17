@@ -26,7 +26,8 @@ export -f loki once
 # Right after a start of the VM, both need a moment.
 devlab_wait_shop 60 >/dev/null 2>&1
 retry "Loki answers" 40 'curl -fs -m 10 "$DEVLAB_LOKI_URL/ready"'
-check "Alloy runs, and starts at boot" 'systemctl is-active alloy && systemctl is-enabled alloy'
+# "static" and "transient" also exit 0 for is-enabled, but never start at boot.
+check "Alloy runs, and starts at boot" 'systemctl is-active alloy && test "$(systemctl is-enabled alloy)" = enabled'
 
 # Only streams with lines from now on count: those of an earlier try stay in Loki.
 START=$(($(date +%s) - 2))
@@ -46,9 +47,9 @@ check "the lines are as the shop wrote them: {app=\"shop\"} | json | path=\"/api
 # The streams, without the tutorial's.
 SERIES=$(curl -sG -m 20 "$LOKI/series" --data-urlencode "start=$START" 2>/dev/null | jq -c '.data |= map(select(.app != "tea"))')
 export SERIES
-check "no label has values that never end (request id, path, time, status per request)" '
+check "no label has values that never end (request id, path, time, duration)" '
   jq -e "(.data | length) > 0 and (.data | length) <= 25 and all(.data[]; (keys
-    | map(ascii_downcase | gsub(\"[^a-z]\"; \"\")) | any(.[]; . == \"requestid\" or . == \"id\" or . == \"path\" or . == \"time\" or . == \"timestamp\" or . == \"durationms\" or . == \"seconds\")) | not)
+    | map(ascii_downcase | gsub(\"[^a-z]\"; \"\")) | any(.[]; . == \"requestid\" or . == \"id\" or . == \"path\" or . == \"time\" or . == \"timestamp\" or . == \"durationms\" or . == \"duration\" or . == \"ms\" or . == \"latency\" or . == \"seconds\")) | not)
     and all(.data[]; del(.filename) | all(.[]; startswith(\"/\") | not))" <<<"$SERIES"'
 # A restart: goes on where it was.
 systemctl try-restart alloy
