@@ -51,9 +51,15 @@ labels() {
 }
 SHOP=$(labels 'up{job="shop"}') NODE=$(labels 'up{job="node"}')
 DISK=$(labels 'node_filesystem_avail_bytes{mountpoint="/"}')
-OK_SERIES=$(labels 'http_server_requests_seconds_count{job="shop",status="200"}')
-BAD_SERIES=${OK_SERIES//'status="200"'/'status="500"'}
-export SHOP NODE DISK OK_SERIES BAD_SERIES
+# Requests to the shop's API: answered, failed (5xx, SERVER_ERROR) and not found (404, CLIENT_ERROR).
+# Rules that count by status, by outcome or only /api all see the same.
+OK_SERIES=$(labels 'http_server_requests_seconds_count{job="shop",status="200",uri=~"/api.*"}')
+if [ "$OK_SERIES" = "{}" ]; then OK_SERIES=$(labels 'http_server_requests_seconds_count{job="shop",status="200"}'); fi
+BAD_SERIES=${OK_SERIES//'status="200"'/'status="500"'} BAD_SERIES=${BAD_SERIES//'outcome="SUCCESS"'/'outcome="SERVER_ERROR"'}
+LOST_SERIES=${OK_SERIES//'status="200"'/'status="404"'} LOST_SERIES=${LOST_SERIES//'outcome="SUCCESS"'/'outcome="CLIENT_ERROR"'}
+# Another file system, nearly full: only / counts.
+BOOT=${DISK//'mountpoint="/"'/'mountpoint="/boot"'}
+export SHOP NODE DISK BOOT OK_SERIES BAD_SERIES LOST_SERIES
 
 # made_up <alert> <second>:<0|1>[,...] <series> <values> [...]: with these numbers (one every 5 s),
 # does the alert fire (1) or not (0) at that time?
@@ -77,13 +83,15 @@ check "made-up numbers: shop is down, and ShopDown fires after 15 seconds" \
   'made_up ShopDown 25:0,40:0,55:1,100:1 "up$SHOP" "1x5 0x20" "up$NODE" "1x40"'
 check "made-up numbers: only the server's own numbers are missing, and ShopDown is silent" \
   'rule ShopDown true && made_up ShopDown 60:0,100:0 "up$SHOP" "1x40" "up$NODE" "1x5 0x20"'
-check "made-up numbers: 5 % errors are no alarm, 30 % are" '
+check "made-up numbers: 8 % errors (and 20 % not found) are no alarm, 12 % errors are" '
   rule ShopErrors true &&
-  made_up ShopErrors 60:0,100:0 "http_server_requests_seconds_count$OK_SERIES" "0+95x40" "http_server_requests_seconds_count$BAD_SERIES" "0+5x40" "up$SHOP" "1x40" &&
-  made_up ShopErrors 100:1 "http_server_requests_seconds_count$OK_SERIES" "0+70x40" "http_server_requests_seconds_count$BAD_SERIES" "0+30x40" "up$SHOP" "1x40"'
+  made_up ShopErrors 60:0,100:0 "http_server_requests_seconds_count$OK_SERIES" "0+72x40" "http_server_requests_seconds_count$BAD_SERIES" "0+8x40" \
+    "http_server_requests_seconds_count$LOST_SERIES" "0+20x40" "up$SHOP" "1x40" &&
+  made_up ShopErrors 100:1 "http_server_requests_seconds_count$OK_SERIES" "0+88x40" "http_server_requests_seconds_count$BAD_SERIES" "0+12x40" "up$SHOP" "1x40"'
 check "made-up numbers: 12 % of the disk available is no alarm, 8 % is" '
   rule DiskAlmostFull true &&
-  made_up DiskAlmostFull 60:0,100:0 "node_filesystem_avail_bytes$DISK" "12x40" "node_filesystem_free_bytes$DISK" "13x40" "node_filesystem_size_bytes$DISK" "100x40" &&
+  made_up DiskAlmostFull 60:0,100:0 "node_filesystem_avail_bytes$DISK" "12x40" "node_filesystem_free_bytes$DISK" "13x40" "node_filesystem_size_bytes$DISK" "100x40" \
+    "node_filesystem_avail_bytes$BOOT" "5x40" "node_filesystem_free_bytes$BOOT" "5x40" "node_filesystem_size_bytes$BOOT" "100x40" &&
   made_up DiskAlmostFull 60:1 "node_filesystem_avail_bytes$DISK" "8x40" "node_filesystem_free_bytes$DISK" "13x40" "node_filesystem_size_bytes$DISK" "100x40"'
 
 # --- Alertmanager -----------------------------------------------------------------------------
@@ -100,7 +108,8 @@ jq -n --arg run "$RUN" --arg end "$(date -u -d '+40 seconds' +%FT%TZ)" '
 # Errors in shop start now too, so that the check doesn't wait twice.
 BAD_SINCE=$(date +%s.%N)
 export BAD_SINCE
-devlab_mon_chaos 'errors?percent=50'
+devlab_mon_chaos 'errors?percent=50' ||
+  info "The check couldn't make errors in the shop. That isn't your mistake: run the check again."
 
 # messages <jq condition>: is there a message since the start of this check that fits?
 messages() { jq -se --argjson since "$SINCE" "any(.[]; .at > \$since and ($1))" "$MESSAGES"; }

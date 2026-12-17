@@ -36,7 +36,7 @@ The shop's numbers: `http_server_requests_seconds_count` (a counter, with the la
 ## Done when
 - The running Grafana shows the dashboard `Shop` **from your files**.
 - A second, empty Grafana that gets only your files shows the same dashboard. (The check starts one.)
-- Each panel shows the right number. The check makes the shop slow and faulty for a moment and compares.
+- Each panel shows the right number, with the right unit (percent, time, bytes). The check makes the shop slow and faulty for a moment and compares.
   That takes about a minute.
 
 ## Commands you'll use

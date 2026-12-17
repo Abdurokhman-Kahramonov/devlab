@@ -62,6 +62,12 @@ check "and the dashboard Shop" 'test -n "$DASHBOARD"'
 
 SOURCES=$(curl -s -m 10 -u "$LOGIN" "$NEW/api/datasources")
 export SOURCES
+# A data source clicked together in the UI gets a random uid: a fresh Grafana doesn't know it.
+UNKNOWN=$(jq -r --argjson s "${SOURCES:-[]}" '[.dashboard | .. | objects | .datasource? | objects | .uid // empty
+  | select(startswith("$") | not)] - [$s[]?.uid] | unique | join(", ")' <<<"${DASHBOARD:-null}" 2>/dev/null)
+if [ -n "$UNKNOWN" ]; then
+  info "Your panels use a data source with the uid $UNKNOWN, which your files don't make. Give the data source a fixed uid: in its file."
+fi
 
 # panel <title>: the only panel with this title, wherever it is (also inside a row).
 panel() {
@@ -117,7 +123,9 @@ check "the units: percent, time, bytes" '
 # Slow answers, errors and more requests than usual, a different number each time: the four numbers are
 # then easy to tell from similar ones, such as those of the last five minutes.
 if [ -n "$DASHBOARD" ]; then
-  devlab_mon_chaos 'slow?ms=120' && sleep 8 && devlab_mon_chaos 'errors?percent=30'
+  if ! { devlab_mon_chaos 'slow?ms=120' && sleep 8 && devlab_mon_chaos 'errors?percent=30'; }; then
+    info "The check couldn't make the shop slow and faulty. That isn't your mistake: run the check again."
+  fi
   seq $((RANDOM % 100 + 100)) | xargs -P 10 -I{} curl -s -m 5 -o /dev/null http://127.0.0.1:8080/api/products/1
   sleep 14
 fi

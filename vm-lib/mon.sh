@@ -638,8 +638,15 @@ devlab_mon_chaos_off() { curl -fsS -m 5 -o /dev/null -X POST http://127.0.0.1:80
 # devlab_mon_chaos <path and query>: a fault in shop, such as errors?percent=30. It ends with
 # devlab_mon_chaos_off, or by itself after four minutes: so also when a check is killed.
 devlab_mon_chaos() {
-  systemctl stop devlab-chaos-off.timer 2>/dev/null
-  systemd-run --quiet --collect --unit=devlab-chaos-off --on-active=240 \
-    curl -fsS -m 5 -o /dev/null -X POST http://127.0.0.1:8080/chaos/reset || return 1
+  local try
+  systemctl stop devlab-chaos-off.timer devlab-chaos-off.service 2>/dev/null
+  # A timer that was just stopped may still be loaded for a moment: then systemd-run refuses the name.
+  for try in 1 2 3 4 5; do
+    systemd-run --quiet --collect --unit=devlab-chaos-off --on-active=240 \
+      curl -fsS -m 5 -o /dev/null -X POST http://127.0.0.1:8080/chaos/reset 2>/dev/null && break
+    [ "$try" = 5 ] && return 1
+    systemctl reset-failed devlab-chaos-off.timer devlab-chaos-off.service 2>/dev/null
+    sleep 1
+  done
   curl -fsS -m 5 -o /dev/null -X POST "http://127.0.0.1:8080/chaos/$1"
 }
