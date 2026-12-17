@@ -101,23 +101,23 @@ confirms the targets in every lab PR, and `tester` greps the lab's files for sca
 *Instead:* a technical block of all outbound traffic from lab VMs: breaks `apt`, Gitea's registry and the
 tutorials; a learner with `sudo` could lift it anyway.
 
-**D64 — D24, root login: defer.** **Owner decision** (it is the security model). Options:
-(a) **keep root login by key only** (`prohibit-password`), as today; Module 8's READMEs and the audit boss
-name it as the one accepted exception and say why; re-open before v1.0. (b) devlab logs in as its own user
+**D64 — D24, root login: defer.** *Decided by the owner (2026-12-17):* **keep root login by key only**
+(`prohibit-password`), as today; Module 8's READMEs and the audit boss name it as the one accepted exception
+and say why; re-open before v1.0. *Instead:* (b) devlab logs in as its own user
 `devlab` with a key and passwordless `sudo`, root login off: the lessons can say `PermitRootLogin no`
 without an exception, but `RemoteExec`, setup/check and every VM's base cloud-init change, every existing VM
 must be recreated, and a learner who breaks `sudoers` locks devlab out just as before; about the same
 security in the VM. (c) devlab uses `learner` + `sudo`: mixes devlab's actions with the learner's account,
-which the learner can change. **Recommended: (a)**: (b) is a big change for little gain inside a throwaway
-VM, and it doesn't belong in a content milestone.
+which the learner can change. (b) is a big change for little gain inside a throwaway VM, and it doesn't
+belong in a content milestone.
 
 **D65 — Existing `ci` VMs.** 8.5–8.7 need Trivy, its database, gitleaks, SOPS and age on `ci`. New `ci`
 VMs get them in `ci-cloud-init.yaml`. A `ci` VM made by 0.5/0.6 doesn't have them in `clean`, so its setup
 downloads the pinned files (~0.2 GB) at every Start and Reset and the log says: "This ci VM was made by an
 older devlab; delete it once (Settings → delete all devlab VMs) to make Start fast." The same for the apt
-packages on Module 2's VMs (small). *Instead:* a `revision` in `vms/*.yaml` that makes Start recreate an
+packages on Module 2's VMs (small). *Decided by the owner (2026-12-17).* *Instead:* a `revision` in `vms/*.yaml` that makes Start recreate an
 older VM: fixes this for good (and D51's leftover), but it is an engine change and deletes a VM without
-asking. Open question for the owner.
+asking.
 
 **D66 — How Module 8 checks prove it.** By result, as D48/D56: the check attacks from another lab VM (scan,
 connect, injection payloads, failed logins) and expects to fail; it uses its own commits and pull requests
@@ -204,7 +204,7 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    (b) offline scans give the same result twice and with no network; (c) the planted old base image has
    HIGH/CRITICAL findings with a fix, the clean image none; (d) WireGuard works on HCS and QEMU kernels;
    (e) fail2ban's sshd filter on Ubuntu 24.04 (journal) catches the check's failed logins; (f) setup time on an
-   old `ci` VM (D65). *Stop and ask again* if an older database digest can't be fetched (D61).
+   old `ci` VM (D65); (g) `ci`'s memory while Trivy scans, with Gitea, the runner and the cluster running. *Stop and ask again* if an older database digest can't be fetched (D61).
 4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
 5. **Labs 8.3, 8.4.**
 6. **Labs 8.5, 8.6.**
@@ -218,11 +218,19 @@ Each lab step ends as in Module 7: solved twice, every tutorial command run as `
 tried (each fails only its own lines), the check killed half way and run again, setup on a solved VM;
 `tester` and `code-reviewer` before the merge; `security-reviewer` for 8.2, 8.3, 8.4, 8.8 and the steps 2–3.
 
-## Risks / open questions for the owner
-1. **D64 (D24):** keep root login by key and defer (recommended), or move devlab to its own user now?
-2. **D65:** accept slow Starts on old `ci` VMs with a hint, or add a VM `revision` to the engine?
-3. **TLS/HTTPS is taught nowhere yet** (no lab uses certificates). Add a ninth lab "HTTPS with your own CA" on
-   `lb`, or leave it to the Capstone? This plan keeps eight.
+## Risks
+Answered by the owner (2026-12-17): D64 keep root login by key; D65 slow Starts with a hint; TLS/HTTPS is
+left to the Capstone (no lab here uses certificates), so the module keeps eight labs.
+
+1. **8.3: the CTF key is in the container's environment**, so a learner with `sudo` can read it with
+   `docker inspect` and make every flag. Accepted: the learner owns the VM and only cheats themselves; the
+   check is there to show progress, not to stop a determined learner.
+2. **8.3: Juice Shop's own categories are not OWASP Top 10:2025** (Confidential Document is "Sensitive Data
+   Exposure" there). The README lists the five challenges by name, the tutorial teaches the 2025 category of
+   each, and the check accepts the 2025 category and Juice Shop's own name for it.
+3. **8.1: boot order.** If PostgreSQL starts before `wg0` exists, it can't listen on the tunnel address. The
+   tutorial shows the fix (`After=`/`Requires=wg-quick@wg0` for PostgreSQL), a hint repeats it, and the
+   spike of step 4 reboots db once to see what the check must test.
 4. **Trivy's database** may not keep old digests (D61); then the fallback is the database of the VM's creation
    day, frozen in `clean`, and the nightly run can change when a new VM is made.
 5. **Juice Shop** comes from Docker Hub only (anonymous limit; not an official image, so no ECR copy); its
