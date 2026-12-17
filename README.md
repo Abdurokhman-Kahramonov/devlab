@@ -177,15 +177,15 @@ devlab                                                      # opens devlab in yo
 1. Open devlab. It checks your computer first (Multipass, memory, disk); if something is missing,
    the **Setup** page tells you how to fix it.
 2. The course map shows your next lab at the top. Click **Start with the lesson** to open
-   **1.1 Find your way around the shell**.
+   **1.1 Find your way around the shell** (later the button says **Continue the lesson**).
 3. Click **Start machine** at the top. The first start downloads the Ubuntu image and creates the
    VM `lab1`: this takes a few minutes once, later starts are much faster.
 4. **Learn:** go through the short steps. **Run it** types a step's command into the terminal for
    you, and a quick question now and then checks that it made sense.
 5. **Practice:** the task, and what "done" means. Do it in the terminal. Stuck? The hints open one
    at a time.
-6. Click **Check**. Each requirement gets a ✓ or a ✗ with what is still wrong. Fix it and check
-   again.
+6. Click **Check**. Each requirement gets a ✓ or a ✗, and a note says what is still missing. Fix
+   it and check again.
 7. Messed something up? **Reset** gives you a clean VM with the lab set up again.
 
 Your progress is saved. The course map always offers the lab you were on, and where you stopped.
