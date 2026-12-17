@@ -1,7 +1,10 @@
 #cloud-config
 # Module 2 database VM (db): pre-download PostgreSQL into apt's cache, without installing it, so it
-# is part of the `clean` snapshot (decision D21).
+# is part of the `clean` snapshot (decision D21). Also Module 8's packages (8.1, 8.8: nmap, fail2ban,
+# wireguard-tools; vm-lib/sectools.sh).
 runcmd:
   - - bash
     - -c
-    - source /opt/devlab/lib/apt.sh && devlab_apt_cache postgresql
+    - >-
+      source /opt/devlab/lib/apt.sh && devlab_apt_cache postgresql &&
+      source /opt/devlab/lib/sectools.sh && devlab_sectools_cache

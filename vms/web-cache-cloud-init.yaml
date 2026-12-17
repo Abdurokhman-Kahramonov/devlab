@@ -4,6 +4,7 @@
 # base-cloud-init.yaml; runcmd runs after the base packages, and Start waits for it to finish.
 # The released shop.jar is cached too, so 2.2, 2.7 and 2.12 don't download it at every Reset (D41).
 # gunicorn: the command (it pulls in python3-gunicorn). postgresql-client: psql for 2.7.
+# Module 8's packages too (8.1, 8.2, 8.8: nmap, fail2ban, wireguard-tools; vm-lib/sectools.sh).
 runcmd:
   - - bash
     - -c
@@ -13,4 +14,6 @@ runcmd:
       postgresql-client &&
       source /opt/devlab/lib/shop.sh &&
       install -d -m 755 /var/cache/devlab &&
-      devlab_fetch_shop_jar "$DEVLAB_SHOP_CACHE"
+      devlab_fetch_shop_jar "$DEVLAB_SHOP_CACHE" &&
+      source /opt/devlab/lib/sectools.sh &&
+      devlab_sectools_cache

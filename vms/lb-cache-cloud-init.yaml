@@ -1,7 +1,10 @@
 #cloud-config
 # Module 2 load balancer / DNS VM (lb): pre-download the packages its labs install into apt's
-# cache, without installing them, so they are part of the `clean` snapshot (decision D21).
+# cache, without installing them, so they are part of the `clean` snapshot (decision D21). Also
+# Module 8's packages (8.1, 8.2, 8.8: nmap, fail2ban, wireguard-tools; vm-lib/sectools.sh).
 runcmd:
   - - bash
     - -c
-    - source /opt/devlab/lib/apt.sh && devlab_apt_cache nginx dnsmasq
+    - >-
+      source /opt/devlab/lib/apt.sh && devlab_apt_cache nginx dnsmasq &&
+      source /opt/devlab/lib/sectools.sh && devlab_sectools_cache
