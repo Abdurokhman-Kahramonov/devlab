@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Lab 7.4 check. Commands are single-quoted on purpose (they run later, in check()).
 # The learner's queries are compared with the check's own, at the same moment.
-# shellcheck disable=SC2016
+# The queries in variables are PromQL: their quotes are meant literally (SC2089, SC2090).
+# shellcheck disable=SC2016,SC2089,SC2090
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
