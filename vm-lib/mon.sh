@@ -529,6 +529,14 @@ devlab_mon_empty_journal() {
 devlab_mon_reset() {
   local name
   devlab_mon_stop
+  # What 7.7 adds: a report that locks a table, a backup, and the network of a server that is gone.
+  # One by one: a unit the learner deleted would make one call fail for all of them.
+  for name in nightly-report.timer nightly-report.service backup.service devlab-shop2net.service; do
+    systemctl disable --now "$name" >/dev/null 2>&1 || systemctl stop "$name" >/dev/null 2>&1 || true
+  done
+  ip link delete shop2net >/dev/null 2>&1 || true
+  rm -rf /etc/systemd/system/{nightly-report.timer,nightly-report.service,backup.service,devlab-shop2net.service}{,.d}
+  rm -f /etc/postgresql/*/main/conf.d/devlab-*.conf
   systemctl stop shop nginx >/dev/null 2>&1 || true
   for name in "${DEVLAB_MON_SERVICES[@]}" shop nginx postgresql; do
     # Also a masked unit, and a full copy of a package's unit.
@@ -555,6 +563,10 @@ devlab_mon_reset() {
   devlab_mon_shop_config || return 1
   devlab_mon_shop_start || return 1
   : >/var/log/nginx/shop.log
+  : >/var/log/nginx/error.log
+  truncate -c -s 0 /var/log/postgresql/*.log
+  rm -f /usr/local/bin/{backup,nightly-report}
+  rm -rf /var/lib/devlab/7.7-api-is-slow
   rm -rf /home/learner/answers /home/learner/practice
   install -d -o learner -g learner -m 755 /home/learner/answers
 }

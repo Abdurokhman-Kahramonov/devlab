@@ -1,0 +1,63 @@
+// Alloy reads this file at its start and after `sudo systemctl reload alloy`.
+logging {
+  level = "warn"
+}
+
+// shop writes JSON; its level is a label.
+loki.source.journal "shop" {
+  matches    = "_SYSTEMD_UNIT=shop.service"
+  labels     = { app = "shop" }
+  forward_to = [loki.process.shop.receiver]
+}
+
+loki.process "shop" {
+  stage.json {
+    expressions = { level = "log.level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+// The other programs on this server.
+loki.source.journal "report" {
+  matches    = "_SYSTEMD_UNIT=nightly-report.service"
+  labels     = { app = "nightly-report" }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.source.journal "backup" {
+  matches    = "_SYSTEMD_UNIT=backup.service"
+  labels     = { app = "backup" }
+  forward_to = [loki.write.local.receiver]
+}
+
+// PostgreSQL: what took long, and why.
+local.file_match "postgres" {
+  path_targets = [{ __path__ = "/var/log/postgresql/*.log", app = "postgres" }]
+}
+
+loki.source.file "postgres" {
+  targets    = local.file_match.postgres.targets
+  forward_to = [loki.write.local.receiver]
+}
+
+// nginx: one line per request, and its complaints.
+local.file_match "nginx" {
+  path_targets = [
+    { __path__ = "/var/log/nginx/shop.log", app = "nginx" },
+    { __path__ = "/var/log/nginx/error.log", app = "nginx-errors" },
+  ]
+}
+
+loki.source.file "nginx" {
+  targets    = local.file_match.nginx.targets
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}

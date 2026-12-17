@@ -1,0 +1,9 @@
+[Unit]
+Description=Every night at 03:00: the report for the accountants
+
+[Timer]
+OnCalendar=*-*-* *:*:03
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
