@@ -1,0 +1,30 @@
+id: 7.5-grafana-dashboard
+module: 7
+order: 5
+title:
+  en: A dashboard that survives
+  uz: Yo'qolmaydigan dashboard
+difficulty: medium
+minutes: 50
+requires: [7.4-prometheus]
+profile: standard
+vms: [mon]
+setup:
+  on: mon
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: mon
+  script: check.sh
+  timeoutSeconds: 240
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: "Open Grafana"
+    vm: mon
+    port: 3000
+    path: /dashboards
+  - label: "Open Prometheus"
+    vm: mon
+    port: 9090
+    path: /query
+tags: [grafana, dashboards, provisioning, promql, percentiles]
