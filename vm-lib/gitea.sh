@@ -347,7 +347,8 @@ devlab_ci_provision() {
 }
 
 # devlab_ci_reset: for setup scripts. Gitea, its registry and the runner as they were in `clean`, no
-# namespace left from another lab, and the learner's folders empty.
+# namespace left from another lab, and the learner's folders empty. The runner's home comes back as it
+# was before Module 8's tools: 8.5-8.7 call devlab_sectools_ci (sectools.sh) after it.
 devlab_ci_reset() {
   local ns
   # Only lab 5.5 runs Jenkins, and starts it itself (jenkins.sh).

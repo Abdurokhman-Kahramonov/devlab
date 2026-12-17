@@ -1,7 +1,8 @@
 #cloud-config
 # Module 5 CI/CD VM (ci): Gitea with Gitea Actions and a runner (D43, D46), Docker Engine (D27), Go,
 # a one-node Kubernetes cluster to deploy to (D44), and Jenkins, which only runs in 5.5: all part of
-# the `clean` snapshot. Merged
+# the `clean` snapshot; and Module 8's tools for 8.5-8.7 (Trivy with its pinned database, gitleaks,
+# SOPS, age, 8.5's old base images: vm-lib/sectools.sh, D60, D61). Merged
 # after base-cloud-init.yaml; runcmd runs after the base packages, and Start waits for it. Any
 # failed step fails cloud-init, so a VM never silently lacks a part.
 # HOME: cloud-init's runcmd may not set it, and docker, k3d and kubectl keep their config there.
@@ -12,4 +13,6 @@ runcmd:
       export HOME=/root &&
       source /opt/devlab/lib/jenkins.sh &&
       devlab_ci_provision &&
-      devlab_jenkins_install
+      devlab_jenkins_install &&
+      source /opt/devlab/lib/sectools.sh &&
+      devlab_sectools_ci_provision

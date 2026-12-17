@@ -26,24 +26,34 @@ SHARED = ("vms/", "vm-lib/", "devlab-core/src/main/", "labs/course.yaml",
 # Exceptions: helpers and VMs that only these modules use. The self-test checks that no lab of another
 # module names them. The nightly run tests everything anyway.
 OWNED = {
-    "vm-lib/k8s.sh": ("4", "5", "7"),
+    "vm-lib/k8s.sh": ("4", "5", "7", "8"),
     "vm-lib/guard.sh": ("5", "7", "8"),
-    "vm-lib/gitea.sh": ("5",),
-    "vm-lib/hello-repo.sh": ("5",),
-    "vm-lib/jenkins.sh": ("5",),
+    "vm-lib/gitea.sh": ("5", "8"),
+    "vm-lib/hello-repo.sh": ("5", "8"),
+    "vm-lib/jenkins.sh": ("5", "8"),
     "vm-lib/gitlab.sh": ("5",),
     "vm-lib/mon.sh": ("7",),
     "vm-lib/sec.sh": ("8",),
+    # Module 8's tools on ci (Module 2's VMs get their packages straight from apt, D60).
+    "vm-lib/sectools.sh": ("5", "8"),
     "vms/k8s.yaml": ("4", "7"),
     "vms/k8s-cloud-init.yaml": ("4", "7"),
-    "vms/ci.yaml": ("5",),
-    "vms/ci-cloud-init.yaml": ("5",),
+    "vms/ci.yaml": ("5", "8"),
+    "vms/ci-cloud-init.yaml": ("5", "8"),
     "vms/gitlab.yaml": ("5",),
     "vms/gitlab-cloud-init.yaml": ("5",),
     "vms/mon.yaml": ("7",),
     "vms/mon-cloud-init.yaml": ("7",),
     "vms/sec.yaml": ("8",),
     "vms/sec-cloud-init.yaml": ("8",),
+    # Module 2's VMs, which 8.1, 8.2 and 8.8 use too (web2 only Module 2).
+    "vms/lb.yaml": ("2", "8"),
+    "vms/web1.yaml": ("2", "8"),
+    "vms/web2.yaml": ("2",),
+    "vms/db.yaml": ("2", "8"),
+    "vms/lb-cache-cloud-init.yaml": ("2", "8"),
+    "vms/web-cache-cloud-init.yaml": ("2", "8"),
+    "vms/db-cache-cloud-init.yaml": ("2", "8"),
 }
 
 
@@ -159,6 +169,9 @@ def self_test():
     assert select(five, ["vm-lib/gitea.sh", "labs/05-cicd/5.1-a/check.sh"]) == ["5"]
     assert select(five, ["vm-lib/k8s.sh"]) == ["4", "5"]
     assert select(five, ["vm-lib/gitea.sh", "vm-lib/check.sh"]) == ["1", "4", "5"]
+    eight = [("1", "01-foundation"), ("2", "02-vms"), ("5", "05-cicd"), ("8", "08-security")]
+    assert select(eight, ["vm-lib/sectools.sh"]) == ["5", "8"]
+    assert select(eight, ["vms/web-cache-cloud-init.yaml"]) == ["2", "8"]
     real = course_modules()
     with tempfile.TemporaryDirectory() as fake:  # a shared helper that starts to use an owned one
         for d in ("labs", "vm-lib", "vms"):

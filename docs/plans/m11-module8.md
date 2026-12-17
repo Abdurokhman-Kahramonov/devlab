@@ -77,15 +77,26 @@ checksum file and cosign signature are checked by hand in the bump PR, and devla
 `trivy-action`, `setup-trivy` or the `aquasec/trivy` image. Nothing is downloaded on the computer itself.
 *Instead:* each tool as a Docker image: more Docker Hub pulls, and exactly the path the attack used.
 
-**D61 — Trivy's vulnerability database.** Pinned by digest (the OCI artifact
-`ghcr.io/aquasecurity/trivy-db:2@sha256:…`, `mirror.gcr.io` as fallback for the same digest), downloaded
-once at VM creation into `clean`, and every scan in the labs runs offline (`--skip-db-update
---offline-scan`). So a finding today is the same finding in a month, for the learner and for the nightly
-CI run. It is bumped by PR together with the pinned images and Go, at each module release. Size measured in
-the spike (expected tens of MB compressed). The data comes from many advisories with their own terms;
+**D61 — Trivy's vulnerability database.** Pinned by the SHA-256 of its layer (`db.tar.gz`, the OCI artifact
+`ghcr.io/aquasecurity/trivy-db:2`), with each source's own manifest digest for that build: ghcr.io, then
+`mirror.gcr.io/aquasec/trivy-db` (Trivy's maker pushes the same layer to each registry with `oras push`, which
+gives each its own manifest; step 3). Downloaded once at VM creation into `clean` (155 MB; 2.0 GB unpacked,
+shared read-only by root, `learner` and the runner; only `trivy.db` and `metadata.json` are taken from the archive, as regular files, at most 8 GiB), and every scan in the labs runs offline (`--skip-db-update
+--offline-scan`; `TRIVY_SKIP_DB_UPDATE=true` for logins and the runner, so a plain `trivy image` stays on it
+too). So a finding today is the same finding in a month, for the learner and for the nightly CI run. It is
+bumped by PR together with the pinned images and Go, at each module release. Only if every source answers
+the pinned manifest with HTTP 404 or `MANIFEST_UNKNOWN` (risk 4; any other failure, such as no answer, a crawl,
+429 or 5xx, takes nothing, and 8.5–8.7's Start tries the pinned build again), the newest build (tag `2`) of
+the same sources is taken, refused if its `org.opencontainers.image.created` is missing or older than the
+pinned build (no rollback; Trivy's maker's workflow always writes it), checked for its media type and its
+single layer, logged loudly and stamped "unpinned" with the day; it stays frozen in
+`clean` (`devlab_trivy_db_state` tells setups and checks), and the self-test then only asks that the planted
+image has findings. No Java database: Trivy would download 1.5 GB of it at the first jar it meets;
+`TRIVY_SKIP_JAVA_DB_UPDATE=true` makes such a scan stop with Trivy's own message instead, and Module 8's
+scan labs use images without Java. The data comes from many advisories with their own terms;
 devlab downloads it from its maker inside the VM and never redistributes it (§4). Checks never count CVEs:
 they use a planted old base image whose old, well-known findings stay in every later database, and compare
-with their own scan on the same database. *Instead:* the database of the day at each Start: ~tens of MB per
+with their own scan on the same database. *Instead:* the database of the day at each Start: 155 MB per
 Start, and the nightly run turns red whenever a new CVE appears in a pinned image.
 
 **D62 — A vulnerable shop, only inside 8.4's VM.** No vulnerable code in `apps/shop` and no new release.
@@ -117,9 +128,13 @@ belong in a content milestone.
 
 **D65 — Existing `ci` VMs.** 8.5–8.7 need Trivy, its database, gitleaks, SOPS and age on `ci`. New `ci`
 VMs get them in `ci-cloud-init.yaml`. A `ci` VM made by 0.5/0.6 doesn't have them in `clean`, so its setup
-downloads the pinned files (~0.2 GB) at every Start and Reset and the log says: "This ci VM was made by an
+downloads the pinned files (~0.3 GB, measured in step 3) at every Start and Reset and the log says: "This ci VM was made by an
 older devlab; delete it once (Settings → delete all devlab VMs) to make Start fast." The same for the apt
-packages on Module 2's VMs (small). *Decided by the owner (2026-12-17).* *Instead:* a `revision` in `vms/*.yaml` that makes Start recreate an
+packages on Module 2's VMs (small). Every bump of D61's database or of the tools makes existing `ci` VMs
+"older" in the same way (~0.3 GB at each Start and Reset of 8.5–8.7 until the VM is deleted): accepted. If
+the downloads fail in `ci`'s first boot, the boot still succeeds (Module 5 doesn't need them) and says so
+in its log; 8.5–8.7's setups (`devlab_sectools_ci`, after `devlab_ci_reset`) download what is missing and
+fail if they can't. *Decided by the owner (2026-12-17).* *Instead:* a `revision` in `vms/*.yaml` that makes Start recreate an
 older VM: fixes this for good (and D51's leftover), but it is an engine change and deletes a VM without
 asking.
 
@@ -140,7 +155,7 @@ back (as 5.x). Text of a file is read only for "this secret is not written here"
 | shop's Maven dependencies | downloaded once by a build in cloud-init (Maven Central) | ~130 MB |
 
 About 0.6 GB once. On `ci` (D65): Trivy, its database, gitleaks, SOPS, `age`, and two pinned old base
-images for 8.5 (~0.2 GB). On `lb`/`web1`/`db`: `nmap`, `fail2ban`, `wireguard-tools` in their apt cache.
+images for 8.5 (~0.3 GB to download; the database is 2 GB on disk; step 3). On `lb`/`web1`/`db`: `nmap`, `fail2ban`, `wireguard-tools` in their apt cache.
 
 ## Labs (refined §13 table)
 
@@ -274,6 +289,63 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    The tool pins go into their own helper, `vm-lib/sectools.sh`, not into `sec.sh`: `sec.sh` is owned by
    module 8 only and pulls in `docker.sh`, `postgres.sh` and the guard, which `ci`'s and Module 2's cloud-init
    don't need; `sectools.sh` gets the owners of the VMs that use it in `labs-e2e-modules.py`.
+
+   **Spike results** (2026-12-17, Windows 11, HCS, the cloud-init of this step rendered as devlab does;
+   VMs `spike-tools` (2 GB, Docker only), `spike-ci` (4 CPU / 4 GB / 25 GB) twice, `spike-web1`, `spike-lb`
+   (2 GB) and `spike-db` (1 GB)). Neither stop condition was hit: older database digests download, and `ci`
+   never ran short of memory.
+
+   | Question | Result |
+   |---|---|
+   | pins | **Trivy 0.77.0** (2026-12-01, immutable release). GHSA-69fq-xp46-6x23 (updated 2026-03-30) names the binary v0.69.4, the Docker Hub images 0.69.5/0.69.6, trivy-action < 0.35.0 and setup-trivy < 0.2.6: not this one; Trivy's later advisories are fixed in ≤ 0.72.0. Inside the VM: the pinned SHA-256 = `trivy_0.77.0_checksums.txt` = GitHub's asset digest, and `cosign verify-blob` (cosign v3.1.6, itself checked by digest) accepts the checksum file's bundle, signed 2026-12-01 10:52 UTC by `aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0`. **gitleaks 8.30.1** (no advisory) and **SOPS 3.13.3** (past every fixed advisory; the open GHSA-jgf3-f6rg-8x3h needs a Vault token, none here): SHA-256 = their checksum files = GitHub's digest; SOPS's checksum file also passes `cosign verify-blob`. amd64 and arm64 pinned; only amd64 run. |
+   | (a) database | Each build of `aquasecurity/trivy-db` is pushed to ghcr.io, Docker Hub and ECR with `oras push`, which puts the time into the manifest: **the same database has a different manifest digest in each registry** (and for the tags `2` and `latest`), but the same layer (`db.tar.gz`). So the pin is the layer's SHA-256 plus each source's manifest digest of that build (read from the build's log; the manifests' `created` 10 s apart). **155 MB** to download, **2.0 GB** unpacked (`trivy.db`). Builds of 2026-11-19, 2026-11-20 and 2026-10-17 (four weeks and two months old): manifest and layer still served by **both** ghcr.io and mirror.gcr.io (141 MB in 30 s / 38 s). Download and install 34 s; a second install does nothing (0 s); a wrong layer pin is refused. The build logs, the only place that lists old digests, are kept 90 days. |
+   | (b) offline, twice | `devlab_trivy_scan` (`--skip-db-update --offline-scan --cache-backend memory --image-src docker`, …) inside `unshare -n` (no network at all): reports of two runs are identical except `CreatedAt` and the random `ReportID`, for all six images tried. The same as the runner user, from its own `~/.cache/trivy/db` link, and in a real Gitea Actions job. |
+   | (c) images | Planted: **`alpine:3.18.0`** (`sha256:02bb6f42…`), a Docker Official Image by index digest from Docker Hub (ECR Public serves the same digest), pulled into `ci`'s Docker in cloud-init: 9 HIGH/CRITICAL with a fix (CVE-2022-48174 busybox CRITICAL, CVE-2023-5363, CVE-2024-6119 OpenSSL, CVE-2025-26519 musl). Second old image for the check's own commit: **`alpine:3.16.0`** (`sha256:686d8c9d…`): 13, six CVEs not in 3.18.0 (CVE-2022-37434 zlib CRITICAL, OpenSSL 1.1 ones), so an ignore list written for the first doesn't hide it. Clean: **`alpine:3.25`** (Module 3's pin): 0, and the database has an `alpine 3.25` bucket, so 0 means something. 3.17.0/3.19.0/3.20.0 also tried (26/6/25). A real pipeline (build `acme/hello`, scan with `--exit-code 1` before any push): `FROM alpine:3.18.0` red with 9 (6 HIGH, 3 CRITICAL), `FROM scratch` (Go 1.26.12 binary) green, 0. The first boot also runs this test offline and fails if it doesn't hold. |
+   | (d) WireGuard | HCS kernel 6.8.0-155-generic, module `wireguard` 1.0.0, `wireguard-tools` installed from the cache: tunnel web1 ↔ lb up, handshake, ping 0.4–1.2 ms, on `eth0` only UDP 51820. After `multipass restart` of lb (new address .88 → .91) `wg-quick@wg0` is back and the handshake comes by itself (lb starts it to web1's unchanged address; web1 roams). **QEMU: not available here** (Multipass on Windows offers HCS/Hyper-V and VirtualBox only); Ubuntu's generic kernel is the same on QEMU, so it is expected to work, untested. |
+   | (e) fail2ban | fail2ban 1.0.2-3ubuntu0.1 from the cache. Ubuntu's `jail.d/defaults-debian.conf` already enables `[sshd]` with `backend = systemd`, and the defaults are 5 tries in 10 minutes, ban 10 minutes. Six logins from lb as unknown users (`ssh -o BatchMode=yes nosuchuserN@web1`, key only, "Permission denied (publickey)"): each counted once ("Invalid user … from"), lb banned at the 5th, 5.7 s after the first (nftables set `addr-set-sshd`); `fail2ban-client set sshd unbanip` lets it in again. Its journal match names `_SYSTEMD_UNIT=sshd.service` (24.04's unit is `ssh.service`) and works through the other match, `_COMM=sshd`. |
+   | (f) older `ci` (D65) | A `ci` made from main ran out of host memory next to the other `spike-ci` (two 4 GB VMs + the computer's own load: the host had 3.7 GB free), so it was deleted and the old state simulated on `spike-ci`: tools, database, links, settings, the three images and `age` (package and cached .deb) removed. `devlab_sectools_ci` then: **209 s, 274 MB received** (one 60 s stall window on Docker Hub, then ECR Public), and the hint "delete it once"; called again: 1 s. So 8.5–8.7's setup timeouts need ≥ 600 s. |
+   | (g) memory | `ci` with Gitea, the runner, Docker and the one-node cluster running: 1.38 GB used, 2.5 GB available. Trivy's peak RSS (`/usr/bin/time -v`, as the runner user): 110–120 MB on the Alpine images, 142 MB on `rancher/k3s` (378 MB, 3.7 s), 176 MB with the secret scanner on `registry:3`; at most 1.44 GB used / at least 2.47 GB available. During the two pipeline runs (Go build, Docker build, scan; sampled every second): at most 1.67 GB used, at least 2.24 GB available. Disk: 7.0 of 24 GB used. |
+   | first boot | A fresh `spike-ci` from the final files: `multipass launch` 1198 s, 1.33 GB received for the whole boot (this step's share ~0.27 GB and ~3.5 min, as in (f)), cloud-init `done`, its self-test "alpine:3.18.0 9, alpine:3.25 0". After stop, snapshot `clean`, start (as devlab does): Gitea, runner, Docker up, the runner has the three settings, everything ready, offline scans 9 / 13 / 0, and `learner`'s own `trivy image --skip-db-update --offline-scan` works from its link. (A first `spike-ci` failed its first boot at the self-test: `alpine:3.25` was missing, see change (3).) |
+   | Module 2 VMs | web1, lb and db (db on the lite size, 1 CPU / 1 GB) boot with `nmap`, `fail2ban`, `wireguard-tools` in the cache, not installed (their share of the cache ~10 MB); first boot 69–119 s. |
+
+   Changes against the plan: (1) **The database's fallback is not "the same digest"** (see (a)): each source has its own manifest digest; the layer's SHA-256 is the pin that counts and is the same from both. mirror.gcr.io/aquasec/trivy-db is Google's mirror of Docker Hub's copy and Trivy's own first source; D61 already names it, so D67 isn't needed for it. (2) **Sizes**: the database is 155 MB, not tens of MB, and 2.0 GB on disk; an older `ci` downloads ~0.3 GB at each Start/Reset, not ~0.2 GB (D65's numbers corrected). (3) `alpine:3.25` is pulled into `ci`'s Docker too: the cluster's image setup takes its local copy away after pushing it to the cluster's registry. (4) Trivy's telemetry and version check and SOPS's version check are turned off (`/etc/environment` and a drop-in for the runner, which jobs inherit): project.md §1 says no telemetry, as `mon.sh` does for Grafana and Loki. (5) The database is shared read-only (`/var/cache/devlab/trivy/db`, linked into `~/.cache/trivy/db` of root, `learner` and `gitea-runner`; Trivy opens it read-only), so the 2 GB are on disk once; checks use `devlab_trivy_scan`, which writes nothing. (6) Owners in `labs-e2e-modules.py`: `sectools.sh` 5, 8 (after the review Module 2's cache files list the three packages in their own `devlab_apt_cache` call and don't use it); Module 2's VM and cache files 2, 8 (web2 2); `ci`'s files and everything its cloud-init sources (`jenkins.sh`, `hello-repo.sh`, `gitea.sh`, `k8s.sh`) get 8, because the self-test requires a file's owners to cover everything it uses. For step 4: fail2ban's defaults already equal 8.2's "5 tries, 10 minutes", so 8.2 should ask for other numbers (and `ignoreip`), or its check proves nothing about the learner's settings.
+
+   After the reviews (code-reviewer, security-reviewer, tester): `ci`'s first boot no longer fails when the
+   tools can't be had (Module 5 doesn't need them; logged, and 8.5–8.7's setup downloads them, strictly); the
+   database falls back to tag `2` when the pinned build is gone (D61, risk 4); `TRIVY_SKIP_DB_UPDATE` and
+   `TRIVY_SKIP_JAVA_DB_UPDATE` join the settings for logins and the runner, and `metadata.json` gets its
+   `DownloadedAt`; database downloads give up on a crawling or silent source (docker.sh's 5 MiB in 60 s, one
+   retry within 2 minutes; manifests at most 64 KiB, the layer at most its own size); the links into users'
+   homes are made as the user; temporary folders are cleaned by traps and swept at the next run. Tested on
+   `spike-ci` from `clean` (2026-12-18): the upgrade from step 3's `clean` (2 s; the runner restarts once
+   for its new settings); with the network up, `learner`'s plain `trivy image -q --scanners vuln
+   alpine:3.18.0` and the same in the runner's environment make **no** network connection (`strace`: 0 inet
+   `connect`, only Docker's socket) and use the pinned database; before this round such a plain scan saw
+   `DownloadedAt` empty, called the database "may be corrupted" and replaced the learner's link with a fresh
+   download from mirror.gcr.io. An image with `jenkins.war`: the plain scan and `devlab_trivy_scan` stop with
+   "Unable to initialize the Java DB … '--skip-java-db-update' cannot be specified on the first run", no
+   download, no connection. Both pinned manifests made wrong: ghcr 404, mirror.gcr.io 429 (three tries), then
+   tag `2` from ghcr in 39 s, stamped "unpinned 2026-12-17 …", ready, self-test 9 / 0, and `devlab_sectools_ci`
+   says so. A wrong Trivy SHA-256: the first-boot function returns 0 inside `set -e` with its warning,
+   `devlab_sectools_ci` returns 1. The runner's `~/.cache/trivy` and `learner`'s `~/.cache` replaced by links to
+   root-owned folders: both folders untouched, both users get real folders with the link. `kill -KILL` during
+   the database download leaves a 75 MB temporary folder, which the next run sweeps; `kill -TERM` leaves
+   nothing. `trivy.db` removed: not ready, repaired in 27 s. ghcr dropped: on to mirror.gcr.io after one 20 s
+   connect timeout (46 s in all); ghcr's blob CDN at 80% packet loss: "Operation too slow" twice, on to the
+   mirror after 149 s (176 s in all). A second `devlab_sectools_ci`: 1 s.
+
+   Last review round (2026-12-18, `spike-ci` from `clean`): the fallback needs a 404 or `MANIFEST_UNKNOWN`
+   from every source (both sources answer an unknown digest that way). Both pinned manifests 404: tag `2`
+   taken (ghcr's build of 19:43, 87 s), stamped unpinned. ghcr answering 503, or black-holed, with the mirror
+   404: nothing taken, state missing, rc 1. ghcr black-holed with the mirror serving the pin: pinned (63 s).
+   Tag `2` older than the reference (reference moved to 2026-12-18): both refused, rc 1; a manifest without the
+   date or with a bad one: refused. Crafted archives (served through a stand-in fetch): `trivy.db` as a
+   symlink to a root file, as a hardlink, twice, as a folder, and above the cap: all refused, no leftovers,
+   the link's target untouched. The settings are written before any download: with the database failing in
+   the first-boot function, `/etc/environment` and the runner (after its restart) still have all five, and a
+   plain `trivy image` stops with "--skip-db-update cannot be specified on the first run" instead of
+   downloading. Repair at a lab's Start: 89 s; then 1 s, and a third run changes no file. A failing self-test
+   at a lab's Start says "devlab's own test of Trivy failed on this VM …; please report it."
 4. **Labs 8.1, 8.2** + `course.yaml` module 8. Then measure the labs-e2e time of the job.
 5. **Labs 8.3, 8.4.** 8.4: build the **patched** source offline again (as `learner`, `unshare -n`; step 2
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.
@@ -305,7 +377,9 @@ left to the Capstone (no lab here uses certificates), so the module keeps eight 
    tutorial shows the fix (`After=`/`Requires=wg-quick@wg0` for PostgreSQL), a hint repeats it, and the
    spike of step 4 reboots db once to see what the check must test.
 4. **Trivy's database** may not keep old digests (D61); then the fallback is the database of the VM's creation
-   day, frozen in `clean`, and the nightly run can change when a new VM is made.
+   day (tag `2`, stamped "unpinned"), frozen in `clean`, and the nightly run can change when a new VM is
+   made. Built in step 3 and tested with both pinned manifests made wrong. Measured 2026-12-17: builds of
+   four weeks and two months before were still served.
 5. **Juice Shop** is not an official image, so no ECR copy; the project publishes it only on Docker Hub
    (anonymous limit). **D67** (owner, 2026-12-17): the same digest from `mirror.gcr.io`, Google's public
    mirror of Docker Hub, as the fallback; bumps read the digest from Docker Hub only. Accepted: Google sees
@@ -315,6 +389,11 @@ left to the Capstone (no lab here uses certificates), so the module keeps eight 
    finding it, proving it and rotating the leaked password.
 7. **arm64:** not tested here (as D25); Juice Shop's image says it has arm64.
 8. **CI time:** close to 60 minutes; step 9 is likely.
+9. **`ci`'s first boot is long:** 1198 s (~20 min) for a fresh `ci` on a good connection in step 3 (1.33 GB;
+   Module 8's share ~0.27 GB and ~3.5 min), against devlab's launch limit of 29 minutes
+   (`multipass launch --timeout`, then up to 30 more minutes for `cloud-init status --wait`). A slow
+   connection may pass the launch limit. No engine change in this module; if it happens in practice, raise
+   the limit (a small Java change) or move parts out of the first boot.
 
 Sources: [Trivy advisory GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23),
 [Aqua on the Trivy attack](https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/),
