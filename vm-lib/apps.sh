@@ -153,16 +153,17 @@ SITE
   systemctl restart nginx
 }
 
-# devlab_apps_extract <release file> <sha256> <dir>: Module 3's source tarballs. Fetches the
+# devlab_apps_extract <release file> <sha256> <dir> [release]: the source tarballs of Module 3 (default
+# release $DEVLAB_APPS3_VERSION) and of later modules (8.4: shop-src of apps-v0.6.0). Fetches the
 # tarball into /var/cache/devlab (kept, so setup run again on the same VM needs no download) and
 # extracts it into <dir>, created if missing. Files are owned by the caller (root); a lab that
 # hands them to the learner chowns <dir> afterwards. Existing files with the same names are
 # overwritten, others are left alone.
 devlab_apps_extract() {
-  local name=$1 sha=$2 dir=$3
-  local tarball=/var/cache/devlab/${name%.tar.gz}-$DEVLAB_APPS3_VERSION.tar.gz
+  local name=$1 sha=$2 dir=$3 release=${4:-$DEVLAB_APPS3_VERSION}
+  local tarball=/var/cache/devlab/${name%.tar.gz}-$release.tar.gz
   install -d -m 755 /var/cache/devlab || return 1
-  devlab_apps_fetch "$name" "$sha" "$tarball" "$DEVLAB_APPS3_VERSION" || return 1
+  devlab_apps_fetch "$name" "$sha" "$tarball" "$release" || return 1
   install -d -m 755 "$dir" || return 1
   tar -xzf "$tarball" -C "$dir" --no-same-owner
 }

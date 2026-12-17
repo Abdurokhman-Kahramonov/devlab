@@ -27,12 +27,13 @@ SHARED = ("vms/", "vm-lib/", "devlab-core/src/main/", "labs/course.yaml",
 # module names them. The nightly run tests everything anyway.
 OWNED = {
     "vm-lib/k8s.sh": ("4", "5", "7"),
-    "vm-lib/guard.sh": ("5", "7"),
+    "vm-lib/guard.sh": ("5", "7", "8"),
     "vm-lib/gitea.sh": ("5",),
     "vm-lib/hello-repo.sh": ("5",),
     "vm-lib/jenkins.sh": ("5",),
     "vm-lib/gitlab.sh": ("5",),
     "vm-lib/mon.sh": ("7",),
+    "vm-lib/sec.sh": ("8",),
     "vms/k8s.yaml": ("4", "7"),
     "vms/k8s-cloud-init.yaml": ("4", "7"),
     "vms/ci.yaml": ("5",),
@@ -41,6 +42,8 @@ OWNED = {
     "vms/gitlab-cloud-init.yaml": ("5",),
     "vms/mon.yaml": ("7",),
     "vms/mon-cloud-init.yaml": ("7",),
+    "vms/sec.yaml": ("8",),
+    "vms/sec-cloud-init.yaml": ("8",),
 }
 
 

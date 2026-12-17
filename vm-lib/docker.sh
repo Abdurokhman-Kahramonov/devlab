@@ -5,7 +5,8 @@
 #
 # Everything comes from official sources: Docker's apt repository (key checked by fingerprint) and
 # Docker Official Images pulled by index digest, from Docker Hub or, if that fails, from Docker's
-# mirror on ECR Public. No credentials; devlab redistributes nothing.
+# mirror on ECR Public. Other images name their own sources (Juice Shop, D67: Docker Hub, then
+# mirror.gcr.io). No credentials; devlab redistributes nothing.
 # Every step returns on failure by itself, so the helpers are safe in `if` / `||` too.
 
 # shellcheck source=/dev/null
@@ -36,6 +37,7 @@ DEVLAB_DOCKER_IMAGES=(
 )
 
 # Where pinned images come from, in order (D28): Docker Hub, then Docker's mirror on ECR Public.
+# Other images pass their own list to devlab_docker_pull (D67).
 DEVLAB_DOCKER_REGISTRIES=("docker.io/library" "public.ecr.aws/docker/library")
 # A pull that receives less than this in 60 s is stopped and the other registry tried (~0.7 Mbit/s).
 DEVLAB_DOCKER_MIN_BYTES=$((5 * 1024 * 1024))

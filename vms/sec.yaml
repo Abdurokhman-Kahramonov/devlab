@@ -1,0 +1,6 @@
+name: sec
+image: "24.04"
+# Fixed on both profiles (D58): Juice Shop, or the shop with PostgreSQL and a Maven build, don't fit
+# in a lite VM's 1 GB.
+size: { cpus: 2, memory: 2G, disk: 20G }
+cloudInit: [base-cloud-init.yaml, sec-cloud-init.yaml]
