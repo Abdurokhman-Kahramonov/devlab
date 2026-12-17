@@ -17,13 +17,13 @@ check "shop, nginx and the customers run" 'systemctl is-active shop nginx postgr
 check "the monitoring runs: Prometheus, Alertmanager, Loki, Alloy, Grafana, node_exporter" \
   'systemctl is-active prometheus alertmanager loki alloy grafana-server node_exporter'
 check "the backup still runs, also after a restart, and leaves the CPU to others" '
-  systemctl is-active backup && systemctl is-enabled backup && test "$(systemctl show -p Nice --value backup)" = 19'
+  systemctl is-active backup && test "$(systemctl is-enabled backup)" = enabled && test "$(systemctl show -p Nice --value backup)" = 19'
 
 # next_run: when the timer runs next, as hour:minute.
 next_run() { date -d "$(systemctl show -p NextElapseUSecRealtime --value nightly-report.timer)" +%H:%M; }
 export -f next_run
 check "the report is planned for 03:00, every night" \
-  'systemctl is-active nightly-report.timer && systemctl is-enabled nightly-report.timer && test "$(next_run)" = 03:00'
+  'systemctl is-active nightly-report.timer && test "$(systemctl is-enabled nightly-report.timer)" = enabled && test "$(next_run)" = 03:00'
 
 # As after a restart of the server: only what is written down counts.
 systemctl daemon-reload
@@ -54,6 +54,7 @@ SLOW=$(awk '$3 > 1' "$DIR/visits" | wc -l) ALL=$(wc -l <"$DIR/visits")
 ORDER=$(awk '$1 == "order" { print $3 }' "$DIR/visits" | sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }')
 export SLOW ALL ORDER
 info "The check sent $ALL requests; $SLOW took longer than a second. An order took ${ORDER:-?} s (median)."
+# One slow answer is allowed: the real report runs at 03:00 and locks the products for 14 s.
 check "for more than a minute, nobody waits longer than a second" 'test "$ALL" -gt 60 && test "$SLOW" -le 1'
 check "all of them get an answer" '! awk "\$2 !~ /^20/" "$DIR/visits" | grep -q . && test -s "$DIR/visits"'
 check "an order takes less than 0.3 seconds" 'awk -v o="${ORDER:-9}" "BEGIN { exit !(o < 0.3) }"'
@@ -67,11 +68,19 @@ check "the report still works when its time comes" '
   journalctl -u nightly-report --since "@$since" -o cat | grep -q "orders so far: [0-9]"'
 
 # found <query>: does it find anything in the last six hours, in Prometheus or in Loki?
+# A PromQL proof has to look at a real metric: vector(1) finds something too, and proves nothing.
+METRICS=$(curl -s -m 20 "$DEVLAB_PROMETHEUS_URL/api/v1/label/__name__/values" | jq -r '.data[]?')
+export METRICS
 found() {
   local now
   now=$(date +%s)
-  curl -sG -m 20 "$DEVLAB_PROMETHEUS_URL/api/v1/query_range" --data-urlencode "query=$1" -d "start=$((now - 21600))" \
-    -d "end=$now" -d step=60 | jq -e '.data.result | length > 0' ||
+  if grep -qwFf <(echo "$METRICS") <<<"$1" &&
+    curl -sG -m 20 "$DEVLAB_PROMETHEUS_URL/api/v1/query_range" --data-urlencode "query=$1" -d "start=$((now - 21600))" \
+      -d "end=$now" -d step=60 | jq -e '.data.result | length > 0'; then
+    return 0
+  fi
+  # LogQL has a vector() too: a Loki proof has to select log lines.
+  grep -qE '\{[^}]*[a-z_]+ *(=|=~) *"[^"]+"' <<<"$1" &&
     curl -sG -m 20 "$DEVLAB_LOKI_URL/loki/api/v1/query_range" --data-urlencode "query=$1" -d since=6h -d step=60 -d limit=5 |
     jq -e '.data.result | length > 0'
 }
@@ -91,9 +100,13 @@ NAMED=0
 for cause in "nginx|shop2|192\.0\.2\.20|upstream" "report" "index|stock_log|trigger"; do
   if reported "$cause" >/dev/null 2>&1; then NAMED=$((NAMED + 1)); fi
 done
-export NAMED
+# Three causes, three different proofs.
+PROOFS=$(tr -d '\r' 2>/dev/null <"$REPORT" | sed -n 's/^[[:space:]]*[Pp]roof:[[:space:]]*//p' | sed 's/[[:space:]]*$//' | sort -u | grep -c .)
+export NAMED PROOFS
 if [ -s "$REPORT" ] && [ "$NAMED" -lt 3 ]; then
   info "The report has $NAMED of the three causes with a query that finds something."
+elif [ -s "$REPORT" ] && [ "$PROOFS" -lt 3 ]; then
+  info "Each cause needs its own query: the report has only $PROOFS different ones."
 fi
-check "report.txt names the three causes, each with a query that finds something" 'test "$NAMED" = 3'
+check "report.txt names the three causes, each with a query that finds something" 'test "$NAMED" = 3 && test "$PROOFS" -ge 3'
 finish

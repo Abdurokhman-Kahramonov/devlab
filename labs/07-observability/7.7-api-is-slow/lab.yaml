@@ -27,4 +27,4 @@ links:
     vm: mon
     port: 9090
     path: /alerts
-tags: [troubleshooting, prometheus, loki, grafana, nginx, jvm, postgresql]
+tags: [troubleshooting, prometheus, loki, grafana, nginx, postgresql, systemd]

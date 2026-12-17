@@ -94,9 +94,20 @@ About 0.9 GB once, like `ci`.
 - **7.6:** short times, fixed by the README: scrape and evaluation 5 s, `for` 15 s, `group_wait` 5 s,
   `group_interval` 10 s, with what real ones look like. Budget: 40 s until the message, 60 s until "resolved".
   The hiccup, "shop is down" and the disk are tested with made-up series, without waiting and without filling a disk.
-- **7.7:** causes that come back after a restart because they are in the configuration: a connection pool of one, a
-  heap that is far too small, a "nightly report" timer that locks a table every minute. `/chaos/leak` is not used: a
-  restart would hide it. The exact mix is decided in step 7 and then written down here.
+- **7.7:** three causes that come back after a restart, because they are in the configuration or the database, each
+  in another part and each seen in another tool:
+  1. nginx's `upstream shop` still has a second server `192.0.2.20` (a dummy interface swallows the packets, so
+     every second request waits for `proxy_connect_timeout 2s`). Seen: nginx's duration vs. the shop's, `nginx-errors`.
+  2. The "nightly" report timer runs every minute (`*:*:03`) and locks `products` for 14 s. Seen: teeth on the
+     shop's duration, PostgreSQL's `still waiting for … Lock`, `{app="nightly-report"}`.
+  3. A trigger writes every order into `stock_log` (6 million rows) and looks up the last row of the product,
+     without an index: ~0.3–1 s per order. Seen: the duration per path, PostgreSQL's `auto_explain` with
+     `Seq Scan on stock_log`. Fix: an index on `(product_id, id)`; deleting rows or the trigger is refused.
+  Decoys that must stay: the backup (nice 19, CPU quota 80 %), customers with an old link (404), Java's heap zigzag.
+  Measured and dropped: a heap of 36 MB and a pool of two connections didn't slow this shop down; with a pool of one
+  it doesn't start (Flyway needs two). `/chaos/leak` is not used: a restart would hide it.
+  The check (~100 s) restarts shop and nginx and is a customer for 75 s: nobody > 1 s, an order < 0.3 s, backup,
+  report (at 03:00) and stock log still work, and the report names the three causes with queries that find data.
 
 ## CI
 A Module 7 job appears in `labs-e2e` by itself. `mon` and `k8s` don't run at the same time. New shared files get
@@ -132,9 +143,7 @@ their owners in `labs-e2e-modules.py`.
    `CrashLoopBackOff`) only without it. The lesson teaches both.
 5. **Labs 7.3, 7.4.**
 6. **Labs 7.5, 7.6.**
-7. **Lab 7.7** (boss). Measured in step 7: a heap of 36 MB and a pool of two connections don't slow this shop down, so
-   they are no causes (with a pool of one it doesn't start). The three causes are: a dead second server in nginx,
-   a "nightly" report that locks the products every minute, and a missing index behind every order.
+7. **Lab 7.7** (boss), as described in the 7.7 paragraph under "Labs" above.
 8. **Release v0.6.0**: notes, README, both labs by hand, tag after the owner's yes.
 
 Each lab step ends as in Module 5: solved twice, every tutorial command run as `learner`, likely wrong
