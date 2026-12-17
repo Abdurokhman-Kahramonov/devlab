@@ -1,0 +1,21 @@
+id: 7.1-where-logs-go
+module: 7
+order: 1
+title:
+  en: Find out where the logs go
+  uz: Loglar qayerga yozilishini toping
+difficulty: easy
+minutes: 30
+requires: [1.7-journalctl-fix, 3.1-run-containers, 4.1-explore-cluster]
+profile: lite
+vms: [k8s]
+setup:
+  on: k8s
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: k8s
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [logs, journalctl, docker, kubernetes, disk]

@@ -127,7 +127,9 @@ their owners in `labs-e2e-modules.py`.
 
    So D52 and D56 hold so far. Grafana's package looks for its own Prometheus and Loki plugins in the data folder;
    `grafana.ini` names the installed copy instead, or a reset would take them away.
-4. **Labs 7.1, 7.2.**
+4. **Labs 7.1, 7.2.** Measured: also after Docker restarted, the mailer's reason can always be read, since it
+   breaks again and again. While it runs, with `--previous`; during the pause between two starts (`Error`,
+   `CrashLoopBackOff`) only without it. The lesson teaches both.
 5. **Labs 7.3, 7.4.**
 6. **Labs 7.5, 7.6.**
 7. **Lab 7.7** (boss).

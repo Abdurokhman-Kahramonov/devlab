@@ -1,0 +1,23 @@
+# The tutorial's pod: it breaks the first time, and works the second time.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: talker
+spec:
+  containers:
+    - name: talker
+      image: alpine:3.25
+      command: [sh, -c]
+      args:
+        - |
+          echo "talker starts"
+          if [ -e /kettle/hot ]; then echo "tea is ready"; exec sleep 3600; fi
+          touch /kettle/hot
+          sleep 5
+          echo "ERROR: the kettle is cold"
+          exit 1
+      volumeMounts:
+        - { name: kettle, mountPath: /kettle }
+  volumes:
+    - name: kettle
+      emptyDir: {}

@@ -1,0 +1,26 @@
+id: 7.2-json-logs
+module: 7
+order: 2
+title:
+  en: Follow one request through the logs
+  uz: Bitta so'rovni loglar orqali kuzating
+difficulty: easy
+minutes: 35
+requires: [1.6-systemd-service, 7.1-where-logs-go]
+profile: standard
+vms: [mon]
+setup:
+  on: mon
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: mon
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: "Open the shop"
+    vm: mon
+    port: 80
+    path: /api/products
+tags: [logs, json, jq, request-id, journalctl]

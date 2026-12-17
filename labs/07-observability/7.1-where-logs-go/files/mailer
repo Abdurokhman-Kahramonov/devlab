@@ -1,0 +1,13 @@
+# Runs with the sh of alpine, not with bash.
+# mailer of Acme Tea Co., in a pod: works until it has to send the first mail.
+echo "mailer 1.8 starting"
+echo "waiting for orders"
+i=0
+while [ "$i" -lt 9 ]; do
+  i=$((i + 1))
+  sleep 5
+  echo "no mail to send"
+done
+echo "1 mail to send"
+echo "FATAL: the setting $MISSING is not set, can't talk to the mail server" >&2
+exit 1
