@@ -1,11 +1,11 @@
 # devlab
 
 **devlab** is a free, open-source DevOps practice lab that runs entirely on your own computer.
-Pick a lesson, and devlab gives you real Ubuntu VMs with a terminal in your browser. Solve the
-task, click **Check**, and see exactly what passed. Break things freely: every lab resets in one
-click.
+Every lab starts with a short lesson: read a step, click **Run it**, and the command runs in a real
+Ubuntu VM in your browser. Then you practice: solve the task, click **Check**, and see exactly what
+passed. Break things freely: every lab resets in one click.
 
-![The lesson page](docs/images/lesson.png)
+![A lesson: the steps on the right, their commands run in the terminal on the left](docs/images/lesson.png)
 
 **v0.6 covers six modules, 52 labs.**
 
@@ -176,16 +176,23 @@ devlab                                                      # opens devlab in yo
 
 1. Open devlab. It checks your computer first (Multipass, memory, disk); if something is missing,
    the **Setup** page tells you how to fix it.
-2. On the course map, open **1.1 Find your way around the shell** and read the task.
-3. Click **Start machine**. The first start downloads the Ubuntu image and creates the VM `lab1`:
-   this takes a few minutes once, later starts are much faster.
-4. Use the terminal to do the task. **Hint** shows hints one at a time.
-5. Click **Check**. Each requirement shows **PASS** or **FAIL**. Fix what failed and check again.
-6. Messed something up? **Reset** gives you a clean VM with the lab set up again.
+2. The course map shows your next lab at the top. Click **Start with the lesson** to open
+   **1.1 Find your way around the shell**.
+3. Click **Start machine** at the top. The first start downloads the Ubuntu image and creates the
+   VM `lab1`: this takes a few minutes once, later starts are much faster.
+4. **Learn:** go through the short steps. **Run it** types a step's command into the terminal for
+   you, and a quick question now and then checks that it made sense.
+5. **Practice:** the task, and what "done" means. Do it in the terminal. Stuck? The hints open one
+   at a time.
+6. Click **Check**. Each requirement gets a ✓ or a ✗ with what is still wrong. Fix it and check
+   again.
+7. Messed something up? **Reset** gives you a clean VM with the lab set up again.
 
-Your progress is saved. Starting a lab you already began continues where you left off.
+Your progress is saved. The course map always offers the lab you were on, and where you stopped.
 
-![The course map with Module 1](docs/images/course-map.png)
+![The course map: the lab you are on at the top, then every module and how much of it is done](docs/images/course-map.png)
+
+![Practice: the task on the right, and after Check what passed and what is still wrong](docs/images/check.png)
 
 ## The `devlab` command
 
