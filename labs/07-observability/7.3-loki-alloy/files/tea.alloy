@@ -1,0 +1,30 @@
+// Ships ~/practice/tea.log to Loki.
+
+// 1. Where: which files, and the labels they get.
+local.file_match "tea" {
+  path_targets = [{ __path__ = "/home/learner/practice/tea.log", app = "tea" }]
+}
+
+// 2. Read them, and hand every line on to the next part.
+loki.source.file "tea" {
+  targets    = local.file_match.tea.targets
+  forward_to = [loki.process.tea.receiver]
+}
+
+// 3. Look into each line: take the field "level" and make it a label. The line stays as it is.
+loki.process "tea" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+// 4. Send.
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
