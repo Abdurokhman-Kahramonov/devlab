@@ -28,7 +28,7 @@ SET_BYTES=$(awk -v v="$SET" 'BEGIN { if (v !~ /^[0-9.]+[KMGT]?$/) exit
   printf "%d\n", v * f }')
 export USE SET_BYTES
 check "the journal's limit in its configuration (SystemMaxUse): 100 to 500 MB" \
-  'test "${SET_BYTES:-0}" -ge 100000000 && test "$SET_BYTES" -le 524288000'
+  'test "${SET_BYTES:-0}" -ge 104857600 && test "$SET_BYTES" -le 524288000'
 check "the journal may use 100 to 500 MB now" \
   'test "${USE:-0}" -ge 100000000 && test "$USE" -le 524288000'
 if [ -n "$SET" ] && [ -z "$SET_BYTES" ]; then
@@ -43,12 +43,16 @@ check "Docker runs, and its settings file is valid for the next start" 'docker i
 # A container that is made, never started, and removed. First the one of a check that was killed.
 docker ps -aq --filter "label=$DEVLAB_CHECK_LABEL" 2>/dev/null | xargs -r docker rm -f >/dev/null 2>&1
 NEW=$(docker create --pull=never --label "$DEVLAB_CHECK_LABEL=1" alpine:3.25 true 2>/dev/null)
+if [ -z "$NEW" ]; then
+  info "The check couldn't make a test container from alpine:3.25. Is the image still there? docker images alpine"
+fi
 trap 'if [ -n "$NEW" ]; then docker rm -f "$NEW" >/dev/null 2>&1; fi' EXIT
 LOG=$(docker inspect -f '{{json .HostConfig.LogConfig}}' "$NEW" 2>/dev/null)
 export LOG
 # limited: the most a container of this kind keeps. "local" has limits of its own: 5 files of 20 MB.
 limited() {
-  jq -e 'def bytes: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>[kmg]?)b?$")
+  # Sizes as Docker reads them: 10m, 10MB, 10MiB, 1.5m, "10 m".
+  jq -e 'def bytes: ascii_downcase | capture("^(?<n>[0-9]+(\\.[0-9]+)?) ?(?<u>[kmg]?)i?b?$")
       | (.n | tonumber) * ({"": 1, k: 1024, m: 1048576, g: 1073741824}[.u]);
     .Type as $type | (.Config // {}) as $c
     | (if $type == "local" then {size: "20m", files: "5"} elif $type == "json-file" then {size: null, files: "1"} else {} end) as $default
