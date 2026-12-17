@@ -42,7 +42,8 @@ database, so a restart doesn't help. And not everything that looks strange is wr
 ## Done when
 - Nobody waits longer than a second, and an order takes less than 0.15 seconds. The check restarts the shop and
   nginx, and is a customer itself for more than a minute.
-- Every request gets an answer (no errors), and nginx sends none of them to a server that is gone.
+- Every request gets an answer (no errors), and nginx sends none of them to a server that is gone. (A server that is gone has no place in nginx's
+  configuration either, unless it is marked `down` or `backup`.)
 - The backup still runs as before, also after a restart: nice 19, at most 80 % of a CPU.
 - The customers still run, also after a restart, some of them with the old link.
 - The report is planned for 03:00 every night, and still works; the stock log gets every order, with

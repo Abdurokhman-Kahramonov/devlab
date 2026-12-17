@@ -566,6 +566,7 @@ devlab_mon_reset() {
   : >/var/log/nginx/error.log
   truncate -c -s 0 /var/log/postgresql/*.log
   rm -f /usr/local/bin/{backup,nightly-report}
+  rm -rf /var/lib/devlab/7.7-api-is-slow
   rm -rf /home/learner/answers /home/learner/practice
   install -d -o learner -g learner -m 755 /home/learner/answers
 }

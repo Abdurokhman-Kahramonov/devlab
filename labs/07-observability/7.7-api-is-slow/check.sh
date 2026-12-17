@@ -114,13 +114,13 @@ export -f found
 if [ ! -s "$REPORT" ]; then info "There is no ~/answers/report.txt yet (two lines for each cause: cause: … and proof: …)."; fi
 # Each cause by its own line, with a query that finds something. One line for all three, so that a
 # FAIL doesn't give away where to look.
-# A line that names more than one of them names none.
-CAUSES=("nginx|shop2|192\.0\.2\.20|upstream" "report|timer|lock|03:00|every minute" "index|stock_log|trigger")
+# A line that names more than one of them names none. Whole words only: "reports" or "blocked" name nothing.
+CAUSES=("nginx|shop2|192\.0\.2\.20|upstream" "report|timer|lock|locks|locked|03:00|every minute" "index|indexes|stock_log|trigger")
 # names <cause line>: how many of the causes it names.
 names() {
   local pattern count=0
   for pattern in "${CAUSES[@]}"; do
-    if grep -qiE "$pattern" <<<"$1"; then count=$((count + 1)); fi
+    if grep -qiwE "$pattern" <<<"$1"; then count=$((count + 1)); fi
   done
   echo "$count"
 }
@@ -130,7 +130,7 @@ for pattern in "${CAUSES[@]}"; do
   while IFS=$'\t' read -r cause proof <&3; do
     n=$((n + 1))
     case "$USED" in *" $n "*) continue ;; esac
-    if grep -qiE "$pattern" <<<"$cause" && [ "$(names "$cause")" = 1 ] && found "$proof" >/dev/null 2>&1; then
+    if grep -qiwE "$pattern" <<<"$cause" && [ "$(names "$cause")" = 1 ] && found "$proof" >/dev/null 2>&1; then
       NAMED=$((NAMED + 1)) USED="$USED$n "
       break
     fi
