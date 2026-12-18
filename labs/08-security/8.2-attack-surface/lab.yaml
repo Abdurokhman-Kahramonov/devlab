@@ -1,0 +1,25 @@
+id: 8.2-attack-surface
+module: 8
+order: 2
+title:
+  en: Shrink the attack surface
+  uz: Hujum yuzasini kichraytiring
+difficulty: medium
+minutes: 45
+requires: [1.8-ports-and-firewall, 2.11-harden-ssh-firewall]
+profile: lite
+vms: [lb, web1]
+# web1 first: it plants the leftovers on random ports. lb then installs nmap and makes sure it sees
+# them from outside.
+setup:
+  - { on: web1, script: setup-web1.sh, timeoutSeconds: 600 }
+  - { on: lb, script: setup-lb.sh, timeoutSeconds: 300 }
+# web1 first: it restarts the leftovers' services and fail2ban (so only what is on disk counts), and
+# lifts a ban of lb that an interrupted check left. lb then scans web1 and makes three failed SSH
+# logins. Last, web1 reads lb's ban and lifts it again.
+check:
+  - { on: web1, script: check-web1.sh, timeoutSeconds: 240 }
+  - { on: lb, script: check-lb.sh, timeoutSeconds: 180 }
+  - { on: web1, script: check-web1-ban.sh, timeoutSeconds: 60 }
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [security, nmap, ss, systemd, fail2ban, redis]
