@@ -122,9 +122,12 @@ script that sends traffic to another VM by name first resolves it once with `dev
 answer on port 22; then that one address is used for everything (scan, SSH, curl, `/dev/tcp`, route, UDP).
 Otherwise the check fails one line with an INFO that names **Start machines** (on VMs already running for
 the lab it takes the resume path, which syncs `/etc/hosts` and resets nothing) and sends nothing more
-(tested: three SYNs to port 22 of the old address, then nothing). Limit: an old address that DHCP has
-already given to another lab VM passes this test; the engine change "sync hosts at every Check"
-(proposed separately) closes that.
+(tested: three SYNs to port 22 of the old address, then nothing). When the address is a neighbour but
+port 22 doesn't answer, the INFO says a firewall may block SSH from that VM (the check needs it) or the
+addresses are new; the READMEs and hints say 22 stays open from the other lab VMs. Only `/etc/hosts`
+counts (`getent -s files`). Remaining gap: another VM on the same virtual switch (a lab VM or the
+learner's own non-devlab VM) that now has the old address and answers on port 22 passes this test; the
+engine change "sync hosts at every Check" (proposed separately) would close it.
 
 **D64 — D24, root login: defer.** *Decided by the owner (2026-12-17):* **keep root login by key only**
 (`prohibit-password`), as today; Module 8's READMEs and the audit boss name it as the one accepted exception
@@ -189,7 +192,7 @@ images for 8.5 (~0.3 GB to download; the database is 2 GB on disk; step 3). On `
   with web1's old address no longer matches; the check says so in an INFO, as 2.11 does for ufw.
   lb's line "WireGuard packets from lb don't get in" also needs proof that lb's part reached db (the
   counter counts lb's connection to db's port 22), so a check whose lb part stopped at a stale address
-  can't pass it. web1 stops waiting for the shop after 30 s without a handshake. The handshake window is
+  can't pass it. web1 with a tunnel stops waiting for the shop after 30 s without a handshake (one ping through the tunnel first, since without `PersistentKeepalive` WireGuard only shakes hands when something is sent). The handshake window is
   2 minutes on both sides.
 - **8.2:** check order is web1, lb, web1 (changed in step 4): web1 first restarts the leftovers, so lb's scan
   sees what they do after a restart, and lifts a ban of lb left by an interrupted check, so lb's test starts

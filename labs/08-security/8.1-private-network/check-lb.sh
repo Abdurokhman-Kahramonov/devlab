@@ -16,10 +16,10 @@ cleanup() { ip route delete "$DB_TUN/32" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
 # Everything below goes to this one address, and only when it is db's today (on success
-# devlab_peer_ip prints only the address, on failure only the reason).
+# devlab_peer_ip prints only the address, on failure only the message for the learner).
 if ! DB_IP=$(devlab_peer_ip db 2>&1); then
   check "devlab knows where db is (its address in /etc/hosts is a machine next to lb that answers on port 22)" 'false'
-  info "$DB_IP: $DEVLAB_PEER_HINT"
+  info "$DB_IP"
   finish
 fi
 # reaches <address> <port>: a TCP connection opens within 3 s.

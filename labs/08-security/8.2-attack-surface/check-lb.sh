@@ -10,10 +10,10 @@ source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/peer.sh
 
-# On success devlab_peer_ip prints only the address, on failure only the reason.
+# On success devlab_peer_ip prints only the address, on failure only the message for the learner.
 if ! WEB1=$(devlab_peer_ip web1 2>&1); then
   check "devlab knows where web1 is (its address in /etc/hosts is a machine next to lb that answers on port 22)" 'false'
-  info "$WEB1: $DEVLAB_PEER_HINT. Nothing was scanned"
+  info "Nothing was scanned. $WEB1"
   finish
 fi
 # reaches <port>: a TCP connection to web1 opens within 3 s.

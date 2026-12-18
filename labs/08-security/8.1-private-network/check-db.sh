@@ -144,11 +144,10 @@ fi
 # A base chain on the input hook with the highest priority runs after every firewall's chains: a
 # packet a firewall dropped never reaches it. It only counts; its policy is accept. Only for
 # addresses that are lb and web1 today (devlab_peer_ip); else check-db-net.sh finds no counter.
-LB_IP=$(devlab_peer_ip lb 2>/dev/null)
-WEB1_IP=$(devlab_peer_ip web1 2>/dev/null)
-if [ -z "$LB_IP" ] || [ -z "$WEB1_IP" ]; then
-  info "devlab can't trust the addresses of lb and web1 in /etc/hosts: $DEVLAB_PEER_HINT"
-else
+PEERS_OK=1
+LB_IP=$(devlab_peer_ip lb 2>&1) || { info "$LB_IP"; PEERS_OK=0; }
+WEB1_IP=$(devlab_peer_ip web1 2>&1) || { info "$WEB1_IP"; PEERS_OK=0; }
+if [ "$PEERS_OK" = 1 ]; then
   install -d -m 700 "$STATE"
   nft -f - <<EOF 2>/dev/null || info "devlab could not add its packet counter (nftables)"
 table inet devlab_81 {

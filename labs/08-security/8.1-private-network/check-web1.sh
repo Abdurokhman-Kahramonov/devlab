@@ -13,10 +13,10 @@ source /opt/devlab/lib/peer.sh
 DB_TUN=10.99.0.1
 WEB1_TUN=10.99.0.2
 WG_PORT=51820
-# On success devlab_peer_ip prints only the address, on failure only the reason.
+# On success devlab_peer_ip prints only the address, on failure only the message for the learner.
 if ! DB_IP=$(devlab_peer_ip db 2>&1); then
   check "devlab knows where db is (its address in /etc/hosts is a machine next to web1 that answers on port 22)" 'false'
-  info "$DB_IP: $DEVLAB_PEER_HINT"
+  info "$DB_IP"
   finish
 fi
 DEV=$(ip -4 route get "$DB_IP" 2>/dev/null | grep -o 'dev [^ ]*' | head -n 1 | cut -d' ' -f2)
@@ -82,8 +82,10 @@ check "web1's private key is kept in files that only root can read" "[ $KEY_OK =
 
 # --- the shop ------------------------------------------------------------------------------------
 # A restarted shop needs 20-60 s. It also restarts by itself every 10 s while it can't reach its
-# database, so wait while it is starting or waiting to start again; but not longer than 30 s while
-# the tunnel has no handshake (the shop can't get through then).
+# database, so wait while it is starting or waiting to start again; but when web1 has a tunnel, not
+# longer than 30 s while it has made no handshake since its restart (the shop can't get through then).
+# Without PersistentKeepalive WireGuard only shakes hands when something is sent, so the check sends
+# one ping through the tunnel before it gives up.
 DEADLINE=$((SECONDS + 180))
 NO_HS_DEADLINE=$((SECONDS + 30))
 READY=0
@@ -93,7 +95,10 @@ while [ "$SECONDS" -lt "$DEADLINE" ]; do
     break
   fi
   case "$(systemctl is-active shop.service 2>/dev/null)" in active | activating | reloading) ;; *) break ;; esac
-  if [ "$SECONDS" -ge "$NO_HS_DEADLINE" ] && ! handshake_since "$STARTED"; then break; fi
+  if [ "$HAVE_WG" = 1 ] && [ "$SECONDS" -ge "$NO_HS_DEADLINE" ] && ! handshake_since "$STARTED"; then
+    ping -c 1 -W 2 "$DB_TUN" >/dev/null 2>&1
+    handshake_since "$STARTED" || break
+  fi
   sleep 2
 done
 check "the shop on web1 is ready again after the check restarted the tunnel and the shop (it reaches its database)" \

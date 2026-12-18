@@ -11,7 +11,7 @@ source /opt/devlab/lib/postgres.sh
 source /opt/devlab/lib/peer.sh
 
 WEB1_TUN=10.99.0.2
-WEB1_IP=$(devlab_peer_ip web1 2>/dev/null)
+WEB1_IP=$(devlab_peer_ip web1 2>&1) || { PEER_MSG=$WEB1_IP; WEB1_IP=; }
 trap 'nft delete table inet devlab_81 >/dev/null 2>&1 || true' EXIT
 
 # counted <comment>: packets of the counter rule with this comment.
@@ -47,7 +47,7 @@ while read -r _ ep; do
   [ -n "$WEB1_IP" ] && [ "${ep%:*}" = "$WEB1_IP" ] && AT_WEB1=1
 done < <(wg show wg0 endpoints 2>/dev/null)
 check "db sees a handshake from web1 in the last 2 minutes, at web1's address (${WEB1_IP:-unknown})" "[ $HS = 1 ] && [ $AT_WEB1 = 1 ]"
-[ -n "$WEB1_IP" ] || info "devlab can't trust web1's address in /etc/hosts: $DEVLAB_PEER_HINT"
+[ -n "$WEB1_IP" ] || info "$PEER_MSG"
 
 # Where the shop's connections come from, as PostgreSQL sees it.
 FROM=$(devlab_pg_sql -d shop "select coalesce(string_agg(distinct host(client_addr), ' '), '')

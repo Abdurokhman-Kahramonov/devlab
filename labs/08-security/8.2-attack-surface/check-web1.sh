@@ -75,13 +75,13 @@ check "every leftover is closed at the source: none listens on web1's network ad
 check "go-hello still runs on port 8080 for lb" 'curl -fs -m 5 http://127.0.0.1:8080/ >/dev/null'
 
 # --- your answers ---------------------------------------------------------------------------------
-# One line per leftover: the port, then what runs there. A list marker (-, *, 1., 1)) and an address
+# One line per leftover: the port, then what runs there. A list marker (-, *, 1., 12)) and an address
 # in front of the port (web1:PORT) are fine. Lines for 22 and 8080 are ignored; lines for any other
 # port count as wrong. The two Java ports must say which is which.
 said() {
   case "$1" in
     redis) grep -Eq 'redis' ;;
-    actuator) grep -E 'actuator|spring|tomcat|http|web|shop|staging' | grep -Evq 'jdwp|debug' ;;
+    actuator) grep -E 'actuator|spring|tomcat|shop|staging' | grep -Evq 'jdwp|debug' ;;
     jdwp) grep -Eq 'jdwp|debug' ;;
     http.server) grep -Eq 'python|http\.server|simplehttp|share|backup' ;;
   esac
@@ -89,7 +89,7 @@ said() {
 # Normalised answers: "<port> <rest>", lower case.
 normalised() {
   tr '[:upper:]' '[:lower:]' <"$ANSWERS" |
-    sed -E 's/^[[:space:]]*([-*]|[0-9]+[.)])[[:space:]]+//; s/^[[:space:]]*//; s/^[^[:space:]:]*:([0-9])/\1/' |
+    sed -E 's/^[[:space:]]*([-*]|[0-9]{1,2}[.)])[[:space:]]+//; s/^[[:space:]]*//; s/^[^[:space:]:]*:([0-9])/\1/' |
     sed -nE 's#^([0-9]+)(/tcp)?([^0-9].*|)$#\1 \3#p'
 }
 RIGHT=0

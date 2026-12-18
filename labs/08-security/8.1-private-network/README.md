@@ -36,8 +36,8 @@ The plan your team agreed on:
 3. **The shop uses the tunnel.** On web1, the shop connects to `10.99.0.1` (its settings are in
    `/etc/shop/shop.env`).
 4. **A firewall on db.** ufw denies incoming connections by default and starts at boot. It allows
-   SSH (22), WireGuard's port 51820/udp **only from web1**, and PostgreSQL's 5432 **only on
-   `wg0`**.
+   SSH (22) from anywhere on the network (the check reaches db through it from web1 and lb),
+   WireGuard's port 51820/udp **only from web1**, and PostgreSQL's 5432 **only on `wg0`**.
 
 **Don't lock yourself out.** devlab and your terminal reach db over SSH: allow 22 before
 `sudo ufw enable`. SSH stays open on purpose: devlab logs in as root with a key to set up and check
