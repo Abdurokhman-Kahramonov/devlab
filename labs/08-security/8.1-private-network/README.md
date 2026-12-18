@@ -49,8 +49,8 @@ The check restarts WireGuard and PostgreSQL on db (together, as a boot does), an
 shop on web1, before it looks. Then:
 - On both machines `wg0` is up with its planned address and enabled at boot, and the private key
   is only in files that only root can read.
-- web1 and db made a fresh handshake, so each knows the other's public key, and db sees web1
-  coming from web1's address.
+- web1 and db made a handshake in the last 2 minutes, so each knows the other's public key: web1
+  sees its peer at db's address, and db sees web1 coming from web1's address.
 - PostgreSQL listens on localhost and `10.99.0.1` and on nothing else, and is ordered after
   `wg-quick@wg0` at boot. `pg_hba.conf` has no network rule for `shop` but the one for `10.99.0.2`,
   and a login as `shop` from db's own tunnel address `10.99.0.1` is refused.
@@ -63,9 +63,12 @@ shop on web1, before it looks. Then:
   WireGuard packets from lb don't get past db's firewall.
 - ufw on db is active, enabled at boot, and denies by default.
 
-After a computer restart the machines get new addresses. db's rule for web1's old address no longer
-matches, and web1 keeps sending to db's old address until `wg-quick@wg0` restarts: update the rule,
-restart the tunnel, or click Reset.
+**After a restart** of a machine or of your computer, the machines can get new addresses. devlab
+writes them into `/etc/hosts` when you click **Start machines**, not at Check, so click **Start
+machines** first (it keeps your work), then Check. Until then the check refuses to test against
+an address that may belong to another machine now. A new address also matters for your own work:
+db's ufw rule for web1's old address no longer matches (update it), and web1 keeps sending to db's
+old address until `wg-quick@wg0` restarts.
 
 ## Commands you'll use
 `sudo apt install wireguard-tools`, `wg genkey`, `wg pubkey`, `sudo nano /etc/wireguard/wg0.conf`,

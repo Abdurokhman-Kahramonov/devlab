@@ -117,5 +117,8 @@ if [ "$n" != 4 ]; then
   echo "Only $n of the 4 leftovers listen on every address." >&2
   exit 1
 fi
-curl -fs -m 5 "http://127.0.0.1:$HTTP_PORT/actuator/env" >/dev/null
+if ! curl -fs -m 5 "http://127.0.0.1:$HTTP_PORT/actuator/env" >/dev/null; then
+  echo "The shop's staging copy doesn't show /actuator/env on port $HTTP_PORT (journalctl -u shop-staging)." >&2
+  exit 1
+fi
 echo "web1: go-hello on 8080, and some things that shouldn't be there."

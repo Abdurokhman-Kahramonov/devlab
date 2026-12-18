@@ -115,6 +115,16 @@ Every Module 8 README and TUTORIAL starts with the "only your own lab" sentence.
 confirms the targets in every lab PR, and `tester` greps the lab's files for scan and request targets.
 *Instead:* a technical block of all outbound traffic from lab VMs: breaks `apt`, Gitea's registry and the
 tutorials; a learner with `sudo` could lift it anyway.
+*Stale names (PR #94 review):* devlab writes `/etc/hosts` at Start, not at Check, so after a VM or
+computer restart a name can point at an old address that DHCP may give to another machine. Every Module 8
+script that sends traffic to another VM by name first resolves it once with `devlab_peer_ip`
+(`vm-lib/peer.sh`): the address must be on a network of this VM (no gateway hop), not the gateway, and
+answer on port 22; then that one address is used for everything (scan, SSH, curl, `/dev/tcp`, route, UDP).
+Otherwise the check fails one line with an INFO that names **Start machines** (on VMs already running for
+the lab it takes the resume path, which syncs `/etc/hosts` and resets nothing) and sends nothing more
+(tested: three SYNs to port 22 of the old address, then nothing). Limit: an old address that DHCP has
+already given to another lab VM passes this test; the engine change "sync hosts at every Check"
+(proposed separately) closes that.
 
 **D64 — D24, root login: defer.** *Decided by the owner (2026-12-17):* **keep root login by key only**
 (`prohibit-password`), as today; Module 8's READMEs and the audit boss name it as the one accepted exception
@@ -177,11 +187,20 @@ images for 8.5 (~0.3 GB to download; the database is 2 GB on disk; step 3). On `
   boot fails after the check's restart. After a computer restart the VMs get new addresses: web1's
   `Endpoint` (by name) is out of date until `wg-quick@wg0` restarts (the check restarts it), and a ufw rule
   with web1's old address no longer matches; the check says so in an INFO, as 2.11 does for ufw.
+  lb's line "WireGuard packets from lb don't get in" also needs proof that lb's part reached db (the
+  counter counts lb's connection to db's port 22), so a check whose lb part stopped at a stale address
+  can't pass it. web1 stops waiting for the shop after 30 s without a handshake. The handshake window is
+  2 minutes on both sides.
 - **8.2:** check order is web1, lb, web1 (changed in step 4): web1 first restarts the leftovers, so lb's scan
   sees what they do after a restart, and lifts a ban of lb left by an interrupted check, so lb's test starts
   clean; lb scans and makes the failed logins; web1 reads lb's ban and lifts it. Blocking a port only with
   ufw fails the `ss` line. The ban test uses unknown user names, which fail2ban's normal sshd filter
-  matches (spike).
+  matches (spike). After its restart of fail2ban, web1 waits until the jail's count of failed logins is
+  still for 3 s (it has read the journal) before it lifts lb's ban, so a ban for an earlier check's
+  logins can't land after the unban (not reproduced with `findtime = 1h` and two or three clicks in a
+  row, even without the wait; kept for ~3 s as insurance, also against a ban restored from fail2ban's
+  database after an interrupted check). When `ignoreip` names no address in the network devlab connects
+  from, an INFO says so (devlab's address may be new after a computer restart).
 - **8.3:** if the spike finds that the CTF flags are not what D59 expects, fallback: setup starts a small
   recorder that saves Juice Shop's solved challenges to `/var/lib/devlab/` every 10 s, so a restart loses
   nothing.
@@ -367,6 +386,9 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | 8.2 numbers | Ubuntu's sshd jail: 5 tries, `findtime` 10 minutes, `bantime` 10 minutes. The lab asks for **at most 3 tries within at least 10 minutes and a ban of at least 1 hour**, plus devlab's address in `ignoreip`: installing fail2ban alone passes "runs", "jail on" and `findtime`, and fails the ban test (3 failed logins, no ban), the ban length and `ignoreip`. 3 failed logins as unknown users from lb: counted 3, banned 3 s after the third with `maxretry = 3`; `banip --with-time` gives the ban's length (600 s with the default, 3600 s with `1h`). `ignoreip = 10.97.0.0/24` (the whole network): lb isn't banned, and the check names the reason. |
    | 8.2 leftovers | `nmap -sV` from lb names `redis`, `jdwp` (Java 21.0.13) and `SimpleHTTPServer 0.6 (Python 3.12.3)`; the shop's port is `unknown` (Tomcat's 400 page), so the learner asks it with `curl`. One JVM holds two of the ports (HTTP with Actuator, JDWP), as a developer would leave it. Closing by binding works too (`SERVER_ADDRESS=127.0.0.1` and JDWP on `127.0.0.1:PORT`: pass); JDWP bound but HTTP still on every address: fail (the check waits for the shop's HTTP port after its restart, up to 120 s). A unit stopped but still enabled: the check starts it for a moment, sees it on every address, fails, stops it again. Only ufw in front: the scan passes, the `ss` line fails. Answers: a wrong program and a port that isn't a leftover are named. After a reboot of the solved web1 everything passes. |
    | e2e time | Measured here (lite, HCS, without creating the VMs): **8.1 ≈ 5.1 min** (start/restore + setup + check + solve + check + reset + check), **8.2 ≈ 4.2 min**. Creating `lb`, `web1`, `db` once: first boot 46–91 s each (`systemd-analyze`), ~4–6 min with devlab's snapshot steps (step 3: 69–119 s per launch). So the Module 2 part of the job (8.1, 8.2, later 8.8 at an estimated 5–7 min) is **~20–25 min** locally (not measured on GitHub's QEMU runners; the first `labs-e2e` run of this PR gives that number). With `sec` (first boot 563–886 s, step 2) and 8.3/8.4, and `ci` (1198 s, step 3) and 8.5–8.7 (pipelines in every check), the whole Module 8 job is estimated at **80–100 min**, over the 60 minutes of D42: the step 9 split is needed. Recommended: `8a` = `lb`/`web1`/`db` (8.1, 8.2, 8.8) and `8b` = `sec` + `ci` (8.3–8.7), and `8b` measured again after step 7 (it may need `ci` alone). |
+   | 8.2 numbers, decided | Because of step 3's finding (Ubuntu's defaults already equal the old plan's "5 tries, 10 minutes"), 8.2 asks for **at most 3 tries, `findtime` ≥ 10 minutes, `bantime` ≥ 1 hour**, plus devlab's own address in `ignoreip`. Decided in step 4 and accepted in PR #94's review. |
+   | 8.2 leftovers, accepted | The Actuator copy of the shop and `http.server` answer HTTP without a login on web1's address, as D51's case: random ports (10000–31999), fake data only (a fake backup folder, the staging shop's own config), and Redis and JDWP are not HTTP, so a web page in the learner's browser can't talk to them. Accepted in PR #94's review; they live only while 8.2 is open (Reset or another lab's setup removes them). |
+   | review fixes (PR #94) | `devlab_peer_ip` in every script of 8.1/8.2 that targets another VM; the WireGuard key goes to `grep` on stdin; no learner-made string (file names, `findtime`, answers, addresses) inside a `check` command, only 0/1 flags (names go to `info`); `systemctl daemon-reload` before the checks' restarts; `ports.txt` takes list markers and `web1:PORT`, accepts `share`/`backup` and `staging`, and wants the two Java ports told apart (lines for other ports count as wrong); 8.1 INFO names the file that sets `listen_addresses`. Both cycles again: 8.1 ≈ same times (check 4+27+8+0 s after solving), 8.2 check 8+3+1 s. |
    | other | `redis-server` (7.0.15, ~1.5 MB) added to `web-cache-cloud-init.yaml` (both web VMs; an older web1 downloads it at 8.2's Start). The 8.2 leftovers need no other new package: the shop's jar and Java come from `shop.sh`'s cache, Python from the image. lb gets `nmap` in setup (the check needs it; installing it is no lesson here). The solution of 8.1 swaps the two public keys through a one-shot helper on db (port 51999, only for web1), because each machine makes its own key and `solve.sh` runs on db before `solve-web1.sh`. |
 5. **Labs 8.3, 8.4.** 8.4: build the **patched** source offline again (as `learner`, `unshare -n`; step 2
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.

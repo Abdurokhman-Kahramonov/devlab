@@ -5,7 +5,8 @@
 # tunnel, the private key's files, the addresses PostgreSQL listens on, pg_hba.conf and the
 # firewall, and tries one login from db's own tunnel address. Last, it adds a packet counter
 # (nftables table inet devlab_81, behind every firewall rule) that check-db-net.sh reads and
-# removes: it counts the WireGuard packets from lb and web1 that got past the firewall.
+# removes: it counts the WireGuard packets from lb and web1 that got past the firewall, and lb's
+# connections to port 22 (lb's part of the check makes one, so a count of 0 means it didn't run).
 # Check can be clicked again.
 # Commands for check() and bash -c are single-quoted on purpose: they expand later (SC2016).
 # shellcheck disable=SC2016
@@ -13,18 +14,20 @@
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/postgres.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/peer.sh
 
 LAB=8.1-private-network
 STATE=/var/lib/devlab/$LAB
 DB_TUN=10.99.0.1
 WEB1_TUN=10.99.0.2
 WG_PORT=51820
-LB_IP=$(getent ahostsv4 lb | awk 'NR == 1 {print $1}')
-WEB1_IP=$(getent ahostsv4 web1 | awk 'NR == 1 {print $1}')
 sql() { devlab_pg_sql "$@" 2>/dev/null; }
 nft delete table inet devlab_81 >/dev/null 2>&1 || true
 
 # --- restart, as at boot -------------------------------------------------------------------------
+# A boot reads the unit files as they are on disk.
+systemctl daemon-reload
 CLUSTER=$(pg_lsclusters -h 2>/dev/null | awk 'NR == 1 {print $1 "-" $2}')
 PG_UNIT=postgresql@${CLUSTER:-16-main}.service
 HAVE_WG=0
@@ -56,7 +59,8 @@ check "the tunnel starts at boot on db (wg-quick@wg0 is enabled)" \
 # others). A key that only lives in memory doesn't survive the restart above.
 KEY=$(wg show wg0 private-key 2>/dev/null)
 KEY_FILES=
-[ -n "$KEY" ] && KEY_FILES=$(grep -rlsF -- "$KEY" /etc /root /home /opt /srv /tmp /var/tmp /var/backups /usr/local 2>/dev/null)
+# The key goes to grep on stdin, not on its command line (which every user can read in ps).
+[ -n "$KEY" ] && KEY_FILES=$(grep -rlsF -f - /etc /root /home /opt /srv /tmp /var/tmp /var/backups /usr/local <<<"$KEY" 2>/dev/null)
 OPEN_FILES=
 while read -r f; do
   [ -n "$f" ] || continue
@@ -64,8 +68,10 @@ while read -r f; do
     OPEN_FILES="$OPEN_FILES $f ($(stat -c '%U, %a' "$f"))"
   fi
 done <<<"$KEY_FILES"
-check "db's private key is kept in files that only root can read" \
-  "[ -n '$KEY_FILES' ] && [ -z '$OPEN_FILES' ]"
+# Only a flag goes into check(): file names are the learner's and are shown with info alone.
+KEY_OK=0
+[ -n "$KEY_FILES" ] && [ -z "$OPEN_FILES" ] && KEY_OK=1
+check "db's private key is kept in files that only root can read" "[ $KEY_OK = 1 ]"
 [ -z "$OPEN_FILES" ] || info "others can read db's private key in:$OPEN_FILES (chmod 600, owned by root)"
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -78,12 +84,16 @@ OTHER=
 for a in $LISTEN; do
   case "$a" in 127.0.0.1 | ::1 | "$DB_TUN") ;; *) OTHER="$OTHER $a" ;; esac
 done
-check "PostgreSQL listens only on localhost and the tunnel ($DB_TUN), on no other address of db" \
-  "[ -z '$OTHER' ] && [[ ' $LISTEN ' == *' $DB_TUN '* ]]"
+LISTEN_OK=0
+[ -z "$OTHER" ] && [[ " $LISTEN " == *" $DB_TUN "* ]] && LISTEN_OK=1
+check "PostgreSQL listens only on localhost and the tunnel ($DB_TUN), on no other address of db" "[ $LISTEN_OK = 1 ]"
 if [ -n "$OTHER" ]; then
   info "port 5432 on db is open on:$OTHER ('*' or 0.0.0.0 means every address)"
 elif [ "$RUNNING" = 1 ] && [[ " $LISTEN " != *" $DB_TUN "* ]]; then
   info "PostgreSQL doesn't listen on $DB_TUN (it listens on: ${LISTEN:-nothing}). If wg0 didn't exist yet when PostgreSQL started, it couldn't use that address: journalctl -u $PG_UNIT"
+fi
+if [ "$LISTEN_OK" = 0 ] && [ "$RUNNING" = 1 ]; then
+  info "listen_addresses = '$(sql "show listen_addresses")', set in $(sql "select coalesce(sourcefile || ', line ' || sourceline, source) from pg_settings where name = 'listen_addresses'")"
 fi
 
 # PostgreSQL must wait for the tunnel at boot: ordered after wg-quick@wg0, or allowed to bind an
@@ -110,8 +120,9 @@ PROBE=$( (cd / && runuser -u nobody -- env -i PATH=/usr/bin:/bin \
   psql -X -w -tAc 'select 1' "host=$DB_TUN user=shop dbname=shop sslmode=disable" 2>&1))
 LET_IN=0
 if [ "$PROBE" = 1 ] || grep -q "password authentication failed" <<<"$PROBE"; then LET_IN=1; fi
-check "pg_hba.conf lets shop in over the network only from web1's tunnel address $WEB1_TUN" \
-  "[ $RUNNING = 1 ] && [ -z '$OPEN_LINES' ] && [ $LET_IN = 0 ]"
+HBA_OK=0
+[ "$RUNNING" = 1 ] && [ -z "$OPEN_LINES" ] && [ "$LET_IN" = 0 ] && HBA_OK=1
+check "pg_hba.conf lets shop in over the network only from web1's tunnel address $WEB1_TUN" "[ $HBA_OK = 1 ]"
 [ -z "$OPEN_LINES" ] || info "these pg_hba.conf rules let shop in from other addresses: $OPEN_LINES"
 [ "$LET_IN" = 0 ] || info "a login as shop from $DB_TUN (db's own tunnel address, not web1's) was not refused by pg_hba.conf"
 
@@ -131,8 +142,13 @@ fi
 
 # --- the counter for check-db-net.sh -------------------------------------------------------------
 # A base chain on the input hook with the highest priority runs after every firewall's chains: a
-# packet a firewall dropped never reaches it. It only counts; its policy is accept.
-if [ -n "$LB_IP" ] && [ -n "$WEB1_IP" ]; then
+# packet a firewall dropped never reaches it. It only counts; its policy is accept. Only for
+# addresses that are lb and web1 today (devlab_peer_ip); else check-db-net.sh finds no counter.
+LB_IP=$(devlab_peer_ip lb 2>/dev/null)
+WEB1_IP=$(devlab_peer_ip web1 2>/dev/null)
+if [ -z "$LB_IP" ] || [ -z "$WEB1_IP" ]; then
+  info "devlab can't trust the addresses of lb and web1 in /etc/hosts: $DEVLAB_PEER_HINT"
+else
   install -d -m 700 "$STATE"
   nft -f - <<EOF 2>/dev/null || info "devlab could not add its packet counter (nftables)"
 table inet devlab_81 {
@@ -140,6 +156,7 @@ table inet devlab_81 {
     type filter hook input priority 2147483647; policy accept;
     ip saddr $LB_IP udp dport $WG_PORT counter comment "lb"
     ip saddr $WEB1_IP udp dport $WG_PORT counter comment "web1"
+    ip saddr $LB_IP tcp dport 22 counter comment "lb-ssh"
   }
 }
 EOF

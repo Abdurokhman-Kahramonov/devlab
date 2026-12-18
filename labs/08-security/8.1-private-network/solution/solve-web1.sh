@@ -4,6 +4,9 @@
 set -euo pipefail
 # shellcheck source=/dev/null
 source /opt/devlab/lib/apt.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/peer.sh
+DB_IP=$(devlab_peer_ip db)
 
 devlab_apt_install wireguard-tools
 umask 077
@@ -15,9 +18,9 @@ umask 022
 DB_KEY=
 for _ in $(seq 60); do
   # shellcheck disable=SC2016 # runs in the inner bash
-  DB_KEY=$(timeout 60 bash -c 'exec 3<>/dev/tcp/db/51999 || exit 1
+  DB_KEY=$(timeout 60 bash -c 'exec 3<>"/dev/tcp/$1/51999" || exit 1
     read -r key <&3; cat /etc/wireguard/public.key >&3; read -r done <&3
-    [ "$done" = ok ] && echo "$key"' 2>/dev/null) && [ -n "$DB_KEY" ] && break
+    [ "$done" = ok ] && echo "$key"' _ "$DB_IP" 2>/dev/null) && [ -n "$DB_KEY" ] && break
   DB_KEY=
   sleep 2
 done

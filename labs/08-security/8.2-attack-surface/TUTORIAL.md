@@ -158,7 +158,10 @@ which addresses it has banned:
 sudo fail2ban-client status sshd
 ```
 
-Three settings decide when it bans, and one for how long:
+fail2ban also reads the failed logins that are already in the journal. If someone (or an earlier
+Check of this lab) failed from lb in the last minutes, fail2ban may ban lb as soon as it starts.
+
+Two settings decide when it bans, one how long, and one who is never banned:
 
 | Setting | What it does |
 |---|---|

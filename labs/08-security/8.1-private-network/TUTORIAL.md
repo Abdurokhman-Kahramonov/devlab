@@ -63,7 +63,8 @@ Look at who may read the file:
 ls -l ~/practice.key
 ```
 
-Everyone on the machine can read it (`-rw-rw-r--`). For a real key that is a leak. The **umask**
+`wg genkey` already warned about a "world accessible file": the `r` in the last group of the rights
+means every user on the machine can read it. For a real key that is a leak. The **umask**
 decides the rights of new files; `umask 077` means "nothing for group and others". In brackets it
 only applies to that one command:
 
@@ -146,6 +147,13 @@ so it needs a restart, not a reload:
 
 ```run
 sudo -u postgres psql -tAc 'SHOW listen_addresses'
+```
+
+Settings can come from `postgresql.conf` or from a file in its `conf.d/` folder, and the last one
+read wins. `pg_settings` tells which file and line the value in use comes from:
+
+```run
+sudo -u postgres psql -c "SELECT setting, sourcefile, sourceline FROM pg_settings WHERE name = 'listen_addresses'"
 ```
 
 Which logins PostgreSQL lets in over the network is in `pg_hba.conf`. The view `pg_hba_file_rules`

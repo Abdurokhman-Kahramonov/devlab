@@ -17,8 +17,9 @@ if [ -z "$BAN" ]; then
   BANTIME=$(fail2ban-client get sshd bantime 2>/dev/null)
   [ -z "$BANTIME" ] || info "the sshd jail's bantime is $BANTIME s"
 else
-  check "fail2ban bans for at least 1 hour (lb's ban lasts ${SECS:-?} s)" \
-    "[ '$SECS' = -1 ] || { [[ '$SECS' =~ ^[0-9]+\$ ]] && [ '$SECS' -ge 3600 ]; }"
+  LONG=0
+  { [ "$SECS" = -1 ] || { [[ $SECS =~ ^[0-9]+$ ]] && [ "$SECS" -ge 3600 ]; }; } && LONG=1
+  check "fail2ban bans for at least 1 hour (lb's ban lasts ${SECS:-?} s)" "[ $LONG = 1 ]"
 fi
 unban
 if fail2ban-client get sshd banip 2>/dev/null | grep -qwF "$LB_IP"; then

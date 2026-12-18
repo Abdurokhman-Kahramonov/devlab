@@ -34,6 +34,8 @@ OWNED = {
     "vm-lib/gitlab.sh": ("5",),
     "vm-lib/mon.sh": ("7",),
     "vm-lib/sec.sh": ("8",),
+    # Module 8: refuses to send attack traffic to a stale /etc/hosts address (D63).
+    "vm-lib/peer.sh": ("8",),
     # Module 8's tools on ci (Module 2's VMs get their packages straight from apt, D60).
     "vm-lib/sectools.sh": ("5", "8"),
     "vms/k8s.yaml": ("4", "7"),

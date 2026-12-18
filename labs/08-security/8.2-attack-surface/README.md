@@ -20,7 +20,7 @@ Two tools for this lab:
    go-hello (8080), you will find more.
 2. **Name them.** On web1, write `~/answers/ports.txt`: one line per unexpected port, the port
    first, then the program behind it and what it is. For example:
-   `4444 telnetd, an old remote login`.
+   `4444 telnetd, an old remote login`. When one program has two ports, say which is which.
 3. **Close them at the source.** Each leftover must stop listening on web1's network addresses:
    either stop it and keep it from starting at boot, or make it listen on `127.0.0.1` only. A
    firewall in front is not enough here: the program would still be reachable for anyone who gets
@@ -39,7 +39,9 @@ in this module (a real server would turn root login off).
   answers.
 - On web1, none of the leftovers listens outside localhost. The check restarts those that still
   run first, and starts those that would start at boot for a moment.
-- `~/answers/ports.txt` names each unexpected port and its program.
+- `~/answers/ports.txt` has a line for each unexpected port that starts with the port and says
+  what runs there; for the two Java ports, which one is the HTTP/Actuator port and which the
+  debug/JDWP port. A line for another port counts as wrong (lines for 22 and 8080 are ignored).
 - fail2ban runs and starts at boot. The check restarts it, so settings that live only in memory
   don't count. Then:
   - the `sshd` jail is on, and counts failed logins over at least 10 minutes;
@@ -48,7 +50,11 @@ in this module (a real server would turn root login off).
     30 seconds;
   - lb's ban lasts at least 1 hour. The check lifts it again at the end.
 
-After a computer restart devlab may connect from a new address: update `ignoreip`.
+**After a restart** of a machine or of your computer, the machines can get new addresses. devlab
+writes them into `/etc/hosts` when you click **Start machines**, not at Check, so click **Start
+machines** first (it keeps your work), then Check. Until then lb's check refuses to scan or log in
+to an address that may belong to another machine now. devlab may also connect from a new address
+then: update `ignoreip`.
 
 ## Commands you'll use
 `nmap -p-`, `nmap -sV`, `sudo ss -ltnp`, `systemctl status PID`, `curl`, `sudo systemctl disable --now`,

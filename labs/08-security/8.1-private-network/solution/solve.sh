@@ -6,8 +6,10 @@
 set -euo pipefail
 # shellcheck source=/dev/null
 source /opt/devlab/lib/postgres.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/peer.sh
 
-WEB1_IP=$(getent ahostsv4 web1 | awk 'NR == 1 {print $1}')
+WEB1_IP=$(devlab_peer_ip web1)
 DB_IP=$(getent ahostsv4 db | awk 'NR == 1 {print $1}')
 
 # --- WireGuard ------------------------------------------------------------------------------------
