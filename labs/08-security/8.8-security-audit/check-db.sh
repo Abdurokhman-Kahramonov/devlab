@@ -119,7 +119,8 @@ while read -r f; do
   [[ "$f" != /proc/* && "$f" != /sys/* && "$f" != /dev/* ]] || continue
   only_root "$f" || NOT_ROOTS="$NOT_ROOTS $f"
 done < <({
-  grep '^root ' "$WORK/cron" | cut -d' ' -f2- | grep -oE '/[A-Za-z0-9_./+-]+'
+  # (Not the log that a job writes to: >>/var/log/...)
+  grep '^root ' "$WORK/cron" | cut -d' ' -f2- | sed -E 's/>>?[[:space:]]*[^[:space:]]+//g' | grep -oE '/[A-Za-z0-9_./+-]+'
   while read -r unit command; do
     [[ "$(systemctl show -p User --value "$unit" 2>/dev/null)" =~ ^(root)?$ ]] && grep -oE '/[A-Za-z0-9_./+-]+' <<<"$command"
   done <"$WORK/timers"

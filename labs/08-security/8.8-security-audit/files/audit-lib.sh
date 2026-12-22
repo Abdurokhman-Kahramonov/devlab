@@ -25,7 +25,9 @@ audit_root_key_login() {
     grep -qE '^authorizedkeysfile (.* )?(%h/)?\.ssh/authorized_keys( |$)' <<<"$t" || return 1
     ! grep '^authenticationmethods ' <<<"$t" | grep -qvxE 'authenticationmethods (any|publickey)' || return 1
     groups=$(id -nG "$user" | tr ' ' '|')
-    ! grep -qE "^deny(users|groups) .*($user|$groups|[*?!])" <<<"$t" || return 1
+    ! grep -qE "^deny(users|groups) .*[*?!]" <<<"$t" || return 1
+    ! grep -qE "^denyusers (.* )?$user(@| |\$)" <<<"$t" || return 1
+    ! grep -qE "^denygroups (.* )?($groups)( |\$)" <<<"$t" || return 1
     if grep -q '^allowusers ' <<<"$t"; then
       grep -qxE "allowusers ($user|\*)" <<<"$t" || return 1
     fi
