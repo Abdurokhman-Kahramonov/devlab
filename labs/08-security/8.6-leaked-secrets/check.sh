@@ -17,7 +17,7 @@ ANSWERS=/home/learner/answers/leaks.txt
 # gitleaks' fingerprint has all of them.
 LINES="" FOUND=0 COUNT=0
 if [ -f "$ANSWERS" ]; then
-  LINES=$(head -c 65536 "$ANSWERS" | tr -d '\r\0' | sed 's/^/ /; s/$/ /; s/[][:,;|"'"'"'`()\t]/ /g' | grep '[^ ]')
+  LINES=$(head -c 65536 "$ANSWERS" | tr -d '\r\0' | tr '\t:,;|()[]`"'"'" ' ' | sed 's/^/ /; s/$/ /' | grep '[^ ]')
   COUNT=$(grep -c . <<<"$LINES")
 fi
 while IFS=$'\t' read -r commit file rule _; do
@@ -37,6 +37,9 @@ if [ "$COUNT" = 0 ]; then
   info "The file answers/leaks.txt in your home folder is empty or missing."
 elif [ "$FOUND" != 3 ] || [ "$COUNT" != 3 ]; then
   info "leaks.txt has $COUNT lines, and $FOUND of the history's 3 findings are in it. One line per finding, for example: 1a2b3c4 path/to/file name-of-the-rule"
+  if [ "$FOUND" = 2 ] && [ "$COUNT" = 2 ]; then
+    info "Is one missing in the output of gitleaks too? A .gitleaksignore in the repository hides what it names."
+  fi
 fi
 
 # --- The old secrets ---
@@ -55,10 +58,10 @@ check "the leaked password opens nothing any more, and deployer still has an acc
 # --- The pipeline ---
 devlab_hello_clone
 export REPO=$DEVLAB_CHECK_DIR/hello
-HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
+# There is one runner: the newest run on main ends first.
+devlab_hello_run "$(git -C "$REPO" rev-parse HEAD)" 120 push >/dev/null
 PUSHES=$(devlab_hello_dispatch ci.yml '{}' 120)
-export PUSHES HEAD_RUN
+export PUSHES
 check "the pipeline of main can still push its image, with a new token" \
   'test "$OLD_TOKEN" = 401 && test "$PUSHES" = success'
 if [ "$PUSHES" = refused ]; then

@@ -143,9 +143,10 @@ Sometimes a finding doesn't matter for your app, and you want to go on. Trivy re
 mkdir -p ~/practice && cd ~/practice && echo CVE-2022-48174 > .trivyignore && trivy image -q --severity CRITICAL alpine:3.18.0
 ```
 
-One finding less. Such a list needs a reason for every line, and somebody who looks at it again. It
-is not a way to turn red into green: the next old image has other holes, and in this lab the check
-brings one.
+Without the file there were three CRITICAL findings: one hole, in three packages. Now there are
+none. The hole is still in the image; you only don't see it any more. Such a list needs a reason for
+every line, and somebody who looks at it again. It is not a way to turn red into green: the next old
+image has other holes, and in this lab the check brings one.
 
 ## Less inside, less to fix
 

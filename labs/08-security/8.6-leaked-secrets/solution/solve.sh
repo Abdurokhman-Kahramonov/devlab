@@ -8,9 +8,11 @@ sudo -iu learner bash -euo pipefail <<'LEARNER'
 cd ~/hello
 git switch -q main
 git pull -q
-# A .gitleaksignore of an earlier run would hide a finding.
-gitleaks git --no-banner --log-level error --exit-code 0 --gitleaks-ignore-path /dev/null \
-  --report-format json --report-path /tmp/leaks.json .
+# In a copy without files: the .gitleaksignore of an earlier run would hide the fake.
+copy=$(mktemp -d)
+git clone -q --bare . "$copy"
+gitleaks git --no-banner --log-level error --exit-code 0 --report-format json --report-path /tmp/leaks.json "$copy"
+rm -rf "$copy"
 jq -r '.[] | "\(.Commit) \(.File) \(.RuleID)"' /tmp/leaks.json >~/answers/leaks.txt
 LEARNER
 
