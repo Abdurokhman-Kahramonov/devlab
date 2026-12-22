@@ -105,13 +105,14 @@ RIGHT = {
 }
 
 def plain(text):
-    return " " + " ".join(w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower())) + " "
+    # One plural s off, but not from "xss" or "access".
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return " " + " ".join(re.sub(r"(?<=[^s])s$", "", w) for w in words) + " "
 
 def categories(text):
-    # "BrokenAccessControl" is three words, and a missing or extra plural s is no mistake. The codes of
-    # older editions (A03:2021) mean other categories, so then only the name counts.
+    # The codes of older editions (A03:2021) mean other categories, so then only the name counts.
     old = re.search(r"20(0|1|21)", text)
-    words = plain(re.sub(r"([a-z])([A-Z])", r"\1 \2", text))
+    words = plain(text)
     found = set()
     # Longest names first; each match is taken out, so "authentication failures" inside
     # "identification and authentication failures" counts once.
@@ -121,6 +122,10 @@ def categories(text):
             words = words.replace(plain(name), " ")
     for code in re.findall(r" a0?(10|[1-9])(?= )", "" if old else words):
         found.add(CODES[code])
+    # "BrokenAccessControl" is three words; only tried when nothing was found as written.
+    split = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    if not found and split != text:
+        return categories(split)
     return found
 
 with open(path, encoding="utf-8", errors="replace") as f:
