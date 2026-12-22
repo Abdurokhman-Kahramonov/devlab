@@ -87,6 +87,19 @@ anybody_can_change() {
     d=$(dirname "$d")
   done
 }
+# only_root <file>: root owns the file and every folder on its way, and no other group may write there.
+only_root() {
+  local f owner group mode
+  f=$(realpath "$1")
+  while true; do
+    read -r owner group mode < <(stat -c '%u %g %a' "$f")
+    [ "$owner" = 0 ] || return 1
+    # A folder with the sticky bit: only a file's owner can replace it.
+    [ "$group" = 0 ] || [ -k "$f" ] || [ $((8#$mode & 8#20)) = 0 ] || return 1
+    [ "$f" != / ] || return 0
+    f=$(dirname "$f")
+  done
+}
 OPEN=
 while read -r f; do
   [ -f "$f" ] || continue
@@ -98,13 +111,32 @@ done < <({
   cat "$WORK/cron" "$WORK/timers" | grep -qE ' shop-backup( |$)' && command -v shop-backup
   find /etc/crontab /etc/cron.* /var/spool/cron/crontabs -type f 2>/dev/null
 } | sort -u)
+# What root's jobs start: nobody else's file either.
+NOT_ROOTS=
+while read -r f; do
+  [ -f "$f" ] || continue
+  # What the kernel shows as files belongs to nobody in this sense.
+  [[ "$f" != /proc/* && "$f" != /sys/* && "$f" != /dev/* ]] || continue
+  only_root "$f" || NOT_ROOTS="$NOT_ROOTS $f"
+done < <({
+  grep '^root ' "$WORK/cron" | cut -d' ' -f2- | grep -oE '/[A-Za-z0-9_./+-]+'
+  while read -r unit command; do
+    [[ "$(systemctl show -p User --value "$unit" 2>/dev/null)" =~ ^(root)?$ ]] && grep -oE '/[A-Za-z0-9_./+-]+' <<<"$command"
+  done <"$WORK/timers"
+} | sort -u)
 JOBS_OK=0
-[ -s "$WORK/cron" ] && [ -z "$OPEN" ] && JOBS_OK=1
-check "no scheduled job on db runs a file that everybody can change (tried as the user nobody)" "[ $JOBS_OK = 1 ]"
-[ -z "$OPEN" ] || info "nobody, a user without any rights, can change or replace:$OPEN"
+[ -s "$WORK/cron" ] && [ -z "$OPEN$NOT_ROOTS" ] && JOBS_OK=1
+check "on db, only root can change what root's scheduled jobs run (tried as the user nobody)" "[ $JOBS_OK = 1 ]"
+if [ -n "$OPEN" ]; then
+  info "nobody, a user without any rights, can change or replace:$OPEN"
+elif [ -n "$NOT_ROOTS" ]; then
+  info "somebody else than root owns it, or a folder on its way, or may write there with a group:$NOT_ROOTS"
+fi
 
 # --- the nightly backup still works --------------------------------------------------------------
-find "$BACKUPS" -type f >"$WORK/before" 2>/dev/null
+# (Whole or not at all: the trap deletes what isn't in this list.)
+find "$BACKUPS" -type f >"$WORK/list" 2>/dev/null
+mv "$WORK/list" "$WORK/before"
 # (A pattern file that is empty would match no line, which is right: then every file is new.)
 touch "$WORK/stamp"
 sleep 1
@@ -114,7 +146,7 @@ TIMER=$(grep -m 1 'shop-backup' "$WORK/timers")
 if [ -n "$JOB" ]; then
   # With the few variables that cron gives a job.
   (cd / && timeout 60 runuser -u "${JOB%% *}" -- env -i PATH=/usr/bin:/bin SHELL=/bin/sh /bin/sh -c "${JOB#* }") \
-    >/dev/null 2>&1 && systemctl is-active --quiet cron && RAN=1
+    >/dev/null 2>&1 && RAN=1
 elif [ -n "$TIMER" ]; then
   timeout 60 systemctl start "${TIMER%% *}" >/dev/null 2>&1 && RAN=1
 fi
@@ -125,15 +157,45 @@ if [ "$RAN" = 1 ]; then
     if zcat -f "$f" 2>/dev/null | grep -F "$GIFT" >/dev/null; then GOOD=1; fi
   done < <(find "$BACKUPS" -type f -newer "$WORK/stamp" 2>/dev/null)
 fi
+CRON=1
+if [ -n "$JOB" ] && ! { systemctl is-active --quiet cron && [ "$(systemctl is-enabled cron 2>/dev/null)" = enabled ]; }; then
+  CRON=0
+fi
 check "the nightly backup is still planned and works: the check started its job, and a new backup with the products is in $BACKUPS" \
-  "[ $GOOD = 1 ]"
-if [ -z "$JOB$TIMER" ]; then
+  "[ $GOOD = 1 ] && [ $CRON = 1 ]"
+if [ "$CRON" = 0 ]; then
+  info "cron itself doesn't run, or doesn't start at boot, so nobody starts the job: systemctl status cron"
+elif [ -z "$JOB$TIMER" ]; then
   info "no cron job or timer runs shop-backup any more"
 elif [ "$RAN" = 0 ]; then
   info "the job ends with an error. Its command: $(cut -d' ' -f2- <<<"${JOB:-$TIMER}")"
 elif [ "$GOOD" = 0 ]; then
   info "the job ran, but there is no new backup with the products in $BACKUPS"
 fi
+
+# --- the firewall's list ---------------------------------------------------------------------------
+# lb tries the port, but only over IPv4 and only as lb. A rule that lets others in, over IPv6 or from
+# another address, doesn't show there. An interface of its own (a tunnel) is fine.
+# covers_5432 <first column of ufw status>
+covers_5432() {
+  local to=${1% (v6)} part
+  case "$to" in *" on "* | */udp | OpenSSH) return 1 ;; Anywhere | *[Pp]ostgre*) return 0 ;; esac
+  for part in $(tr ',' ' ' <<<"${to%%/*}"); do
+    if [[ "$part" =~ ^([0-9]+)(:([0-9]+))?$ ]] && [ "${BASH_REMATCH[1]}" -le 5432 ] &&
+      [ "${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}" -ge 5432 ]; then return 0; fi
+  done
+  return 1
+}
+WIDE=
+while IFS='|' read -r to action from; do
+  [[ "$action" =~ ^(ALLOW|LIMIT)( IN)?$ ]] || continue
+  covers_5432 "$to" || continue
+  [[ "$from" =~ ^[0-9a-f.:]+(/32|/128)?$ ]] || WIDE="$WIDE; $to from $from"
+done < <(ufw status 2>/dev/null | sed -E 's/[[:space:]]*#.*$//; s/[[:space:]]+$//; s/[[:space:]]{2,}/|/g')
+NARROW=0
+[ -z "$WIDE" ] && NARROW=1
+check "db's firewall has no rule that opens PostgreSQL to more than one machine, also not for IPv6" "[ $NARROW = 1 ]"
+[ -z "$WIDE" ] || info "sudo ufw status numbered shows it: ${WIDE#; }. A rule can be there twice, once for IPv4 and once for (v6)"
 
 # --- there on purpose -----------------------------------------------------------------------------
 EXPORTER=0

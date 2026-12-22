@@ -181,7 +181,7 @@ images for 8.5 (~0.3 GB to download; the database is 2 GB on disk; step 3). On `
 | 8.5-trivy-gate | medium / 40 | `ci`; 5.2 | `acme/hello`'s pipeline builds and pushes on `main`; someone changed the Dockerfile to an old base image "for a shell"; Trivy and its database are on the VM | A job step that scans the built image with Trivy (offline database) **before** the push and fails on HIGH or CRITICAL findings that have a fix; fix the image | Newest `main` run green and its image in the registry; the check's own scan of that image (same database) has no HIGH/CRITICAL with a fix; the check pushes a commit with the old base: red and **no** image for it (so `--exit-code 0`, an ignore file for the finding, or a scan after the push fail); the check's clean commit is green |
 | 8.6-leaked-secrets | medium / 45 | `ci`; 5.2 | `acme/hello`'s history holds a Gitea token and a password of the user `deployer` (both "removed" in later commits) and one known fake key in a test | Scan the whole history with gitleaks; list each finding (commit, file, rule) in `~/answers/leaks.txt`; **rotate** both real secrets; ignore only the known fake (by its fingerprint); a `secrets` job that runs gitleaks on every pull request, required before merging | Answers match setup's leaks; the old token and the old password are refused by Gitea's API; the check's pull request with a new realistic secret is red and can't be merged, also when a later commit of that pull request removes it again; one with a different fake key of the same kind is red too (so the ignore is not by rule or path); a clean one is green |
 | 8.7-sops-age | hard / 50 | `ci`; 4.5, 5.4 | The registry is private now; the cluster's pull secret was made by hand by "the old admin"; its value is in `~/secrets/registry.env`; nothing about it in git | An age key for CI; `.sops.yaml` for two recipients (CI and the teammate whose public key the README gives); the Secret encrypted with SOPS (only `data`/`stringData`) in the repository; the CI key as the secret `SOPS_AGE_KEY`; the deploy job decrypts and applies it | The file is SOPS-encrypted for both public keys, values are `ENC[…]`; the plaintext value and any `AGE-SECRET-KEY-` are in no commit of any branch and no run log; the cluster's Secret holds the value and a new pod pulls the private image; the check commits a newly encrypted value: it reaches the cluster through the pipeline within 3 minutes (so applying by hand fails); the teammate's private key (held by the check) can decrypt the file |
-| 8.8-security-audit (B) | boss / 75 | `lb`, `web1`, `db`; 8.1, 8.2, 2.12 | The Module 2 shop (lb → web1 → db), with six weaknesses and some things that only look dangerous | Audit the three machines, fix what is wrong without taking the site down, write `~/audit.md`: each finding, its risk, the fix | Each weakness gone by its result: PostgreSQL reachable only from web1; a stranger's key gone from root's `authorized_keys` on web1 (devlab's stays); `shop.env` and its old backup not readable by others; `/actuator/env` and `heapdump` not reachable through lb; a root cron job no longer runs a file everybody can write; sshd on lb back to key-only (2.11). Products through lb, data intact; the decoys untouched (an exporter on 127.0.0.1, devlab's root key login (D64), `learner`'s sudo, public keys); `audit.md` names every finding (checked only for "not empty", as 7.7) |
+| 8.8-security-audit (B) | boss / 75 | `lb`, `web1`, `db`; 8.1, 8.2, 2.12 | The Module 2 shop (lb → web1 → db), with six weaknesses and some things that only look dangerous | Audit the three machines, fix what is wrong with short restarts at most (there is one web server), write `~/audit.md`: each finding, its risk, the fix | Each weakness gone by its result: PostgreSQL reachable only from web1; a stranger's key gone from root's `authorized_keys` on web1 (devlab's stays); `shop.env` and its old backup not readable by others; `/actuator/env` and `heapdump` not reachable through lb; a root cron job no longer runs a file everybody can write; sshd on lb back to key-only (2.11). Products through lb, data intact; the decoys untouched (an exporter on 127.0.0.1, devlab's root key login (D64), `learner`'s sudo, public keys); `audit.md` names every finding (checked only for "not empty", as 7.7) |
 
 **How the harder checks hold** (restarts, wrong solutions):
 - **8.1:** checks run on db, web1, lb, then db again (`check-db-net.sh` reads the packet counter that `check-db.sh`
@@ -212,7 +212,7 @@ images for 8.5 (~0.3 GB to download; the database is 2 GB on disk; step 3). On `
 - **8.5–8.7:** as D48: the check's commits and pull requests are removed in a `trap`, and the state to bring
   back stays on disk until it is back.
 - **8.8:** six weaknesses, each in another place, each found with a tool from this module or Module 2. The check
-  restarts PostgreSQL, nginx and shop before it tests, and runs nmap from lb.
+  restarts PostgreSQL, sshd on lb, nginx and shop before it tests, and runs nmap from lb.
 
 ## CI
 A Module 8 job appears in `labs-e2e` by itself. Estimate: creating `lb`, `web1`, `db` ~5 min, `sec` ~3 min,
@@ -414,6 +414,21 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).
+
+   **Results** (2026-12-23, `spike-lb`, `spike-web1`, `spike-db`: 1 CPU / 1 GB each, HCS; run by hand over
+   SSH, not through the devlab app):
+
+   | What | Result |
+   |---|---|
+   | full cycle | Setup about 50 s in all (VMs there, packages in the cache), check about 75 s (db 6 s, lb 48 s, web1 20 s). All six weaknesses fail before, everything passes after `solve`, and after hint 3 done by hand as `learner`. All tutorial commands run. |
+   | wrong solutions | Each fails its own lines. db: only `pg_hba.conf`, only the IPv4 rule deleted, only lb denied, a whole network allowed, the script in a folder everybody can write, the script owned by `learner`, the job deleted, the script emptied, cron off, the exporter stopped. lb: a drop-in that sorts after the legacy one, only `PasswordAuthentication no`, `learner`'s sudo removed. web1: the key moved to `authorized_keys2`, the old copy left, nginx `location /actuator/` alone (`/actuator;x=1/env` still gets through). |
+   | devlab's way in | `PermitRootLogin no`, `AllowUsers learner`, `AllowUsers root`, `AddressFamily inet6`, `UsePAM no`: the check doesn't restart sshd and says why. |
+   | accepted | The backup as a systemd timer, `AllowUsers root learner`, `shop.env` as 600 root, the key behind a `#`, `location /actuator`, Actuator on its own port. |
+   | firewall rules | The scan from lb can't see a rule for IPv6 or for other machines, so `check-db.sh` also reads `ufw status` (code review). |
+   | killed, repeated | Setup killed on web1 after 10 s, then all setups: works. Check killed on db after 5 s: no extra backup file stays. Setup on a solved lab: works. |
+   | new addresses | All three VMs restarted, all got new addresses: the shop lost its database until the learner's firewall rule had web1's new address, as the README says and the check's INFO explains; then everything passes. |
+   | not measured | Downtime: with one web server, a repair in the shop needs a restart. `audit.md` is only checked for "not empty". The leaked password's change is an INFO, not required (8.4 teaches it). |
+   | D51 | `env` and `heapdump` are open through lb's port 80 until the learner closes them, as in 8.2: they show only this throwaway shop. |
 9. *(Only if needed)* **labs-e2e split** `8a`/`8b` (release-engineer), as soon as a job passes 60 min.
 10. **Release v0.7.0**: notes, README, 8.3 and 8.8 by hand with the packaged app on Windows, security review
     of everything since 0.6.0, tag after the owner's yes.

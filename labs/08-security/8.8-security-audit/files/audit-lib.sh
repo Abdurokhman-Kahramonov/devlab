@@ -6,24 +6,33 @@
 AUDIT_STATE=/var/lib/devlab/8.8-security-audit
 
 # audit_root_key_login ADDRESS: 0 when sshd, with the files as they are now, would let devlab (root,
-# with its key, from ADDRESS) in after a restart. Strict on purpose: when it isn't sure, it says no.
-# Nothing may restart sshd before this says yes, or devlab could lose its only way in.
+# with its key, from ADDRESS) and the terminal (learner, the same way) in after a restart. Strict on
+# purpose: when it isn't sure, it says no. Nothing may restart sshd before this says yes, or devlab
+# could lose its only way in.
 audit_root_key_login() {
-  local t
+  local t user groups
   sshd -t >/dev/null 2>&1 || return 1
-  t=$(sshd -T -C "user=root,host=$1,addr=$1" 2>/dev/null) || return 1
-  grep -qxE 'permitrootlogin (yes|without-password|prohibit-password)' <<<"$t" || return 1
-  grep -qx 'pubkeyauthentication yes' <<<"$t" || return 1
-  grep -qx 'port 22' <<<"$t" || return 1
-  grep -qE '^authorizedkeysfile (.* )?(%h/)?\.ssh/authorized_keys( |$)' <<<"$t" || return 1
-  ! grep '^authenticationmethods ' <<<"$t" | grep -qvxE 'authenticationmethods (any|publickey)' || return 1
-  ! grep -qE '^deny(users|groups) .*(root|[*?!])' <<<"$t" || return 1
-  if grep -q '^allowusers ' <<<"$t"; then
-    grep -qxE 'allowusers (root|\*)' <<<"$t" || return 1
-  fi
-  if grep -q '^allowgroups ' <<<"$t"; then
-    grep -qxE 'allowgroups (root|\*)' <<<"$t" || return 1
-  fi
+  for user in root learner; do
+    t=$(sshd -T -C "user=$user,host=$1,addr=$1" 2>/dev/null) || return 1
+    if [ "$user" = root ]; then
+      grep -qxE 'permitrootlogin (yes|without-password|prohibit-password)' <<<"$t" || return 1
+    fi
+    grep -qx 'pubkeyauthentication yes' <<<"$t" || return 1
+    # Without PAM, sshd refuses accounts whose password is locked, also with a key: learner's is.
+    grep -qx 'usepam yes' <<<"$t" || return 1
+    # devlab comes over IPv4, and one fixed address may be another one after the next restart.
+    grep -qx 'listenaddress 0\.0\.0\.0:22' <<<"$t" || return 1
+    grep -qE '^authorizedkeysfile (.* )?(%h/)?\.ssh/authorized_keys( |$)' <<<"$t" || return 1
+    ! grep '^authenticationmethods ' <<<"$t" | grep -qvxE 'authenticationmethods (any|publickey)' || return 1
+    groups=$(id -nG "$user" | tr ' ' '|')
+    ! grep -qE "^deny(users|groups) .*($user|$groups|[*?!])" <<<"$t" || return 1
+    if grep -q '^allowusers ' <<<"$t"; then
+      grep -qxE "allowusers ($user|\*)" <<<"$t" || return 1
+    fi
+    if grep -q '^allowgroups ' <<<"$t"; then
+      grep -qxE "allowgroups ($groups|\*)" <<<"$t" || return 1
+    fi
+  done
 }
 
 # audit_login_methods USER ADDRESS: the login methods that the running sshd at ADDRESS offers a new

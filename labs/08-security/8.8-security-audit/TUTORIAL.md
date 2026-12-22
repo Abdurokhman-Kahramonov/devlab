@@ -111,7 +111,7 @@ cp ~/practice/secret.env ~/practice/notes.old && grep -rl 'PASSWORD=tea' ~/pract
 ## Whose key is it?
 
 Who may log in with a key is written in the file `~/.ssh/authorized_keys` of each user, one key in each
-line. The last word is a note that says whose it is. Yours:
+line. The last word is a note that says whose it is. Your own (the note stands before the brackets):
 
 ```run
 ssh-keygen -lf ~/.ssh/authorized_keys
@@ -184,7 +184,7 @@ it, how it was repaired. For example:
 Clean up your examples, in the tab where you made them (**lb**, if you followed the lesson there):
 
 ```run
-rm -rf ~/practice
+cd ~ && rm -rf ~/practice
 ```
 
 Now open **Practice**. Six rules, six weaknesses, three machines.

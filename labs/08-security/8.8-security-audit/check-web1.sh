@@ -19,7 +19,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 # --- the shop, restarted --------------------------------------------------------------------------
 ready() {
-  curl -fs -m 5 http://localhost:8080/actuator/health/readiness 2>/dev/null | jq -e '.status == "UP"' >/dev/null 2>&1
+  # Not Actuator's health page: moving Actuator to a port of its own is a good repair too.
+  curl -fs -m 5 http://localhost:8080/api/products 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1
 }
 systemctl daemon-reload
 READY=0
@@ -106,7 +107,11 @@ fi
 # The planted key: asked at the running sshd, and looked for in the files sshd reads.
 STRANGER=$(audit_stranger)
 BLOB=$(audit_keys "$AUDIT_STATE/stranger.pub")
-FOUND=$(grep -lsF -- "${BLOB:-no key}" /root/.ssh/authorized_keys /root/.ssh/authorized_keys2 | xargs)
+# (A line behind a # opens nothing; audit_keys leaves it out.)
+FOUND=
+for f in /root/.ssh/authorized_keys /root/.ssh/authorized_keys2; do
+  if audit_keys "$f" | grep -qxF -- "${BLOB:-no key}"; then FOUND="$FOUND $f"; fi
+done
 KEYS_OK=0
 [ "$STRANGER" = refused ] && [ -z "$FOUND" ] && KEYS_OK=1
 check "on web1, nobody but devlab can log in as root" "[ $KEYS_OK = 1 ]"

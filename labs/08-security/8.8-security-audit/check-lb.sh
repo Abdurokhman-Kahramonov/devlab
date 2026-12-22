@@ -26,10 +26,10 @@ if [ "$SAFE" = 1 ]; then
     sleep 1
   done
 fi
-check "sshd's settings on lb have no error and still let devlab in (as root, with its key) after a restart" "[ $SAFE = 1 ]"
+check "sshd's settings on lb have no error and still let devlab (root) and your terminal (learner) in with their keys after a restart" "[ $SAFE = 1 ]"
 if [ "$SAFE" = 0 ]; then
   if ERR=$(sshd -t 2>&1); then
-    info "with these settings devlab could be locked out at the next restart of sshd, so the check didn't restart it. Look at PermitRootLogin (prohibit-password is right here), PubkeyAuthentication, AllowUsers, DenyUsers and Port: sudo sshd -T"
+    info "with these settings devlab or your terminal could be locked out at the next restart of sshd, so the check didn't restart it. Look at PermitRootLogin (prohibit-password is right here), PubkeyAuthentication, UsePAM (yes), AllowUsers, DenyUsers, Port, ListenAddress and AddressFamily: sudo sshd -T"
   else
     info "don't restart ssh before this is repaired. sudo sshd -t says: ${ERR%%$'\n'*}"
   fi

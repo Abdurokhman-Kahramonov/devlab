@@ -31,13 +31,16 @@ weaknesses**, each in another place. And some things only look dangerous: they a
 ## What the team tells you
 - **devlab** logs in as root with its key, to set up and check the labs. Its key ends in `devlab`.
   This is the one accepted exception: a real server would turn root login off. **Never remove this
-  key**, and keep `PermitRootLogin prohibit-password` and SSH open on all machines. Without them
-  neither devlab nor your terminal gets in, and only **Reset** helps. (If a key ends in
+  key**, and keep `PermitRootLogin prohibit-password` and SSH open on all machines. Without the key or
+  the setting, devlab can't get in: repair it in your terminal. If SSH itself is closed, your terminal
+  can't get in either, and only **Reset** helps. (If a key ends in
   `ubuntu@localhost`, leave it too. It belongs to the program that runs the machines.)
 - You are `learner`, and may use `sudo` for everything. That stays so.
 - The **monitoring** reads its numbers on db itself, from a small program that listens only there.
 - The **backup** of the database runs every night at 02:30, as `shop-backup`, and puts its files into
   `/var/backups/shop` on db. It has to go on.
+- The shop's health page and its counters (`/actuator/health`, `/actuator/prometheus`) may be seen by
+  everybody. They hold no secrets.
 - Inside the network, the shop's port 8080 on web1 is open on purpose.
 
 ## Your task
@@ -49,7 +52,7 @@ weaknesses**, each in another place. And some things only look dangerous: they a
    do with it, and how you repaired it.
 
 ## Done when
-- All six rules are true. The check doesn't read your settings, it attacks: from lb and web1 it
+- All six rules are true. Mostly, the check doesn't read your settings, it attacks: from lb and web1 it
   tries the other machines, and on the machines it tries things as a user without any rights.
 - The check restarts PostgreSQL, SSH on lb, nginx and the shop first. All of them come back, and start
   at boot.
@@ -62,7 +65,8 @@ weaknesses**, each in another place. And some things only look dangerous: they a
 The check takes one to three minutes. The shop is away for a moment during that time.
 
 **After a restart** of a machine or of your computer, the machines can get new addresses. Click
-**Start machines** first (it keeps your work), then Check. If one of your firewall rules has the old
+**Start machines** first (it keeps your work), before you scan, test or check anything again: until then
+a name like `db` can lead to a machine that isn't yours. If one of your firewall rules has the old
 address of a machine in it, update the rule. nginx also has to learn the new address of web1:
 `sudo systemctl reload nginx` on lb.
 
