@@ -420,13 +420,16 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 
    | What | Result |
    |---|---|
-   | full cycle | Setup, check fails, solve, check passes, solve and check again. 8.5: setup 25 s, check 30–33 s. 8.6: setup 28 s, check 18–29 s. Every tutorial command run as `learner`. A check killed after 9 s (8.5) and 12 s (8.6), then a normal one: passes. |
+   | full cycle | Setup, check fails, solve, check passes, solve and check again. 8.5: setup 25 s, check 30–33 s. 8.6: setup 28 s, check 18–33 s. Every tutorial command run as `learner`. A check killed after 9 s (8.5) and 12 s (8.6), then a normal one: passes. |
    | 8.5 HIGH only | The second old image has a CRITICAL hole too, so a gate with `--severity CRITICAL` passed the first version (code review). The check pushes a third commit: today's Alpine whose package list names `zlib` 1.3.1-r0: two HIGH findings with a fix, no CRITICAL. |
    | 8.5 wrong solutions | No `--exit-code`, `continue-on-error`, a scan after the push, a push under another tag before the scan, an ignore list for the planted image, CRITICAL only: each fails the right lines. Accepted: a newer Alpine, a scan without `--ignore-unfixed`. |
    | 8.6 fake key | The check demands that the fake is ignored, and that a new key in the same file and a token removed again still turn a pull request red. It also accepts the two *rotated* leaks ignored by fingerprint (the plan said "only the known fake"): a gate that scans the whole history needs that, and it hides nothing new. |
    | 8.6 rotation | The pipeline pushes as `deployer`; the check starts `ci.yml` by hand (`workflow_dispatch`) to see that `REGISTRY_TOKEN` holds a new, working token. |
    | 8.6 wrong solutions | `gitleaks dir`, one commit fetched, the whole history with the old leaks not ignored, the fake ignored by file or by rule, the job not required, a wrong pattern, no protection: each fails the right lines. `leaks.txt`: 12 variants (short commits, fingerprints, a table, another order; one missing, one too many, a wrong rule, the same line three times, …) judged right. |
    | shared helper | `devlab_hello_check_cleanup` finds the check's pull requests by `head.label`: once a branch is deleted, Gitea's `head.ref` is `refs/pull/<n>/head`, and they stayed behind (code review; seen in the VM). |
+   | what the tester found | 8.6 passed with a pipeline whose push job was skipped, even with a rubbish token. Now the registry has to show a new push of the newest commit's image, made by `deployer` (every push of a tag gets a new number there). 8.6 also checks that `main` still needs the job `test` and takes no direct push. 8.5 missed bad images pushed under another image name, or onto a tag that was there before: now every push in the registry counts. Both checks wait for Gitea after a restart. All of these cases were run again and are judged right, also the tester's valid pipelines. |
+   | left as it is | The learner is an administrator of the repository and can merge a red pull request by force; the README says so. A killed 8.5 check leaves some local Docker images. An image without its package list shows Trivy nothing. |
+   | GitHub's runner | 8.5: 439 s, 8.6: 199 s, the whole job 29 min (before the tester's fixes). |
 
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).

@@ -420,6 +420,15 @@ devlab_hello_images() {
   jq -r '.[]? | select(.name == "hello") | .version' <<<"$list" | sort
 }
 
+# devlab_registry_pushes: everything in acme's registry, under any image name, one line each:
+# "<image> <version> <number> <account that pushed it>". Every push of a tag gets a new number, also
+# when the image is the same as before. Non-zero when the server doesn't answer.
+devlab_registry_pushes() {
+  local list
+  list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50" 2>/dev/null) || return 1
+  jq -r '.[]? | "\(.name) \(.version) \(.id) \(.creator.login)"' <<<"$list" | sort
+}
+
 # devlab_hello_manifest <GET|HEAD|PUT> <tag or digest> [curl options...]: a manifest of the image
 # acme/hello in the registry, as the account devlab.
 devlab_hello_manifest() {

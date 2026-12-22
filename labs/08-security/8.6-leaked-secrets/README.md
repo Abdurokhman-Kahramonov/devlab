@@ -28,7 +28,8 @@ to `main`.
    file and not its rule.
 4. Add a job **`secrets`** to `.github/workflows/ci.yml` that looks for secrets in the commits of
    every **pull request**. A pull request with a secret must be red, and the server must refuse to
-   merge it.
+   merge it. The rules of `main` that are there already stay. (You are an administrator here, so the
+   page of a red pull request still offers you to merge it by force. Everybody else can't.)
 
 Don't rewrite the history: others have a copy of it, and so might a thief.
 
@@ -38,6 +39,7 @@ Don't rewrite the history: others have a copy of it, and so might a thief.
   its image with the new token.
 - gitleaks on `main` no longer reports the fake.
 - A pull request without a secret is green and can be merged.
+- `main` still takes no direct push, and no pull request whose job `test` is red.
 - A pull request with a secret is red and can't be merged, also if it is another key in the file of
   the fake, and also if a later commit of the same pull request takes the secret out again.
 

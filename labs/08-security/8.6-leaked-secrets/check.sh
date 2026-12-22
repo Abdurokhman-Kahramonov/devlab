@@ -7,6 +7,12 @@
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/hello-repo.sh
+# Right after a boot, the server needs a moment.
+if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
+  check "the Git server answers" 'false'
+  info "Gitea doesn't answer on port 3000: sudo systemctl status gitea"
+  finish
+fi
 devlab_hello_check_trap
 
 STATE=/var/lib/devlab/8.6-leaked-secrets
@@ -56,18 +62,32 @@ check "the leaked password opens nothing any more, and deployer still has an acc
   'test "$OLD_PASSWORD" = 401 && test "$ACCOUNT" = true'
 
 # --- The pipeline ---
-devlab_hello_clone
+if ! devlab_hello_clone 2>/dev/null; then
+  check "the repository acme/hello can be cloned" 'false'
+  info "The Git server didn't give out acme/hello. If the VM has just started, check again in a moment."
+  finish
+fi
 export REPO=$DEVLAB_CHECK_DIR/hello
 # There is one runner: the newest run on main ends first.
-devlab_hello_run "$(git -C "$REPO" rev-parse HEAD)" 120 push >/dev/null
+HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+devlab_hello_run "$HEAD_SHA" 120 push >/dev/null
+BEFORE=$(devlab_registry_pushes)
 PUSHES=$(devlab_hello_dispatch ci.yml '{}' 120)
-export PUSHES
-check "the pipeline of main can still push its image, with a new token" \
-  'test "$OLD_TOKEN" = 401 && test "$PUSHES" = success'
+# A green run isn't enough: a job that is skipped is green too. The registry knows who pushed
+# this commit's image, and gives every push a new number. (An older run may still push its own image.)
+PUSHED_BY=$(comm -13 <(printf '%s\n' "$BEFORE") <(devlab_registry_pushes) |
+  awk -v sha="$HEAD_SHA" '$2 == sha { print $4 }' | sort -u | paste -sd ' ' -)
+export PUSHES PUSHED_BY
+check "the pipeline of main can still push its image, with a new token of deployer" \
+  'test "$OLD_TOKEN" = 401 && test "$PUSHES" = success && test "$PUSHED_BY" = deployer'
 if [ "$PUSHES" = refused ]; then
   info "The server didn't start ci.yml by hand. Does it still have workflow_dispatch: under on:?"
 elif [ "$PUSHES" != success ]; then
   info "The check started the workflow on main by hand: $PUSHES. Look at that kind of run on the page Actions. Does the secret REGISTRY_TOKEN hold a new token of deployer that may write packages? A job only for pull requests needs a line if:."
+elif [ -z "$PUSHED_BY" ]; then
+  info "The check started the workflow on main by hand. It was green, but no image of the newest commit reached the registry: was the job that pushes it skipped? A job that needs a skipped job is skipped too."
+elif [ "$PUSHED_BY" != deployer ]; then
+  info "The image was pushed as $PUSHED_BY. The secret REGISTRY_TOKEN has to hold a token of deployer."
 fi
 
 # The fake is known, nothing else is: main's own settings for gitleaks, on main's whole history.
@@ -82,6 +102,8 @@ export KNOWN=${KNOWN:-error}
 check "gitleaks on main no longer reports the fake key of the test" 'test "$KNOWN" = ignored'
 if [ "$KNOWN" = error ]; then
   info "gitleaks stopped with an error on main. Is there a mistake in .gitleaks.toml?"
+elif [ "$KNOWN" = reported ]; then
+  info "A comment in the file helps only from the next commit on. The finding is in an older one: name its fingerprint in .gitleaksignore."
 fi
 
 # judge <name>: a pull request with what changed in the clone. Sets RUN (its result) and MERGE: what
@@ -115,6 +137,19 @@ elif [ "$CLEAN_RUN" = success ] && [ "$CLEAN_MERGE" = 405 ]; then
 fi
 
 if [ "$CLEAN_RUN" = success ]; then
+  # The gate comes on top of the old rules, not instead of them.
+  printf '\nfunc TestFromTheCheck(t *testing.T) { t.Fatal("red on purpose") }\n' >>"$REPO/main_test.go"
+  judge red-test
+  export TEST_RUN=$RUN TEST_MERGE=$MERGE
+  DIRECT=$(devlab_hello_learner GET /branches/main "" | jq -r '.user_can_push')
+  export DIRECT
+  check "main still takes no direct push, and no pull request with a red test" \
+    'test "$TEST_RUN" = failure && test "$TEST_MERGE" = 405 && test "$DIRECT" = false'
+  if [ "$DIRECT" != false ]; then
+    info "Everybody can push straight to main, past every pull request. Settings, Branches, main: disable push."
+  elif [ "$TEST_MERGE" != 405 ]; then
+    info "A pull request whose test is red can be merged. The protection of main needs both checks: test and secrets."
+  fi
   # Another key of the same kind in the same file as the fake.
   printf '\n// From the check.\nconst otherKey = "AKIA%s"\n' "$(random 'A-Z2-7' 16)" >>"$REPO/mask_test.go"
   judge other-key
@@ -140,6 +175,7 @@ if [ "$CLEAN_RUN" = success ]; then
     info "The run was red, but the button to merge works. The protection of main asks only for the job test (Settings, Branches)."
   fi
 else
+  check "main still takes no direct push, and no pull request with a red test (needs the line above first)" 'false'
   check "a pull request with another key in the same test file is red and can't be merged (needs the line above first)" 'false'
   check "so is one whose last commit removes the secret again (needs the line above first)" 'false'
 fi
