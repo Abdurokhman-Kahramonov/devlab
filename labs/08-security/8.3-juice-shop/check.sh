@@ -104,16 +104,22 @@ RIGHT = {
     "Error Handling": {"A10 Mishandling of Exceptional Conditions", "A02 Security Misconfiguration"},
 }
 
+def plain(text):
+    return " " + " ".join(w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower())) + " "
+
 def categories(text):
-    words = " " + " ".join(re.findall(r"[a-z0-9]+", text.lower())) + " "
+    # "BrokenAccessControl" is three words, and a missing or extra plural s is no mistake. The codes of
+    # older editions (A03:2021) mean other categories, so then only the name counts.
+    old = re.search(r"20(0|1|21)", text)
+    words = plain(re.sub(r"([a-z])([A-Z])", r"\1 \2", text))
     found = set()
     # Longest names first; each match is taken out, so "authentication failures" inside
     # "identification and authentication failures" counts once.
     for name in sorted(NAMES, key=len, reverse=True):
-        if " " + name + " " in words:
+        if plain(name) in words:
             found.add(NAMES[name])
-            words = words.replace(" " + name + " ", " ")
-    for code in re.findall(r" a0?(10|[1-9])(?= )", words):
+            words = words.replace(plain(name), " ")
+    for code in re.findall(r" a0?(10|[1-9])(?= )", "" if old else words):
         found.add(CODES[code])
     return found
 
@@ -153,8 +159,8 @@ for name in "${CHALLENGES[@]}"; do
   check "$name: its flag is in ~/answers/flags.txt with the right OWASP Top 10:2025 category" "[ $OK = 1 ]"
   case "$state" in
     ok) ;;
-    missing) info "no line has this setup's flag of $name: solve it and copy the flag from the green message" ;;
-    category) info "the line with the flag of $name names: $(cut -d'|' -f3 <<<"$line"); that is not the category of this challenge (or more than one is named)" ;;
+    missing) info "no line has this setup's flag of $name: solve it and copy the flag from the green message. Already solved? With a Juice Shop page open, show the message again: curl -G --data-urlencode 'challenge=$name' http://sec:3000/rest/repeat-notification" ;;
+    category) info "the line with the flag of $name names: $(cut -d'|' -f3 <<<"$line"); that is not the category of this challenge (write one category, on the same line as its flag)" ;;
     *) info "devlab could not read ~/answers/flags.txt" ;;
   esac
 done
@@ -162,6 +168,6 @@ done
 FOREIGN=$(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f2)
 check "every flag in ~/answers/flags.txt comes from this setup" "[ '${FOREIGN:-x}' = 0 ]"
 if [ -n "$FOREIGN" ] && [ "$FOREIGN" != 0 ]; then
-  info "line(s) $(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f3) hold a flag that this setup never made (another computer, an earlier Start, or a typo)"
+  info "line(s) $(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f3) hold a flag that this setup never made (another computer, an earlier Start, the example of the task, or a typo)"
 fi
 finish

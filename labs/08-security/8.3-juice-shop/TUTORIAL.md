@@ -174,6 +174,11 @@ here with a **flag** of 40 characters. Attacks you send with `curl` count too: t
 until a Juice Shop page is open. Other challenges you solve on the way give flags as well; the
 **Practice** page only wants five.
 
+**Copy a flag before you reload or leave the page**: Juice Shop shows each message only once. If one
+is gone, keep a Juice Shop page open and ask for it again, with the challenge's name:
+
+`curl -G --data-urlencode 'challenge=NAME' http://sec:3000/rest/repeat-notification`
+
 Your answers go into a file on sec. This shows where:
 
 ```run

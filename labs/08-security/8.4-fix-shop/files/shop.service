@@ -2,8 +2,8 @@
 Description=Shop (Spring Boot), built from ~/shop-src
 Wants=network-online.target
 After=network-online.target postgresql.service
-StartLimitIntervalSec=120
-StartLimitBurst=4
+# No limit: after a mistake (and its failed starts) the learner's next restart is never refused.
+StartLimitIntervalSec=0
 
 [Service]
 User=shop

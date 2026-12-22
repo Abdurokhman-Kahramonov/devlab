@@ -27,7 +27,7 @@ green message at the top of the page. Only this machine, set up this time, makes
    | **Password Strength** | Log in as the administrator with his real password, which is weak enough to guess |
    | **Error Handling** | Make the shop show an error that tells an attacker more than it should |
 
-2. Copy each flag from its green message into `~/answers/flags.txt` on sec: **one line per
+2. Copy each flag from its green message, before you reload or leave the page, into `~/answers/flags.txt` on sec: **one line per
    challenge**, the flag first, then the OWASP Top 10:2025 category the challenge belongs to. For
    example (a made-up flag):
 

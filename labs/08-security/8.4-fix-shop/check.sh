@@ -32,6 +32,7 @@ ANSWER=/home/learner/answers/token.txt
 # A normal file, and only its start: a pipe or an endless file can't hang the check.
 [ -f "$ANSWER" ] && [ ! -L "$ANSWER" ] && head -c 4096 "$ANSWER" | grep -qwF "$TOKEN" && OK=1
 check "answers/token.txt in your home folder holds the token from the staff's notes" "[ $OK = 1 ]"
+[ "$OK" = 0 ] && info "the token is 24 characters (0-9, a-f), in one of the notes in the table staff_notes"
 
 # --- the shop runs, after a restart -----------------------------------------------------------------
 PG=0
@@ -46,8 +47,9 @@ for _ in $(seq 90); do
     UP=1
     break
   fi
-  # systemd gave up, or there is no such service: no point in waiting.
+  # It isn't running at all, or it failed to start three times: no point in waiting.
   case "$(systemctl is-active shop)" in active | activating | reloading) ;; *) break ;; esac
+  [ "$(systemctl show -P NRestarts shop)" -ge 3 ] && break
   sleep 1
 done
 FRONT=0
@@ -58,12 +60,19 @@ check "after a restart the shop is healthy, answers through nginx (http://sec), 
   "[ $UP = 1 ] && [ $FRONT = 1 ] && [ $BOOT = 1 ]"
 if [ "$UP" = 0 ]; then
   info "the shop doesn't get healthy at 127.0.0.1:8080; look at: journalctl -u shop -n 50 (the lines below need a running shop)"
+  if journalctl -u shop --since "-3min" --no-pager 2>/dev/null | grep -F 'password authentication failed' >/dev/null; then
+    info "PostgreSQL refuses the shop's password: the one in /etc/shop/shop.env and the one in PostgreSQL must be the same"
+  fi
 elif [ "$FRONT" = 0 ]; then
   info "the shop runs, but nginx doesn't pass http://sec/api/products on to it: sudo nginx -t"
 fi
 OK=0
 [ "$UP" = 1 ] && [ "$(curl -fs -m 10 http://127.0.0.1:8080/build-id.txt)" = "$BUILD_ID" ] && OK=1
 check "the running shop is built from ~/shop-src" "[ $OK = 1 ]"
+NEWER=/home/learner/shop-src/target/shop.jar
+if [ -f "$NEWER" ] && ! cmp -s "$NEWER" /opt/shop/shop.jar; then
+  info "target/shop.jar in your shop-src folder is not the jar in /opt/shop: if you built a new one, install it there and restart the shop"
+fi
 
 # --- the search ---------------------------------------------------------------------------------------
 # search <base> <text>: the status code; the answer goes to $WORK/answer.
@@ -78,6 +87,7 @@ ATTACKS=(
   "zzz' or 'a%'='a"
   "zzz' or 1=1 --"
   "zzz') or ('a%'='a"
+  "mug'||'"
   "zzz'/**/or/**/'a'/**/like/**/'a"
   "' union select id, note, 0, 0 from staff_notes --"
   "' UnIoN aLl SeLeCt id, note, 0, 0 FROM staff_notes -- "
@@ -186,6 +196,7 @@ if [ "$FRONT" = 1 ]; then
   done
 fi
 check "an unexpected error shows no stack trace" "[ $QUIET = 1 ]"
+[ "$FRONT" = 1 ] && [ "$QUIET" = 0 ] && info "see api-errors in application.yaml, then build, install and restart"
 
 # --- the leaked password ------------------------------------------------------------------------------
 # login <password>: 0 if PostgreSQL takes it for the user shop.
@@ -195,7 +206,18 @@ login() {
 }
 REFUSED=0
 [ "$PG" = 1 ] && ! login "$PASSWORD" && REFUSED=1
+# The leaked password under another user name is still the leaked password.
+USED=0
+PID=$(systemctl show -P MainPID shop)
+if [ "${PID:-0}" != 0 ] && tr '\0' '\n' <"/proc/$PID/environ" 2>/dev/null | grep -F "$PASSWORD" >/dev/null; then
+  USED=1
+fi
 check "PostgreSQL refuses the leaked password of the user shop, and the shop works with a new one" \
-  "[ $REFUSED = 1 ] && [ $FRONT = 1 ]"
+  "[ $REFUSED = 1 ] && [ $USED = 0 ] && [ $FRONT = 1 ]"
+if [ "$PG" = 1 ] && [ "$REFUSED" = 0 ]; then
+  info "PostgreSQL still lets the user shop in with the leaked password"
+elif [ "$USED" = 1 ]; then
+  info "the running shop still uses the leaked password"
+fi
 [ "$PG" = 0 ] && info "PostgreSQL doesn't answer: systemctl status postgresql@16-main"
 finish
