@@ -464,8 +464,17 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | not measured | Downtime: with one web server, a repair in the shop needs a restart. `audit.md` is only checked for "not empty". The leaked password's change is an INFO, not required (8.4 teaches it). |
    | D51 | `env` and `heapdump` are open through lb's port 80 until the learner closes them, as in 8.2: they show only this throwaway shop. |
 9. *(Only if needed)* **labs-e2e split** `8a`/`8b` (release-engineer), as soon as a job passes 60 min.
+   Not needed: with all eight labs the job took 52 min 31 s (PR #99, 2026-12-23; 8.1 553 s, 8.2 315, 8.3 239,
+   8.4 137, 8.5 557, 8.6 279, 8.7 239, 8.8 616).
 10. **Release v0.7.0**: notes, README, 8.3 and 8.8 by hand with the packaged app on Windows, security review
     of everything since 0.6.0, tag after the owner's yes.
+
+   **Packaged app on Windows 11** (2026-12-23; built from the release branch with its own home folder, new VMs,
+   `devlab start/check/reset`; the solutions were run over SSH): 8.3: start 344 s with creating `sec` (its first boot
+   passes with Maven's `-C`), 1 of 6 checks pass before, all after, twice; reset 45 s. 8.8: start 334 s with creating
+   three VMs, 13 of 22 pass before (exactly the six weaknesses and the report fail), all after, twice; check 75 s,
+   reset 159 s. Seen in Edge: Juice Shop's page loads two fonts from Google in the learner's browser; 8.3, the
+   README and the notes say so.
 
    **Security review of everything since 0.6.0** (2026-12-23, by reading, no VM): nothing blocking or high. Done
    because of it: 8.2 says to click Start machines *before* scanning; Maven checks Maven Central's checksums

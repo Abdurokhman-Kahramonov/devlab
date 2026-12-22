@@ -7,7 +7,7 @@ passed. Break things freely: every lab resets in one click.
 
 ![A lesson: the steps on the right, their commands run in the terminal on the left](docs/images/lesson.png)
 
-**v0.6 covers six modules, 52 labs.**
+**v0.7 covers seven modules, 60 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -82,7 +82,19 @@ Prometheus, Loki, Grafana and Alertmanager; 7.1 uses the Kubernetes VM of Module
 6. alerts that wake somebody only when it matters
 7. the API is slow (boss: three causes, and a report with the proof of each)
 
-Later modules add AWS/GCP and security. See [project.md](project.md) for the plan.
+**Module 8, Security** (the VMs of Modules 2 and 5, and one with OWASP Juice Shop; you attack only your
+own lab machines):
+
+1. the database behind a private WireGuard network
+2. which doors are open: `nmap`, the firewall, fail2ban
+3. breaking into a shop that is full of holes on purpose
+4. finding such holes in a real shop, and repairing its code
+5. a pipeline that stops images with known holes
+6. leaked passwords in the Git history, and a gate for the next one
+7. secrets in Git, encrypted with SOPS and age
+8. the security audit (boss: six weaknesses on three machines, and a report)
+
+A later module adds AWS/GCP. See [project.md](project.md) for the plan.
 
 ## What you need
 
@@ -122,6 +134,12 @@ the first time downloads about 0.9 GB (Prometheus, Alertmanager, node_exporter, 
 Grafana, Java, PostgreSQL, nginx) and takes about 10 to 20 minutes; later, starting a lab takes one to
 two minutes. With everything running it uses about 1.5 GB of its memory and about 7 GB of disk. On an
 8 GB computer, close other programs, above all the browser's other tabs.
+
+Module 8 uses three VMs of Module 2 (8.1, 8.2, 8.8), the VM of Module 5 (8.5 to 8.7), and for 8.3 and 8.4
+one more with 2 GB of memory and 2 CPUs. Creating that one the first time downloads about 0.6 GB (Docker,
+Juice Shop, Java, PostgreSQL and the shop's libraries) and takes about 10 to 20 minutes; it needs about
+4 GB of disk. A Module 5 VM made by devlab 0.5 or 0.6 downloads another 0.3 GB at every start of 8.5 to
+8.7, until you delete it once and let devlab make a new one.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -257,8 +275,11 @@ devlab quit            # stop devlab (VMs keep running)
   from this repository's releases, for Modules 3 and 4 Docker's packages and official images (pinned
   by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
   and 5 Kubernetes (k3s, k3d, kubectl) and k6, for Module 5 Gitea, Go, Node.js, Jenkins with its
-  plugins and GitLab, and for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
-  and Grafana, pinned by checksum or digest.
+  plugins and GitLab, for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
+  and Grafana, and for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, pinned
+  by checksum or digest; the shop's Maven packages come from Maven Central.
+- The attacks of Module 8 go only from one lab VM to another. Juice Shop can't
+  reach the internet; its page makes your browser load two fonts from Google.
 
 ## Building from source
 
@@ -268,7 +289,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.6.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.7.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
