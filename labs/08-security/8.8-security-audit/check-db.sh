@@ -160,7 +160,9 @@ TIMER=$(grep -m 1 'shop-backup' "$WORK/timers")
 if [ -n "$JOB" ]; then
   # With the few variables that cron gives a job, and those from its file.
   mapfile -t VARS < <(cron_vars shop-backup)
-  (cd / && timeout 60 runuser -u "${JOB%% *}" -- env -i PATH=/usr/bin:/bin SHELL=/bin/sh "${VARS[@]}" /bin/sh -c "${JOB#* }") \
+  JOB_SHELL=/bin/sh
+  for v in "${VARS[@]}"; do [[ "$v" != SHELL=/* ]] || JOB_SHELL=${v#SHELL=}; done
+  (cd / && timeout 60 runuser -u "${JOB%% *}" -- env -i PATH=/usr/bin:/bin SHELL=/bin/sh "${VARS[@]}" "$JOB_SHELL" -c "${JOB#* }") \
     >/dev/null 2>&1 && RAN=1
 elif [ -n "$TIMER" ]; then
   timeout 60 systemctl start "${TIMER%% *}" >/dev/null 2>&1 && RAN=1
@@ -218,7 +220,7 @@ NARROW=0
 [ -z "$WIDE" ] && NARROW=1
 check "no rule of db's firewall opens PostgreSQL to anybody but web1, also not for IPv6" "[ $NARROW = 1 ]"
 [ -z "$WIDE" ] || info "sudo ufw status numbered shows it: ${WIDE#; }. web1 is ${WEB1:-not found (Start machines)} today. A rule can be there twice, once for IPv4 and once for (v6)"
-if [ "$(devlab_pg_sql "select count(*) from pg_hba_file_rules where type like 'host%' and (address = 'all' or netmask = '0.0.0.0')" 2>/dev/null)" != 0 ]; then
+if [[ "$(devlab_pg_sql "select count(*) from pg_hba_file_rules where type like 'host%' and (address = 'all' or netmask = '0.0.0.0')" 2>/dev/null)" =~ ^[1-9] ]]; then
   info "pg_hba.conf still takes logins from every address. The firewall is the first wall; a second one behind it is better"
 fi
 

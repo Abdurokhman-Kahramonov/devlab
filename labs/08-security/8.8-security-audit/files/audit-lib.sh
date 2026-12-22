@@ -10,11 +10,13 @@ AUDIT_STATE=/var/lib/devlab/8.8-security-audit
 # purpose: when it isn't sure, it says no. Nothing may restart sshd before this says yes, or devlab
 # could lose its only way in. First the settings are read, then a second sshd tries them out.
 audit_root_key_login() {
-  local t user groups
-  AUDIT_METHODS=""
+  local t user groups here
+  AUDIT_METHODS="" AUDIT_PASSWORDS=no
+  # This machine's own address, for rules such as Match LocalAddress.
+  here=$(cut -d' ' -f3 <<<"${SSH_CONNECTION:-}")
   sshd -t >/dev/null 2>&1 || return 1
   for user in root learner; do
-    t=$(sshd -T -C "user=$user,host=$1,addr=$1" 2>/dev/null) || return 1
+    t=$(sshd -T -C "user=$user,host=$1,addr=$1,laddr=${here:-127.0.0.1},lport=22" 2>/dev/null) || return 1
     if [ "$user" = root ]; then
       grep -qxE 'permitrootlogin (yes|without-password|prohibit-password)' <<<"$t" || return 1
     fi
@@ -22,7 +24,10 @@ audit_root_key_login() {
     # Without PAM, sshd refuses accounts whose password is locked, also with a key: learner's is.
     grep -qx 'usepam yes' <<<"$t" || return 1
     # devlab comes over IPv4, and one fixed address may be another one after the next restart.
+    # Only port 22: the trial below would open another one too.
     grep -qx 'listenaddress 0\.0\.0\.0:22' <<<"$t" || return 1
+    ! grep '^listenaddress ' <<<"$t" | grep -qv ':22$' || return 1
+    ! grep -qxE '(password|kbdinteractive)authentication yes' <<<"$t" || AUDIT_PASSWORDS=yes
     grep -qE '^authorizedkeysfile (.* )?(%h/)?\.ssh/authorized_keys( |$)' <<<"$t" || return 1
     ! grep '^authenticationmethods ' <<<"$t" | grep -qvxE 'authenticationmethods (any|publickey)' || return 1
     # A login that opens no shell is no login.
@@ -49,10 +54,17 @@ audit_root_key_login() {
 AUDIT_TRIAL_PORT=22122
 audit_trial_sshd() {
   local pid user file type key asked result=0 work
+  # One that an earlier, killed check has left would answer with the old settings.
+  if [ -n "$(ss -Hltn "sport = :$AUDIT_TRIAL_PORT")" ]; then
+    pkill -f "^(sshd: |timeout .*)?/usr/sbin/sshd -D -o ListenAddress=127\.0\.0\.1:$AUDIT_TRIAL_PORT "
+    sleep 1
+    [ -z "$(ss -Hltn "sport = :$AUDIT_TRIAL_PORT")" ] || return 1
+  fi
   work=$(mktemp -d) || return 1
   install -d -m 755 /run/sshd
-  # An option on the command line wins over the files. Their own port 22 is taken, which is fine.
-  /usr/sbin/sshd -D -o "ListenAddress=127.0.0.1:$AUDIT_TRIAL_PORT" -o PidFile=none >/dev/null 2>&1 &
+  # sshd listens on this address too, next to those in the files; their port 22 is taken, which is
+  # fine. It ends by itself if this script is killed.
+  timeout -k 1 100 /usr/sbin/sshd -D -o "ListenAddress=127.0.0.1:$AUDIT_TRIAL_PORT" -o PidFile=none >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 25); do
     AUDIT_METHODS=$(audit_login_methods root 127.0.0.1 "$AUDIT_TRIAL_PORT")
@@ -73,6 +85,8 @@ audit_trial_sshd() {
     done <"$AUDIT_STATE/keys"
     [ "$asked" = 1 ] || result=1
   done
+  # Gone already? Then somebody else has answered.
+  kill -0 "$pid" 2>/dev/null || result=1
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
   rm -rf "$work"
@@ -149,12 +163,12 @@ audit_offer() {
 audit_ssh_line() {
   local ip=${SSH_CONNECTION%% *} safe=0 ok=0
   audit_root_key_login "${ip:-127.0.0.1}" && safe=1
-  [ "$safe" = 1 ] && [ "$AUDIT_METHODS" = "publickey publickey" ] && ok=1
+  [ "$safe" = 1 ] && [ "$AUDIT_METHODS $AUDIT_PASSWORDS" = "publickey publickey no" ] && ok=1
   check "$1: also after a restart, SSH lets devlab (root) and your terminal (learner) in with their keys, and nobody with a password" \
     "[ $ok = 1 ]"
   if [ "$safe" = 0 ]; then
     info "with the sshd settings on $1 (sudo sshd -T), devlab or your terminal could be locked out at the next restart. PermitRootLogin has to stay prohibit-password"
   elif [ "$ok" = 0 ]; then
-    info "sshd on $1 would offer more than a key: $AUDIT_METHODS"
+    info "sshd on $1 would take more than a key: $AUDIT_METHODS (sudo sshd -T; also look for Match)"
   fi
 }

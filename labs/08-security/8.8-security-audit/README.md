@@ -40,9 +40,8 @@ weaknesses**, each in another place. And some things only look dangerous: they a
 - The **monitoring** reads its numbers on db itself, from a small program that listens only there.
 - The **backup** of the database runs every night at 02:30, as `shop-backup`, and puts its files into
   `/var/backups/shop` on db. It has to go on.
-- The shop's health page and its counters (`/actuator/health`, `/actuator/prometheus`) may be seen by
-  everybody. They hold no secrets. The other
-  pages under `/actuator` are for the team.
+- Four of the shop's inner pages hold no secrets and may be seen by everybody: the list `/actuator`,
+  and `health`, `info` and `prometheus` below it. All others are for the team.
 - Inside the network, the shop's port 8080 on web1 is open on purpose.
 
 ## Your task
@@ -73,5 +72,5 @@ address of a machine in it, update the rule. nginx also has to learn the new add
 `sudo systemctl reload nginx` on lb.
 
 ## Commands you'll use
-`nmap -Pn`, `curl`, `sudo ss -ltnp`, `sudo ufw status`, `sudo ufw allow from`, `sudo sshd -T`, `sudo cat`, `find`, `ls -l`, `chmod`,
-`systemctl cat`, `sudo nginx -t`, `sudo nano`.
+`nmap -Pn`, `curl`, `sudo ss -ltnp`, `sudo ufw status`, `sudo ufw allow from`, `sudo sshd -T`,
+`sudo cat`, `find`, `ls -l`, `chmod`, `systemctl cat`, `sudo nginx -t`, `sudo nano`.
