@@ -1,0 +1,22 @@
+id: 8.7-sops-age
+module: 8
+order: 7
+title:
+  en: Keep secrets in Git, encrypted
+  uz: Sirlarni Git'da shifrlab saqlang
+difficulty: hard
+minutes: 50
+requires: [4.5-config-secrets, 5.4-staging-production]
+profile: lite
+vms: [ci]
+# A ci VM made by an older devlab downloads SOPS, age and more first (about 0.3 GB).
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [security, sops, age, secrets, encryption, kubernetes, ci, gitops]
