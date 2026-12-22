@@ -110,7 +110,8 @@ DEVLAB_SECTOOLS_IMAGES=(
 # And today's Alpine of Module 3, pinned in docker.sh: no HIGH/CRITICAL finding with a fix on the pinned
 # database. A fix may use it, and the self-test below compares with it. The cluster's image setup on
 # `ci` takes its local copy away after pushing it into the cluster's registry, so it is pulled here
-# again.
+# again. 8.5's check needs the package zlib in its list (it writes an old version there): look at that
+# when you change this image.
 DEVLAB_SECTOOLS_CLEAN=alpine:3.25
 
 # ---------------------------------------------------------------------------------------------

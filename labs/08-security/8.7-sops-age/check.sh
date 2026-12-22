@@ -50,6 +50,12 @@ cleanup() {
   if ! secret_restore && [ "$status" = 0 ]; then status=1; fi
   return "$status"
 }
+# Right after a boot, the server needs a moment.
+if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
+  check "the Git server answers" 'false'
+  info "Gitea doesn't answer on port 3000: sudo systemctl status gitea"
+  finish
+fi
 devlab_hello_check_trap cleanup
 
 # with_sops <key file or ""> <sops args...>: SOPS in the current folder, with this private key only.
@@ -91,7 +97,11 @@ print(",".join(sorted(k for k in keys if re.fullmatch(r"age1[0-9a-z]+", k))))
 PY
 }
 
-devlab_hello_clone
+if ! devlab_hello_clone 2>/dev/null; then
+  check "the repository acme/hello can be cloned" 'false'
+  info "The Git server didn't give out acme/hello. If the VM has just started, check again in a moment."
+  finish
+fi
 export REPO=$DEVLAB_CHECK_DIR/hello
 install -d -m 700 "$DEVLAB_CHECK_DIR/home"
 EXPECTED=puller:$(cat "$STATE/token")
@@ -100,6 +110,9 @@ HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
 export EXPECTED NODIRA HEAD_RUN
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
+if [ "$HEAD_RUN" != success ]; then
+  info "The run of the newest commit on main: $HEAD_RUN. Open it on the page Actions and look at the red job. A job that reads a file of the repository needs actions/checkout as its first step."
+fi
 
 # --- The file ---
 VALUES=no NAMES=no KEYS="" PLAIN="" LOGIN="" NAME=""

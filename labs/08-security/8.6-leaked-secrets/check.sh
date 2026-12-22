@@ -71,7 +71,11 @@ export REPO=$DEVLAB_CHECK_DIR/hello
 # There is one runner: the newest run on main ends first.
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 devlab_hello_run "$HEAD_SHA" 120 push >/dev/null
-BEFORE=$(devlab_registry_pushes)
+if ! BEFORE=$(devlab_registry_pushes); then
+  check "the registry answers" 'false'
+  info "Gitea didn't give the list of images. Check again in a moment."
+  finish
+fi
 PUSHES=$(devlab_hello_dispatch ci.yml '{}' 120)
 # A green run isn't enough: a job that is skipped is green too. The registry knows who pushed
 # this commit's image, and gives every push a new number. (An older run may still push its own image.)
@@ -145,8 +149,10 @@ if [ "$CLEAN_RUN" = success ]; then
   export DIRECT
   check "main still takes no direct push, and no pull request with a red test" \
     'test "$TEST_RUN" = failure && test "$TEST_MERGE" = 405 && test "$DIRECT" = false'
-  if [ "$DIRECT" != false ]; then
+  if [ "$DIRECT" = true ]; then
     info "Everybody can push straight to main, past every pull request. Settings, Branches, main: disable push."
+  elif [ "$TEST_RUN" = success ]; then
+    info "A pull request with a test that fails was green. Does the job test still run go test ./...?"
   elif [ "$TEST_MERGE" != 405 ]; then
     info "A pull request whose test is red can be merged. The protection of main needs both checks: test and secrets."
   fi
