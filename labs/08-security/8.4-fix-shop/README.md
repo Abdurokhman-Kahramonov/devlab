@@ -42,6 +42,7 @@ browser.
   addresses.
 - An unexpected error shows no stack trace.
 - PostgreSQL refuses the old password for the user `shop`, and the shop works with the new one.
+- The shop answers through `http://sec/`, and the shop and nginx start at boot.
 - The running shop is built from `~/shop-src`, and all of this still holds after a restart of the
   shop and nginx.
 - The products and the staff's notes are still in the database: the notes are not the problem.

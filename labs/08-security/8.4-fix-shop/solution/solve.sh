@@ -23,10 +23,11 @@ def change(name, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 search = "java/dev/devlab/shop/catalog/ProductSearch.java"
-change(search, """            + " where name ilike '%"
+change(search, """
+            + " where name ilike '%"
             + q
             + "%' order by id";
-""", """            + " where name ilike ? order by id";
+""", """ + " where name ilike ? order by id";
 """)
 change(search, """                row.getInt("stock")));
 """, """                row.getInt("stock")),

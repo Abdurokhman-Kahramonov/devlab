@@ -33,6 +33,8 @@ for name in "${CHALLENGES[@]}"; do
     exit 1
   fi
 done
+# Every challenge's name: the flags of the others are real too, so the check doesn't call them wrong.
+jq -r '.data[].name' <<<"$LIST" >"$STATE/challenges"
 
 # Once more from inside the container: no way out (D59). Takes a few seconds.
 rc=0

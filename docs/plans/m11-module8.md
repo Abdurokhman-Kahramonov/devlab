@@ -409,6 +409,7 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | 8.4 only inside `sec` | The shop, nginx (port 80) and PostgreSQL listen on 127.0.0.1 only, so no web page in the learner's browser and no other machine reaches the vulnerable shop (D51 needs no exception here); the lab has no link. |
    | 8.4 patch | A new search that glues SQL from text, a migration for the table `staff_notes`, `include-trace` for errors, every Actuator page open with `env`'s values and the heap dump. Setup adds three products whose names break filters (`Captain's mug`, `Union Jack towel`, `Select blend coffee -- dark roast`). |
    | 8.4 wrong solutions | Each fails only its own line: quotes stripped in the code (apostrophe search), a filter in nginx only (the direct address), `exclude: env,heapdump` (the other pages, named), stack traces left on, the password not changed, `trust` in `pg_hba.conf`, the notes deleted, a jar not built from `~/shop-src`. A jar that doesn't start ends the check in 13 s with an INFO. |
+   | review fixes (PR #95) | 8.3 accepts flags of other challenges of the same setup. 8.4's check reads the database with PostgreSQL's own functions only, since the injectable user owns the database; the answer files are read as normal files of limited size; setup makes PostgreSQL new when `pg_hba.conf` lets a wrong password in or the right one not (tested with `trust` for `shop`); the tutorial names `reset-failed`. |
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).

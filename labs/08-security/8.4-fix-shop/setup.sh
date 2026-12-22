@@ -29,18 +29,32 @@ chown -R learner:learner "$SRC"
 devlab_sec_build "$SRC" learner
 
 echo "Starting PostgreSQL and the shop..."
-# A wrong password that works means that pg_hba.conf was changed (or the server is gone): then a
-# fresh PostgreSQL, from the VM's package cache.
+# login <password>: 0 if PostgreSQL takes it for the user shop over the network.
+login() {
+  PGPASSWORD=$1 PGCONNECT_TIMEOUT=5 psql -X -q -w -h 127.0.0.1 -U shop -d shop -c 'select 1' \
+    >/dev/null 2>&1
+}
+# The shop's empty database and its user; fails if the right password is refused or a wrong one works.
+# (trainee: the tutorial's user.)
+database() {
+  devlab_pg_sql 'drop database if exists shop with (force)' 2>/dev/null &&
+    devlab_pg_sql 'drop role if exists shop' 2>/dev/null &&
+    devlab_pg_sql 'drop role if exists trainee' 2>/dev/null &&
+    devlab_pg_sql "create role shop login password '$PASSWORD'" &&
+    devlab_pg_sql 'create database shop owner shop' &&
+    login "$PASSWORD" && ! login "$(openssl rand -hex 8)"
+}
+# On a used VM the server may be gone or pg_hba.conf changed: then a fresh PostgreSQL, from the VM's
+# package cache.
 systemctl enable --now --quiet postgresql || true
-if ! devlab_pg_wait 60 ||
-  PGPASSWORD=$(openssl rand -hex 8) psql -X -q -h 127.0.0.1 -U postgres -c 'select 1' >/dev/null 2>&1; then
+if ! devlab_pg_wait 60 || ! database; then
   devlab_pg_purge
   devlab_pg_install
+  if ! database; then
+    echo "devlab: PostgreSQL doesn't let the shop log in as it should; please report it." >&2
+    exit 1
+  fi
 fi
-devlab_pg_sql 'drop database if exists shop with (force)'
-devlab_pg_sql 'drop role if exists shop'
-devlab_pg_sql "create role shop login password '$PASSWORD'"
-devlab_pg_sql 'create database shop owner shop'
 
 id shop &>/dev/null ||
   useradd --system --no-create-home --home-dir /opt/shop --shell /usr/sbin/nologin shop
@@ -90,7 +104,12 @@ systemctl restart nginx
   printf 'build %s\n' "$BUILD_ID" >"$STATE/build-id")
 
 # The holes must be there, or the lab makes no sense.
+HOLES=0
 curl -fs -m 20 --get --data-urlencode "q=' union select id, note, 0, 0 from staff_notes --" \
-  http://sec/api/products/search | grep -q "$TOKEN"
-curl -fs -m 20 http://sec/actuator/env | grep -q "$PASSWORD"
+  http://sec/api/products/search | grep "$TOKEN" >/dev/null &&
+  curl -fs -m 20 http://sec/actuator/env | grep "$PASSWORD" >/dev/null && HOLES=1
+if [ "$HOLES" = 0 ]; then
+  echo "devlab: the shop doesn't have the holes this lab is about; please report it." >&2
+  exit 1
+fi
 echo "The shop runs at http://sec (only inside sec); its source is in ~/shop-src."

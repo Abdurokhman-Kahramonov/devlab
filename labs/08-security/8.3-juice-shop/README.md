@@ -45,8 +45,10 @@ or the other lab machines, so nothing you do to it leaves the lab.
 - `~/answers/flags.txt` has a line with the flag of each of the five challenges, and each of these
   lines names the right category (the 2025 name, or Juice Shop's own name for it).
 - Every flag in the file comes from this setup. A flag from another computer, from an earlier
-  Start of this lab, or a made-up one counts as wrong.
-- Juice Shop still runs and answers on port 3000.
+  Start of this lab, or a made-up one counts as wrong. Flags of other challenges you solved here
+  do no harm.
+- Juice Shop still runs and answers on port 3000, still closed in by devlab's network and firewall
+  rules.
 
 The check doesn't ask Juice Shop what you solved: it works out the flags itself. So a restart of
 Juice Shop, which empties its Score Board, costs you nothing once a flag is in your file.

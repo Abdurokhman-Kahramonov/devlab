@@ -41,6 +41,11 @@ for _ in 1 2 3 4 5 6; do
   sleep 1
 done
 
+if [ "$(wc -l <"$WORK/flags")" -lt 5 ]; then
+  echo "Juice Shop's messages have only these flags: $(cut -d'|' -f1 "$WORK/flags" | paste -sd,)" >&2
+  exit 1
+fi
+
 flag() { grep -F "$1|" "$WORK/flags" | head -n 1 | cut -d'|' -f2; }
 {
   echo "$(flag 'Login Admin') Injection"

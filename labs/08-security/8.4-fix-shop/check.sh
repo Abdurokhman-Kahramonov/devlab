@@ -20,12 +20,17 @@ if [ -z "$TOKEN" ] || [ -z "$PASSWORD" ] || [ -z "$BUILD_ID" ]; then
   check "devlab's notes from setup are there (click Reset to make them again)" 'false'
   finish
 fi
+# The check asks as the superuser in a database that the injectable user shop owns: only PostgreSQL's
+# own functions count (tables are named with public.), not one that an injection put into public.
+export PGOPTIONS='-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=30s'
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 # --- the proof --------------------------------------------------------------------------------------
 OK=0
-grep -qwF "$TOKEN" /home/learner/answers/token.txt 2>/dev/null && OK=1
+ANSWER=/home/learner/answers/token.txt
+# A normal file, and only its start: a pipe or an endless file can't hang the check.
+[ -f "$ANSWER" ] && [ ! -L "$ANSWER" ] && head -c 4096 "$ANSWER" | grep -qwF "$TOKEN" && OK=1
 check "answers/token.txt in your home folder holds the token from the staff's notes" "[ $OK = 1 ]"
 
 # --- the shop runs, after a restart -----------------------------------------------------------------
@@ -109,7 +114,7 @@ HOW=
 if [ "$FRONT" = 1 ] && [ "$PG" = 1 ]; then
   RIGHT=1
   for text in "${SEARCHES[@]}"; do
-    want=$(devlab_pg_sql -d shop "select coalesce(json_agg(id order by id), '[]') from products
+    want=$(devlab_pg_sql -d shop "select coalesce(json_agg(id order by id), '[]') from public.products
       where position(lower('${text//\'/\'\'}') in lower(name)) > 0" 2>/dev/null)
     code=$(search http://sec "$text")
     if [ -z "$want" ] || [ "$code" != 200 ] ||
@@ -126,9 +131,11 @@ check "normal searches still work, also for names like Captain's mug and Union J
 
 KEPT=0
 if [ "$PG" = 1 ] && [ "$(devlab_pg_sql -d shop "select
-    (select count(*) from staff_notes where note like '%$TOKEN') > 0 and
-    (select count(distinct name) from products where name in ('Captain''s mug', 'Union Jack towel',
-      'Select blend coffee -- dark roast', 'Coffee mug', 'Rubber duck')) = 5" 2>/dev/null)" = t ]; then
+    (select count(*) from public.staff_notes where note like '%$TOKEN') > 0 and
+    (select count(*) from public.staff_notes) >= 3 and
+    (select count(distinct name) from public.products where name in ('Captain''s mug', 'Union Jack towel',
+      'Select blend coffee -- dark roast', 'Coffee mug', 'Sticker pack', 'T-shirt', 'Notebook',
+      'Rubber duck')) = 8" 2>/dev/null)" = t ]; then
   KEPT=1
 fi
 check "the staff's notes and the products are still in the database" "[ $KEPT = 1 ]"

@@ -203,6 +203,10 @@ A build changes nothing in the running shop. For that you put the new jar in pla
 shop needs about ten seconds until it answers again. If it doesn't, `journalctl -u shop -n 50`
 says why.
 
+After a few failed starts in a row systemd gives up, and refuses even a good one for a while: "Start
+request repeated too quickly". When you have fixed the reason, clear the counter and start again:
+`sudo systemctl reset-failed shop`, then `sudo systemctl restart shop`.
+
 | Command | What it does |
 |---|---|
 | `curl -s -G --data-urlencode 'q=TEXT' URL` | send any text in an address |
@@ -212,4 +216,5 @@ says why.
 | `mvn -q package` | build the shop into `target/shop.jar` |
 | `sudo install -m 644 FILE TARGET` | copy a file into place |
 | `sudo systemctl restart shop` | start the shop again with the new jar and settings |
+| `sudo systemctl reset-failed shop` | forget the failed starts, so it may start again |
 | `journalctl -u shop -n 50` | the shop's last log lines |

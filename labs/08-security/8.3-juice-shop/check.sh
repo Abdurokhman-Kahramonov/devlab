@@ -26,7 +26,7 @@ RUNS=0
 systemctl is-active --quiet juice-shop && devlab_juice_wait 30 && RUNS=1
 WALLS=0
 [ "$RUNS" = 1 ] && devlab_juice_walls 2>/dev/null && WALLS=1
-check "Juice Shop still runs and answers on port 3000" "[ $RUNS = 1 ] && [ $WALLS = 1 ]"
+check "Juice Shop still runs, answers on port 3000 and is still closed in" "[ $RUNS = 1 ] && [ $WALLS = 1 ]"
 if [ "$RUNS" = 0 ]; then
   info "start it again with: sudo systemctl restart juice-shop (your flags stay valid; its Score Board starts empty)"
 elif [ "$WALLS" = 0 ]; then
@@ -48,11 +48,11 @@ for name in "${CHALLENGES[@]}"; do
 done
 
 # One result line per challenge: "<name>|ok|" or "<name>|missing|" or "<name>|category|<what the
-# line names>", then "foreign|<count>|<line numbers>" for flags of no challenge of this setup.
-RESULTS=$(python3 - "$FLAGS" "${ARGS[@]}" <<'PY' 2>/dev/null
-import re, sys
+# line names>", then "foreign|<count>|<line numbers>" for flags that this setup never made.
+RESULTS=$(python3 - "$FLAGS" "$STATE" "${ARGS[@]}" <<'PY' 2>/dev/null
+import hashlib, hmac, pathlib, re, sys
 
-path, args = sys.argv[1], sys.argv[2:]
+path, state, args = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3:]
 expected = dict(zip(args[0::2], args[1::2]))
 
 # Category names, normalised (lower case, words only), to a key. OWASP Top 10:2025 first, then
@@ -118,8 +118,12 @@ def categories(text):
     return found
 
 with open(path, encoding="utf-8", errors="replace") as f:
-    lines = f.read().splitlines()
+    lines = f.read(65536).splitlines()
 mine = {flag: name for name, flag in expected.items()}
+# The flags of Juice Shop's other challenges, with this setup's key: not asked for, but not wrong.
+key = (state / "key").read_text().strip().encode()
+others = {hmac.new(key, name.encode(), hashlib.sha1).hexdigest()
+          for name in (state / "challenges").read_text(encoding="utf-8").splitlines()}
 seen, foreign = {name: [] for name in expected}, []
 for number, line in enumerate(lines, 1):
     flags = re.findall(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])", line.lower())
@@ -127,7 +131,7 @@ for number, line in enumerate(lines, 1):
     for flag in flags:
         if flag in mine:
             seen[mine[flag]].append(categories(rest))
-        else:
+        elif flag not in others:
             foreign.append(str(number))
 for name in expected:
     if not seen[name]:
@@ -158,6 +162,6 @@ done
 FOREIGN=$(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f2)
 check "every flag in ~/answers/flags.txt comes from this setup" "[ '${FOREIGN:-x}' = 0 ]"
 if [ -n "$FOREIGN" ] && [ "$FOREIGN" != 0 ]; then
-  info "line(s) $(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f3) hold a flag that belongs to none of the five challenges of this setup (another computer, an earlier Start, another challenge, or a typo)"
+  info "line(s) $(grep '^foreign|' <<<"$RESULTS" | cut -d'|' -f3) hold a flag that this setup never made (another computer, an earlier Start, or a typo)"
 fi
 finish
