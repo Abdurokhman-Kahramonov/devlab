@@ -397,6 +397,18 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.
    8.3: test its "Open Juice Shop" link by clicking it in the devlab UI (a new tab from 127.0.0.1), not with
    a typed URL, so the guard's rule for other websites is tried the way learners meet it.
+
+   **Results** (2026-12-23, Windows 11, HCS, VM `spike-sec` and a clone of it; scripts run as root over SSH as
+   devlab does).
+
+   | Question | Result |
+   |---|---|
+   | cycle | Both labs: setup → check FAIL → solve → check PASS → setup again → check FAIL. 8.3: setup 12–16 s, check 1 s, solve 1 s. 8.4: setup 22–24 s (the build about 6 s), check 11–17 s, solve 14 s. Every tutorial `run` block run as `learner`; none of 8.3's solves a challenge. A solved 8.4 still passes after a reboot, and after a check that was killed. |
+   | offline build | The patched source builds as `learner` in a namespace without network (`unshare -n`). The patch needs no new dependency or plugin, so the cache build stays as it is. |
+   | 8.3 answers | Fail only their own line: a wrong, a second or no category, a typo in a flag, a missing line, flags of an earlier Start, Juice Shop stopped, a firewall rule in front of devlab's. Pass: Windows line ends, upper case, list marks, `A07`, `A05:2025 - Injection`, Juice Shop's own category names. The solution reads the flags from Juice Shop's own messages, not from the key. |
+   | 8.4 only inside `sec` | The shop, nginx (port 80) and PostgreSQL listen on 127.0.0.1 only, so no web page in the learner's browser and no other machine reaches the vulnerable shop (D51 needs no exception here); the lab has no link. |
+   | 8.4 patch | A new search that glues SQL from text, a migration for the table `staff_notes`, `include-trace` for errors, every Actuator page open with `env`'s values and the heap dump. Setup adds three products whose names break filters (`Captain's mug`, `Union Jack towel`, `Select blend coffee -- dark roast`). |
+   | 8.4 wrong solutions | Each fails only its own line: quotes stripped in the code (apostrophe search), a filter in nginx only (the direct address), `exclude: env,heapdump` (the other pages, named), stack traces left on, the password not changed, `trust` in `pg_hba.conf`, the notes deleted, a jar not built from `~/shop-src`. A jar that doesn't start ends the check in 13 s with an INFO. |
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).

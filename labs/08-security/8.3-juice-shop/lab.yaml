@@ -1,0 +1,28 @@
+id: 8.3-juice-shop
+module: 8
+order: 3
+title:
+  en: OWASP Top 10 on Juice Shop
+  uz: Juice Shop'da OWASP Top 10
+difficulty: medium
+minutes: 60
+requires: [2.2-reverse-proxy-shop]
+profile: lite
+vms: [sec]
+# Juice Shop with a new CTF key; its first start takes up to a minute.
+setup:
+  on: sec
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: sec
+  script: check.sh
+  timeoutSeconds: 120
+hints: [hints/1.md, hints/2.md, hints/3.md]
+# The guard on port 3000 (D59): it lets a link from devlab's page through, as a navigation.
+links:
+  - label: Open Juice Shop
+    vm: sec
+    port: 3000
+    path: /
+tags: [security, owasp, juice-shop, sql-injection, access-control, ctf]

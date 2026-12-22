@@ -1,0 +1,20 @@
+[Unit]
+Description=Shop (Spring Boot), built from ~/shop-src
+Wants=network-online.target
+After=network-online.target postgresql.service
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+User=shop
+Group=shop
+WorkingDirectory=/opt/shop
+EnvironmentFile=/etc/shop/shop.env
+ExecStart=/usr/bin/java -Xmx256m -jar /opt/shop/shop.jar
+Restart=on-failure
+RestartSec=3
+# The JVM exits with 143 after SIGTERM.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

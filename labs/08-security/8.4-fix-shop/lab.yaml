@@ -1,0 +1,23 @@
+id: 8.4-fix-shop
+module: 8
+order: 4
+title:
+  en: Fix the holes in our own shop
+  uz: O'z do'konimizdagi teshiklarni yoping
+difficulty: hard
+minutes: 60
+requires: [8.3-juice-shop, 3.5-multi-stage-shrink]
+profile: lite
+vms: [sec]
+# Builds the shop from its patched source, offline (seconds), and starts it with PostgreSQL. No link:
+# this shop is open to attacks on purpose, so it answers only inside sec.
+setup:
+  on: sec
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: sec
+  script: check.sh
+  timeoutSeconds: 240
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [security, sql-injection, actuator, secrets, postgresql, maven]
