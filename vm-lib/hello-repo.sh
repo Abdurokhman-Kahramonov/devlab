@@ -478,8 +478,9 @@ devlab_hello_check_cleanup() {
     fi
   done
   devlab_hello_main_restore || restored=$?
+  # By the label: once the branch is gone, head.ref is refs/pull/<number>/head.
   for number in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/pulls?state=all&limit=50" 2>/dev/null |
-    jq -r '.[]? | select(.head.ref // "" | startswith("devlab-check-")) | .number'); do
+    jq -r '.[]? | select(.head.label // "" | startswith("devlab-check-")) | .number'); do
     devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/issues/$number" >/dev/null 2>&1
   done
   for branch in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches?limit=50" 2>/dev/null |

@@ -23,8 +23,10 @@ repo=$dir/hello
 PASSWORD=$(openssl rand -hex 12)
 devlab_gitea admin user create --username deployer --email deployer@ci.invalid \
   --password "$PASSWORD" --must-change-password=false >/dev/null
-# gitleaks takes a text for a token only if it looks random enough; a few of 100 random ones don't.
+# gitleaks takes a text for a token only if it looks random enough and has none of its stop words in
+# it; a few of 100 random ones don't.
 random_enough() {
+  if [[ "$1" =~ dead|feed|face|000000|aaaaaa ]]; then return 1; fi
   fold -w1 <<<"$1" | sort | uniq -c | awk '{ n[NR] = $1; sum += $1 }
     END { for (i in n) { p = n[i] / sum; e -= p * log(p) / log(2) } exit !(e > 3.6) }'
 }

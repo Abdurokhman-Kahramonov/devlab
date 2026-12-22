@@ -3,7 +3,8 @@ permission is a crime in most countries.
 
 An image contains more than your program: a small Linux with its libraries, made by other people. In
 this lesson you find out what is known to be broken in it, and how a pipeline can say no because of
-it. You practise with two plain Alpine images, so the real task stays untouched.
+it. You practise with two plain Alpine images, an old and a new one. The pipeline and the image of
+`acme/hello` are for later.
 
 Press **Run it** to try each command in the terminal.
 

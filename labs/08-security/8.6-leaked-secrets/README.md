@@ -24,8 +24,8 @@ to `main`.
 2. Not every finding is a real secret. Two are, and both belong to `deployer`. **Rotate** them: give
    the account a new password, delete the leaked token, make a new one and store it as
    `REGISTRY_TOKEN`. The pipeline must still be able to push images. Don't delete the account.
-3. One finding is a **fake** that a test needs. Tell gitleaks to ignore this one finding, and nothing
-   else.
+3. One finding is a **fake** that a test needs. Tell gitleaks to ignore this one finding, not its whole
+   file and not its rule.
 4. Add a job **`secrets`** to `.github/workflows/ci.yml` that looks for secrets in the commits of
    every **pull request**. A pull request with a secret must be red, and the server must refuse to
    merge it.

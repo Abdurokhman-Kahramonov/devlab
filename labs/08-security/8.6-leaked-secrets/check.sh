@@ -15,10 +15,10 @@ ANSWERS=/home/learner/answers/leaks.txt
 # --- The list ---
 # A line names a leak if it has the commit (7 characters or more), the file and the rule, in any order.
 # gitleaks' fingerprint has all of them.
-LINES="" FOUND=0 COUNT=0
+LISTED="" FOUND=0 COUNT=0
 if [ -f "$ANSWERS" ]; then
-  LINES=$(head -c 65536 "$ANSWERS" | tr -d '\r\0' | tr '\t:,;|()[]`"'"'" ' ' | sed 's/^/ /; s/$/ /' | grep '[^ ]')
-  COUNT=$(grep -c . <<<"$LINES")
+  LISTED=$(head -c 65536 "$ANSWERS" | tr -d '\r\0' | tr '\t:,;|()[]`"'"'" ' ' | sed 's/^/ /; s/$/ /' | grep '[^ ]')
+  COUNT=$(grep -c . <<<"$LISTED")
 fi
 while IFS=$'\t' read -r commit file rule _; do
   while IFS= read -r line; do
@@ -29,7 +29,7 @@ while IFS=$'\t' read -r commit file rule _; do
         break 2
       fi
     done
-  done <<<"$LINES"
+  done <<<"$LISTED"
 done <"$STATE/leaks"
 export FOUND COUNT
 check "leaks.txt lists every finding of the whole history: commit, file, rule" 'test "$FOUND" = 3 && test "$COUNT" = 3'
@@ -71,14 +71,18 @@ elif [ "$PUSHES" != success ]; then
 fi
 
 # The fake is known, nothing else is: main's own settings for gitleaks, on main's whole history.
-FAKE_PRINT=$(awk -F'\t' '$2 == "mask_test.go" { print $4 }' "$STATE/leaks")
+# Whatever rule names it: with its own rule switched off, a more general one finds the key.
+FAKE_COMMIT=$(awk -F'\t' '$2 == "mask_test.go" { print $1 }' "$STATE/leaks")
 if (cd "$REPO" && gitleaks git --no-banner --log-level error --exit-code 0 --log-opts=HEAD \
   --report-format json --report-path "$DEVLAB_CHECK_DIR/report.json" .) >/dev/null 2>&1; then
-  KNOWN=$(jq -r --arg f "$FAKE_PRINT" 'if any(.[]; .Fingerprint == $f) then "reported" else "ignored" end' \
+  KNOWN=$(jq -r --arg c "$FAKE_COMMIT" 'if any(.[]; .Commit == $c and .File == "mask_test.go") then "reported" else "ignored" end' \
     "$DEVLAB_CHECK_DIR/report.json")
 fi
 export KNOWN=${KNOWN:-error}
 check "gitleaks on main no longer reports the fake key of the test" 'test "$KNOWN" = ignored'
+if [ "$KNOWN" = error ]; then
+  info "gitleaks stopped with an error on main. Is there a mistake in .gitleaks.toml?"
+fi
 
 # judge <name>: a pull request with what changed in the clone. Sets RUN (its result) and MERGE: what
 # the server answers when the learner wants to merge it: 405 it may not, 409 it might. The question
@@ -102,8 +106,10 @@ judge clean
 export CLEAN_RUN=$RUN CLEAN_MERGE=$MERGE
 check "a pull request without a secret is green and can be merged" \
   'test "$CLEAN_RUN" = success && test "$CLEAN_MERGE" = 409'
-if [ "$CLEAN_RUN" = failure ]; then
-  info "Even a pull request without a secret is red. A scan of the whole history also finds the old leaks: look only at the commits of the pull request."
+if [ "$CLEAN_RUN" = none ] || [ "$CLEAN_RUN" = running ]; then
+  info "The run for a pull request didn't start or didn't finish within 2 minutes. Every job needs runs-on: ubuntu-latest."
+elif [ "$CLEAN_RUN" = failure ]; then
+  info "Even a pull request without a secret is red. A scan of the whole history finds the old leaks, and one of all files (gitleaks dir, or a checkout of one commit) finds the fake: look only at the commits of the pull request, with fetch-depth: 0."
 elif [ "$CLEAN_RUN" = success ] && [ "$CLEAN_MERGE" = 405 ]; then
   info "The green pull request can't be merged: the protection of main waits for a check that never comes. Compare its pattern with the names of the checks on a pull request."
 fi

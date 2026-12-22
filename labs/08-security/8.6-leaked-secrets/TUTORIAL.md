@@ -137,13 +137,14 @@ real key into the same file. What does gitleaks do?
 ## Stop it at the door
 
 The best moment to find a secret is before it gets to `main`. So a pipeline scans every pull request.
-Like Trivy, gitleaks speaks through its exit code, but it says 1 by itself when it finds something:
+A pipeline looks at the **exit code** of a command: 0 is fine, everything else is red. gitleaks
+gives 1 when it finds something:
 
 ```run
 rm .gitleaksignore; gitleaks git --no-banner . ; echo "exit code $?"
 ```
 
-A pull request should answer for its **own** commits, not for the sins of the last five years.
+A pull request should answer for its **own** commits, not for mistakes from years ago.
 `--log-opts` says which commits to read, in the words of `git log`. A branch with one harmless commit:
 
 ```run
@@ -176,7 +177,7 @@ The first commit of a pull request adds a password, the second removes it. The p
 newest files. What happens after the merge?
 - [x] The password is in the history of `main`, and nobody was warned
 - [ ] Git merges only the second commit
-- [ ] The password is gone for good
+- [ ] The password is nowhere any more
 ```
 
 A red run alone stops nobody. Like in lab 5.1, the **protection** of `main` has to ask for the check:

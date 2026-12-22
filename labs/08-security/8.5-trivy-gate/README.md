@@ -32,8 +32,8 @@ with the build argument `VERSION`.
 - The newest run on `main` is green and its image is in the registry.
 - That image has no HIGH or CRITICAL hole with a fix, and the app still runs in it.
 - A commit with a clean base image is green and gets its image.
-- A commit with an old base image is red, and nothing of it is in the registry. A list of ignored
-  holes doesn't help: the check uses another old image than Sam.
+- A commit with an old base image is red, also if its worst hole is only HIGH, and nothing of it is in
+  the registry. A list of ignored holes doesn't help: the check uses other old images than Sam.
 
 (The check pushes commits of its own to `main` and takes them back. Pull and push before you click
 Check, and don't push while it runs.)
