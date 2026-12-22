@@ -420,6 +420,15 @@ devlab_hello_images() {
   jq -r '.[]? | select(.name == "hello") | .version' <<<"$list" | sort
 }
 
+# devlab_registry_pushes: everything in acme's registry, under any image name, one line each:
+# "<image> <version> <number> <account that pushed it>". Every push of a tag gets a new number, also
+# when the image is the same as before. Non-zero when the server doesn't answer.
+devlab_registry_pushes() {
+  local list
+  list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50" 2>/dev/null) || return 1
+  jq -r '.[]? | "\(.name) \(.version) \(.id) \(.creator.login)"' <<<"$list" | sort
+}
+
 # devlab_hello_manifest <GET|HEAD|PUT> <tag or digest> [curl options...]: a manifest of the image
 # acme/hello in the registry, as the account devlab.
 devlab_hello_manifest() {
@@ -478,8 +487,9 @@ devlab_hello_check_cleanup() {
     fi
   done
   devlab_hello_main_restore || restored=$?
+  # By the label: once the branch is gone, head.ref is refs/pull/<number>/head.
   for number in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/pulls?state=all&limit=50" 2>/dev/null |
-    jq -r '.[]? | select(.head.ref // "" | startswith("devlab-check-")) | .number'); do
+    jq -r '.[]? | select(.head.label // "" | startswith("devlab-check-")) | .number'); do
     devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/issues/$number" >/dev/null 2>&1
   done
   for branch in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches?limit=50" 2>/dev/null |

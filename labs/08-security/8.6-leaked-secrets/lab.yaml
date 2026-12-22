@@ -1,0 +1,22 @@
+id: 8.6-leaked-secrets
+module: 8
+order: 6
+title:
+  en: Find leaked secrets and make them worthless
+  uz: Sizib chiqqan sirlarni toping va yaroqsiz qiling
+difficulty: medium
+minutes: 45
+requires: [5.2-build-push-image]
+profile: lite
+vms: [ci]
+# A ci VM made by an older devlab downloads gitleaks and more first (about 0.3 GB).
+setup:
+  on: ci
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: ci
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+tags: [security, gitleaks, secrets, git, ci, pull-request]
