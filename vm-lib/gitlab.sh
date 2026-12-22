@@ -132,6 +132,8 @@ devlab_gitlab_wait() {
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "devlab: GitLab doesn't answer:" >&2
       gitlab-ctl status >&2
+      systemctl list-jobs --no-pager 2>&1 | head -n 10 >&2
+      journalctl -u gitlab-runsvdir -b -n 10 --no-pager >&2
       return 1
     fi
     sleep 2
@@ -367,7 +369,11 @@ devlab_gitlab_reset() {
   local id
   echo "Waiting for GitLab..."
   # It starts by itself after a boot, and this command fails while that is still going on. It is for a
-  # GitLab that somebody has stopped; the next line tells whether it works.
+  # GitLab that somebody has stopped; the next line tells whether it works. Once in CI (2026-12-20)
+  # gitlab-runsvdir, which starts all of GitLab's parts, didn't run after a boot, and gitlab-ctl alone
+  # can't start anything then. With --no-block, or this would wait for the rest of the boot.
+  systemctl reset-failed gitlab-runsvdir >/dev/null 2>&1 || true
+  systemctl start --no-block gitlab-runsvdir >/dev/null 2>&1 || true
   gitlab-ctl start >/dev/null 2>&1 || true
   devlab_gitlab_wait 300 || return 1
   devlab_gitlab_guard || return 1

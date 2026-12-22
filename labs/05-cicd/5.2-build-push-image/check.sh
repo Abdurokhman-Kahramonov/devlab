@@ -7,7 +7,13 @@
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/hello-repo.sh
-devlab_hello_check_trap
+cleanup() {
+  local name
+  # Also the container of an interrupted check: it would keep the port.
+  for name in $(docker ps -aq --filter name=devlab-check-hello-); do docker rm -f "$name" >/dev/null 2>&1; done
+  devlab_hello_check_cleanup
+}
+devlab_hello_check_trap cleanup
 
 devlab_hello_clone
 export REPO=$DEVLAB_CHECK_DIR/hello
