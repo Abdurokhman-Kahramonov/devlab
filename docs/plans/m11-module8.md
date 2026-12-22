@@ -397,6 +397,20 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    only built the unpatched one), and if the patch adds a dependency or plugin, add it to the cache build.
    8.3: test its "Open Juice Shop" link by clicking it in the devlab UI (a new tab from 127.0.0.1), not with
    a typed URL, so the guard's rule for other websites is tried the way learners meet it.
+
+   **Results** (2026-12-23, Windows 11, HCS, VM `spike-sec` and a clone of it; scripts run as root over SSH as
+   devlab does).
+
+   | Question | Result |
+   |---|---|
+   | cycle | Both labs: setup → check FAIL → solve → check PASS → setup again → check FAIL. 8.3: setup 12–16 s, check 1 s, solve 1 s. 8.4: setup 22–24 s (the build about 6 s), check 11–17 s, solve 14 s. Every tutorial `run` block run as `learner`; none of 8.3's solves a challenge. A solved 8.4 still passes after a reboot, and after a check that was killed. |
+   | offline build | The patched source builds as `learner` in a namespace without network (`unshare -n`). The patch needs no new dependency or plugin, so the cache build stays as it is. |
+   | 8.3 answers | Fail only their own line: a wrong, a second or no category, a typo in a flag, a missing line, flags of an earlier Start, Juice Shop stopped, a firewall rule in front of devlab's. Pass: Windows line ends, upper case, list marks, `A07`, `A05:2025 - Injection`, Juice Shop's own category names. The solution reads the flags from Juice Shop's own messages, not from the key. |
+   | 8.4 only inside `sec` | The shop, nginx (port 80) and PostgreSQL listen on 127.0.0.1 only, so no web page in the learner's browser and no other machine reaches the vulnerable shop (D51 needs no exception here); the lab has no link. |
+   | 8.4 patch | A new search that glues SQL from text, a migration for the table `staff_notes`, `include-trace` for errors, every Actuator page open with `env`'s values and the heap dump. Setup adds three products whose names break filters (`Captain's mug`, `Union Jack towel`, `Select blend coffee -- dark roast`). |
+   | 8.4 wrong solutions | Each fails only its own line: quotes stripped in the code (apostrophe search), a filter in nginx only (the direct address), `exclude: env,heapdump` (the other pages, named), stack traces left on, the password not changed, `trust` in `pg_hba.conf`, the notes deleted, a jar not built from `~/shop-src`. A jar that doesn't start ends the check in 13 s with an INFO. |
+   | review fixes (PR #95) | 8.3 accepts flags of other challenges of the same setup. 8.4's check reads the database with PostgreSQL's own functions only, since the injectable user owns the database; the answer files are read as normal files of limited size; setup makes PostgreSQL new when `pg_hba.conf` lets a wrong password in or the right one not (tested with `trust` for `shop`). The shop's unit has no start limit, so a learner's restart after a mistake is never refused; the check gives up after three failed starts (26 s). The leaked password under another user name fails. Juice Shop shows a flag only once: the texts say to copy it first and how to show it again (`/rest/repeat-notification`). More INFO lines: a jar built but not installed, passwords that differ, the leaked one still in use. |
+   | `sec`'s first boot | A fresh `sec` made by devlab sat for more than 15 minutes in the Maven step: one connection to Maven Central was dead, and Ubuntu's Maven waits 30 minutes for an answer (`maven.wagon.rto`), longer than devlab's launch limit of 29. The cache build now waits 60 s and then tries again (a server that never answers: an error after 5 s with a limit of 3 s, still hanging without one). |
 6. **Labs 8.5, 8.6.**
 7. **Lab 8.7.**
 8. **Lab 8.8** (boss).

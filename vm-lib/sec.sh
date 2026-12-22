@@ -55,6 +55,10 @@ DEVLAB_SEC_SHOP_VERSION=apps-v0.6.0
 DEVLAB_SEC_SHOP_SRC_SHA256=7c834597696819a66550a4a852bfc814b9d38994e0734e17472c9674fbd9f330
 DEVLAB_SEC_M2=/var/cache/devlab/sec-m2
 DEVLAB_SEC_MAVEN_LOG=/var/log/devlab-sec-maven.log
+# Maven waits 30 minutes for a server that stopped answering, longer than devlab waits for the whole
+# VM (seen once: one dead connection to Maven Central). After this many milliseconds it is an error,
+# and the build is tried again.
+DEVLAB_SEC_MAVEN_TIMEOUT=60000
 
 # ---------------------------------------------------------------------------------------------
 # Juice Shop
@@ -347,7 +351,8 @@ devlab_sec_maven_cache() {
   if devlab_sec_shop_src "$dir"; then
     for attempt in 1 2 3; do
       echo "== devlab: attempt $attempt of 3: mvn clean install" >>"$DEVLAB_SEC_MAVEN_LOG"
-      if (cd "$dir" && mvn -B -ntp -Dmaven.repo.local="$DEVLAB_SEC_M2" clean install \
+      if (cd "$dir" && mvn -B -ntp -Dmaven.wagon.rto="$DEVLAB_SEC_MAVEN_TIMEOUT" \
+        -Dmaven.repo.local="$DEVLAB_SEC_M2" clean install \
         >>"$DEVLAB_SEC_MAVEN_LOG" 2>&1); then
         rc=0
         break
