@@ -38,7 +38,8 @@ From **outside** you see what an attacker sees first. On **lb** there is `nmap`.
 nmap -Pn -F localhost
 ```
 
-(`-F` tries only the 100 most common ports. For an audit, take `-p-`: all of them.)
+(`-F` tries only the 100 most common ports. For an audit, take `-p-`: all of them. That takes about two
+minutes, and nothing moves on the screen meanwhile.)
 
 From **inside** you see why. `ss` shows which program listens where, and the firewall says who may
 come in:

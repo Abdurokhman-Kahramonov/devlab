@@ -29,7 +29,7 @@ fi
 check "sshd's settings on lb have no error and still let devlab (root) and your terminal (learner) in with their keys after a restart" "[ $SAFE = 1 ]"
 if [ "$SAFE" = 0 ]; then
   if ERR=$(sshd -t 2>&1); then
-    info "with these settings devlab or your terminal could be locked out at the next restart of sshd, so the check didn't restart it. Look at PermitRootLogin (prohibit-password is right here), PubkeyAuthentication, UsePAM (yes), AllowUsers, DenyUsers, Port, ListenAddress and AddressFamily: sudo sshd -T"
+    info "with these settings devlab or your terminal could be locked out at the next restart of sshd, so the check didn't restart it. Look at PermitRootLogin (prohibit-password is right here), PubkeyAuthentication, UsePAM (yes), ForceCommand, PubkeyAcceptedAlgorithms, AllowUsers, DenyUsers, Port, ListenAddress and AddressFamily: sudo sshd -T"
   else
     info "don't restart ssh before this is repaired. sudo sshd -t says: ${ERR%%$'\n'*}"
   fi
@@ -42,6 +42,7 @@ if nginx -t >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
   systemctl is-active --quiet nginx && [ "$(systemctl is-enabled nginx 2>/dev/null)" = enabled ] && NGINX=1
 fi
 check "nginx on lb runs, starts at boot, and its configuration has no error (the check restarted it)" "[ $NGINX = 1 ]"
+[ "$NGINX" = 1 ] || info "sudo nginx -t and systemctl status nginx say more"
 
 # --- db, seen by its neighbour ---------------------------------------------------------------------
 LINE="from lb, only port 22 (SSH) of db is open: PostgreSQL is for web1 alone, and doesn't even answer others"

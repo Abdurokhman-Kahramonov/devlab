@@ -9,6 +9,8 @@ source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/postgres.sh
 # shellcheck source=/dev/null
+source /opt/devlab/lib/peer.sh
+# shellcheck source=/dev/null
 if ! source files/audit-lib.sh 2>/dev/null || [ ! -s "$AUDIT_STATE/products" ]; then
   check "devlab's notes from setup are on db (click Reset to make them again)" 'false'
   finish
@@ -70,6 +72,16 @@ timer_jobs() {
     [ -z "$s" ] || echo "$s $(systemctl show -p ExecStart --value "$s" 2>/dev/null | sed -n 's/.*argv\[\]=\([^;]*\) ;.*/\1/p' | xargs)"
   done
 }
+# cron_vars <text>: the NAME=value lines of the cron file whose job has this text, as cron sets them.
+cron_vars() {
+  local f
+  for f in /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/*; do
+    [[ $f != /etc/cron.d/* || ${f##*/} =~ ^[A-Za-z0-9_-]+$ ]] || continue
+    grep -qE "^[^#]*$1" "$f" 2>/dev/null || continue
+    sed -nE "s/^[[:space:]]*([A-Za-z_][A-Za-z_0-9]*)[[:space:]]*=[[:space:]]*[\"']?([^\"']*)[\"']?[[:space:]]*\$/\1=\2/p" "$f"
+    return
+  done
+}
 cron_jobs >"$WORK/cron"
 timer_jobs >"$WORK/timers"
 
@@ -121,6 +133,7 @@ while read -r f; do
 done < <({
   # (Not the log that a job writes to: >>/var/log/...)
   grep '^root ' "$WORK/cron" | cut -d' ' -f2- | sed -E 's/>>?[[:space:]]*[^[:space:]]+//g' | grep -oE '/[A-Za-z0-9_./+-]+'
+  grep -qE '^root (.* )?shop-backup( |$)' "$WORK/cron" && command -v shop-backup
   while read -r unit command; do
     [[ "$(systemctl show -p User --value "$unit" 2>/dev/null)" =~ ^(root)?$ ]] && grep -oE '/[A-Za-z0-9_./+-]+' <<<"$command"
   done <"$WORK/timers"
@@ -145,8 +158,9 @@ RAN=0
 JOB=$(grep -m 1 'shop-backup' "$WORK/cron")
 TIMER=$(grep -m 1 'shop-backup' "$WORK/timers")
 if [ -n "$JOB" ]; then
-  # With the few variables that cron gives a job.
-  (cd / && timeout 60 runuser -u "${JOB%% *}" -- env -i PATH=/usr/bin:/bin SHELL=/bin/sh /bin/sh -c "${JOB#* }") \
+  # With the few variables that cron gives a job, and those from its file.
+  mapfile -t VARS < <(cron_vars shop-backup)
+  (cd / && timeout 60 runuser -u "${JOB%% *}" -- env -i PATH=/usr/bin:/bin SHELL=/bin/sh "${VARS[@]}" /bin/sh -c "${JOB#* }") \
     >/dev/null 2>&1 && RAN=1
 elif [ -n "$TIMER" ]; then
   timeout 60 systemctl start "${TIMER%% *}" >/dev/null 2>&1 && RAN=1
@@ -177,10 +191,17 @@ fi
 # --- the firewall's list ---------------------------------------------------------------------------
 # lb tries the port, but only over IPv4 and only as lb. A rule that lets others in, over IPv6 or from
 # another address, doesn't show there. An interface of its own (a tunnel) is fine.
+NET=$(ip -o route show default | sed -nE 's/.* dev ([^ ]+).*/\1/p' | head -n 1)
+WEB1=$(devlab_peer_ip web1 2>/dev/null) || WEB1=""
 # covers_5432 <first column of ufw status>
 covers_5432() {
-  local to=${1% (v6)} part
-  case "$to" in *" on "* | */udp | OpenSSH) return 1 ;; Anywhere | *[Pp]ostgre*) return 0 ;; esac
+  local to=$1 part
+  if [[ "$to" = *" on "* ]]; then
+    [ "${to##* on }" = "$NET" ] || return 1
+    to=${to% on *}
+  fi
+  to=${to% (v6)}
+  case "$to" in */udp | OpenSSH) return 1 ;; Anywhere | *[Pp]ostgre*) return 0 ;; esac
   for part in $(tr ',' ' ' <<<"${to%%/*}"); do
     if [[ "$part" =~ ^([0-9]+)(:([0-9]+))?$ ]] && [ "${BASH_REMATCH[1]}" -le 5432 ] &&
       [ "${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}" -ge 5432 ]; then return 0; fi
@@ -191,17 +212,21 @@ WIDE=
 while IFS='|' read -r to action from; do
   [[ "$action" =~ ^(ALLOW|LIMIT)( IN)?$ ]] || continue
   covers_5432 "$to" || continue
-  [[ "$from" =~ ^[0-9a-f.:]+(/32|/128)?$ ]] || WIDE="$WIDE; $to from $from"
+  [ -n "$WEB1" ] && [ "${from%/32}" = "$WEB1" ] || WIDE="$WIDE; $to from $from"
 done < <(ufw status 2>/dev/null | sed -E 's/[[:space:]]*#.*$//; s/[[:space:]]+$//; s/[[:space:]]{2,}/|/g')
 NARROW=0
 [ -z "$WIDE" ] && NARROW=1
-check "db's firewall has no rule that opens PostgreSQL to more than one machine, also not for IPv6" "[ $NARROW = 1 ]"
-[ -z "$WIDE" ] || info "sudo ufw status numbered shows it: ${WIDE#; }. A rule can be there twice, once for IPv4 and once for (v6)"
+check "no rule of db's firewall opens PostgreSQL to anybody but web1, also not for IPv6" "[ $NARROW = 1 ]"
+[ -z "$WIDE" ] || info "sudo ufw status numbered shows it: ${WIDE#; }. web1 is ${WEB1:-not found (Start machines)} today. A rule can be there twice, once for IPv4 and once for (v6)"
+if [ "$(devlab_pg_sql "select count(*) from pg_hba_file_rules where type like 'host%' and (address = 'all' or netmask = '0.0.0.0')" 2>/dev/null)" != 0 ]; then
+  info "pg_hba.conf still takes logins from every address. The firewall is the first wall; a second one behind it is better"
+fi
 
 # --- there on purpose -----------------------------------------------------------------------------
 EXPORTER=0
 curl -fs -m 5 http://127.0.0.1:9187/metrics 2>/dev/null | grep '^pg_up ' >/dev/null &&
   [ "$(systemctl is-enabled db-exporter 2>/dev/null)" = enabled ] && EXPORTER=1
 check "the monitoring still gets its numbers on db (127.0.0.1:9187, also after a restart)" "[ $EXPORTER = 1 ]"
+audit_ssh_line db
 audit_keep_line db
 finish

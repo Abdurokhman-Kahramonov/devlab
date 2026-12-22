@@ -109,7 +109,7 @@ audit_note_keys
 mv "$KEYS.devlab-new" "$KEYS"
 
 # sshd must take the key, asked the way the check asks: with the public half only.
-if [ "$(audit_stranger)" != accepted ]; then
+if [ "$(audit_offer root "$AUDIT_STATE/stranger.pub")" != accepted ]; then
   echo "sshd on web1 doesn't accept the planted key." >&2
   exit 1
 fi

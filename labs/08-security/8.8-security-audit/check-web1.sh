@@ -83,12 +83,18 @@ else
       START=$(curl -s -m 60 --path-as-is "http://$LB$path" 2>/dev/null | head -c 12 | tr -d '\0')
       [ "$START" != 'JAVA PROFILE' ] || OPEN="$OPEN $path"
     done
+    # The other pages for the team. Only the first byte: some are big.
+    for name in configprops threaddump beans mappings loggers conditions caches flyway scheduledtasks sbom; do
+      for path in "/actuator/$name" "/actuator;x=1/$name"; do
+        [[ "$(curl -s -m 20 -r 0-0 --path-as-is -o /dev/null -w '%{http_code}' "http://$LB$path")" != 2* ]] || OPEN="$OPEN $path"
+      done
+    done
     PAGES_OK=0
     [ -z "$OPEN" ] && PAGES_OK=1
     check "$PAGES_LINE" "[ $PAGES_OK = 1 ]"
     if [ "$PAGES_OK" = 0 ]; then
-      info "still open for every visitor:$OPEN"
-      [[ " $OPEN " == *' /actuator/env '* || " $OPEN " == *' /actuator/heapdump '* ]] ||
+      info "still open for every visitor ($(wc -w <<<"$OPEN") addresses), for example: $(tr ' ' '\n' <<<"$OPEN" | grep . | head -n 8 | xargs)"
+      [[ "$OPEN" == *' /actuator/'* ]] ||
         info "the usual address is closed, but another way to write it still works. In the shop itself you can switch the page off, whatever its address"
     fi
   else
@@ -105,19 +111,20 @@ fi
 
 # --- web1 itself ----------------------------------------------------------------------------------
 # The planted key: asked at the running sshd, and looked for in the files sshd reads.
-STRANGER=$(audit_stranger)
+STRANGER=$(audit_offer root "$AUDIT_STATE/stranger.pub")
+AS_LEARNER=$(audit_offer learner "$AUDIT_STATE/stranger.pub")
 BLOB=$(audit_keys "$AUDIT_STATE/stranger.pub")
 # (A line behind a # opens nothing; audit_keys leaves it out.)
 FOUND=
-for f in /root/.ssh/authorized_keys /root/.ssh/authorized_keys2; do
+for f in {/root,/home/learner}/.ssh/authorized_keys{,2}; do
   if audit_keys "$f" | grep -qxF -- "${BLOB:-no key}"; then FOUND="$FOUND $f"; fi
 done
 KEYS_OK=0
-[ "$STRANGER" = refused ] && [ -z "$FOUND" ] && KEYS_OK=1
-check "on web1, nobody but devlab can log in as root" "[ $KEYS_OK = 1 ]"
-if [ "$STRANGER" = accepted ] || [ -n "$FOUND" ]; then
-  info "somebody who doesn't work here any more still gets in as root with a key"
-elif [ "$STRANGER" = unknown ]; then
+[ "$STRANGER" = refused ] && [ "$AS_LEARNER" = refused ] && [ -z "$FOUND" ] && KEYS_OK=1
+check "on web1, nobody but devlab can log in as root, and who has left has no way in" "[ $KEYS_OK = 1 ]"
+if [ "$STRANGER" = accepted ] || [ "$AS_LEARNER" = accepted ] || [ -n "$FOUND" ]; then
+  info "somebody who doesn't work here any more still gets in with a key"
+elif [ "$KEYS_OK" = 0 ]; then
   info "devlab couldn't ask sshd on web1 (ssh to 127.0.0.1 failed)"
 fi
 
@@ -128,17 +135,27 @@ PID=$(systemctl show -p MainPID --value shop 2>/dev/null)
   cat "$AUDIT_STATE/db-password"
   [ "${PID:-0}" = 0 ] || tr '\0' '\n' <"/proc/$PID/environ" 2>/dev/null | sed -n 's/^DB_PASSWORD=//p'
 } | grep . | sort -u >"$WORK/passwords"
+COUNT=$(wc -l <"$WORK/passwords")
+# A short new password is a word that many files have: then only together with its name.
+SHORT=$(grep -cE '^.{1,11}$' "$WORK/passwords")
+sed -i -E 's/^.{1,11}$/DB_PASSWORD=&/' "$WORK/passwords"
 # On stdin: nobody can't open devlab's file, and a command line is visible to everybody.
 LEAKS=$(timeout 90 runuser -u nobody -- grep -rlsF -f - /etc /home /mnt /opt /root /srv /tmp /usr/local /var/backups /var/lib \
   /var/log /var/tmp /var/www <"$WORK/passwords" 2>/dev/null)
 RC=$?
+# systemd tells everybody what a unit's Environment= says, whatever the rights of its file.
+if runuser -u nobody -- systemctl show shop -p Environment 2>/dev/null | grep -qF -f "$WORK/passwords"; then
+  LEAKS="systemctl show shop${LEAKS:+$'\n'$LEAKS}"
+fi
 LEAK_OK=0
 [ -z "$LEAKS" ] && [ "$RC" != 124 ] && LEAK_OK=1
-check "on web1, no file that everybody can read has the shop's database password in it" "[ $LEAK_OK = 1 ]"
-[ -z "$LEAKS" ] || info "nobody, a user without any rights, can read it in: $(head -n 5 <<<"$LEAKS" | xargs)"
+check "on web1, nobody without rights can read the shop's database password, in no file and not from systemd" "[ $LEAK_OK = 1 ]"
+[ -z "$LEAKS" ] || info "nobody, a user without any rights, can read it in: $(head -n 5 <<<"$LEAKS" | paste -sd , - | sed 's/,/, /g')"
 [ "$RC" != 124 ] || info "the search took too long"
-if [ "$READY" = 1 ] && [ "$(wc -l <"$WORK/passwords")" = 1 ]; then
+if [ "$READY" = 1 ] && [ "$COUNT" = 1 ]; then
   info "the password is still the old one. Everybody could read it, so in real life you would change it too (lab 8.4)"
 fi
+[ "$SHORT" = 0 ] || info "the new password is short, so it can be guessed. Better: openssl rand -hex 16"
+audit_ssh_line web1
 audit_keep_line web1
 finish

@@ -33,14 +33,16 @@ weaknesses**, each in another place. And some things only look dangerous: they a
   This is the one accepted exception: a real server would turn root login off. **Never remove this
   key**, and keep `PermitRootLogin prohibit-password` and SSH open on all machines. Without the key or
   the setting, devlab can't get in: repair it in your terminal. If SSH itself is closed, your terminal
-  can't get in either, and only **Reset** helps. (If a key ends in
+  can't get in either, and only **Reset** helps. Don't slow SSH down with `ufw limit` either: devlab
+  connects often. (If a key ends in
   `ubuntu@localhost`, leave it too. It belongs to the program that runs the machines.)
 - You are `learner`, and may use `sudo` for everything. That stays so.
 - The **monitoring** reads its numbers on db itself, from a small program that listens only there.
 - The **backup** of the database runs every night at 02:30, as `shop-backup`, and puts its files into
   `/var/backups/shop` on db. It has to go on.
 - The shop's health page and its counters (`/actuator/health`, `/actuator/prometheus`) may be seen by
-  everybody. They hold no secrets.
+  everybody. They hold no secrets. The other
+  pages under `/actuator` are for the team.
 - Inside the network, the shop's port 8080 on web1 is open on purpose.
 
 ## Your task
@@ -71,5 +73,5 @@ address of a machine in it, update the rule. nginx also has to learn the new add
 `sudo systemctl reload nginx` on lb.
 
 ## Commands you'll use
-`nmap`, `curl`, `sudo ss -ltnp`, `sudo ufw status`, `sudo sshd -T`, `sudo cat`, `find`, `ls -l`, `chmod`,
+`nmap -Pn`, `curl`, `sudo ss -ltnp`, `sudo ufw status`, `sudo ufw allow from`, `sudo sshd -T`, `sudo cat`, `find`, `ls -l`, `chmod`,
 `systemctl cat`, `sudo nginx -t`, `sudo nano`.
