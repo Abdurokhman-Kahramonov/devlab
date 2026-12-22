@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Lab 8.6 check. Commands are single-quoted on purpose (they run later, in check()).
+# The leaked token and password are tried out; the gate is judged by what it does with pull requests
+# of the check (D48), with secrets made for this check. Nothing is ever merged. All of it is taken back.
+# shellcheck disable=SC2016
+# shellcheck source=/dev/null
+source /opt/devlab/lib/check.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/hello-repo.sh
+devlab_hello_check_trap
+
+STATE=/var/lib/devlab/8.6-leaked-secrets
+ANSWERS=/home/learner/answers/leaks.txt
+
+# --- The list ---
+# A line names a leak if it has the commit (7 characters or more), the file and the rule, in any order.
+# gitleaks' fingerprint has all of them.
+LINES="" FOUND=0 COUNT=0
+if [ -f "$ANSWERS" ]; then
+  LINES=$(head -c 65536 "$ANSWERS" | tr -d '\r\0' | sed 's/^/ /; s/$/ /; s/[][:,;|"'"'"'`()\t]/ /g' | grep '[^ ]')
+  COUNT=$(grep -c . <<<"$LINES")
+fi
+while IFS=$'\t' read -r commit file rule _; do
+  while IFS= read -r line; do
+    if [[ "$line" != *" $file "* || "${line,,}" != *" $rule "* ]]; then continue; fi
+    for word in ${line,,}; do
+      if [[ "$word" =~ ^[0-9a-f]{7,40}$ && "$commit" = "$word"* ]]; then
+        FOUND=$((FOUND + 1))
+        break 2
+      fi
+    done
+  done <<<"$LINES"
+done <"$STATE/leaks"
+export FOUND COUNT
+check "leaks.txt lists every finding of the whole history: commit, file, rule" 'test "$FOUND" = 3 && test "$COUNT" = 3'
+if [ "$COUNT" = 0 ]; then
+  info "The file answers/leaks.txt in your home folder is empty or missing."
+elif [ "$FOUND" != 3 ] || [ "$COUNT" != 3 ]; then
+  info "leaks.txt has $COUNT lines, and $FOUND of the history's 3 findings are in it. One line per finding, for example: 1a2b3c4 path/to/file name-of-the-rule"
+fi
+
+# --- The old secrets ---
+# try_login <curl config line>: the server's answer to "who am I". 401: it doesn't know this login.
+try_login() {
+  curl -s -m 10 -o /dev/null -w '%{http_code}' -K <(printf '%s\n' "$1") "$DEVLAB_GITEA_URL/api/v1/user"
+}
+OLD_TOKEN=$(try_login "header = \"Authorization: token $(cat "$STATE/token")\"")
+OLD_PASSWORD=$(try_login "user = \"deployer:$(cat "$STATE/password")\"")
+ACCOUNT=$(devlab_gitea_api GET /users/deployer 2>/dev/null | jq -r '.active and (.prohibit_login | not)')
+export OLD_TOKEN OLD_PASSWORD ACCOUNT
+check "the leaked token opens nothing any more" 'test "$OLD_TOKEN" = 401'
+check "the leaked password opens nothing any more, and deployer still has an account" \
+  'test "$OLD_PASSWORD" = 401 && test "$ACCOUNT" = true'
+
+# --- The pipeline ---
+devlab_hello_clone
+export REPO=$DEVLAB_CHECK_DIR/hello
+HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
+PUSHES=$(devlab_hello_dispatch ci.yml '{}' 120)
+export PUSHES HEAD_RUN
+check "the pipeline of main can still push its image, with a new token" \
+  'test "$OLD_TOKEN" = 401 && test "$PUSHES" = success'
+if [ "$PUSHES" = refused ]; then
+  info "The server didn't start ci.yml by hand. Does it still have workflow_dispatch: under on:?"
+elif [ "$PUSHES" != success ]; then
+  info "The check started the workflow on main by hand: $PUSHES. Look at that kind of run on the page Actions. Does the secret REGISTRY_TOKEN hold a new token of deployer that may write packages? A job only for pull requests needs a line if:."
+fi
+
+# The fake is known, nothing else is: main's own settings for gitleaks, on main's whole history.
+FAKE_PRINT=$(awk -F'\t' '$2 == "mask_test.go" { print $4 }' "$STATE/leaks")
+if (cd "$REPO" && gitleaks git --no-banner --log-level error --exit-code 0 --log-opts=HEAD \
+  --report-format json --report-path "$DEVLAB_CHECK_DIR/report.json" .) >/dev/null 2>&1; then
+  KNOWN=$(jq -r --arg f "$FAKE_PRINT" 'if any(.[]; .Fingerprint == $f) then "reported" else "ignored" end' \
+    "$DEVLAB_CHECK_DIR/report.json")
+fi
+export KNOWN=${KNOWN:-error}
+check "gitleaks on main no longer reports the fake key of the test" 'test "$KNOWN" = ignored'
+
+# judge <name>: a pull request with what changed in the clone. Sets RUN (its result) and MERGE: what
+# the server answers when the learner wants to merge it: 405 it may not, 409 it might. The question
+# names a commit that doesn't exist, so nothing is merged.
+judge() {
+  local number sha
+  read -r number sha <<<"$(devlab_hello_propose "$1")"
+  RUN=$(devlab_hello_run "${sha:-none}" 120 pull_request)
+  # A push to the branch may have started a run of its own, which reports to the same pull request.
+  devlab_hello_run "${sha:-none}" 60 >/dev/null
+  MERGE=$(devlab_hello_learner POST "/pulls/${number:-0}/merge" \
+    "{\"Do\":\"merge\",\"head_commit_id\":\"$(printf '0%.0s' {1..40})\"}" -o /dev/null -w '%{http_code}')
+  # The next one starts clean: a scan may look at every branch the server has.
+  devlab_gitea_api DELETE "/repos/$DEVLAB_HELLO/branches/devlab-check-$1" >/dev/null 2>&1
+  git -C "$REPO" reset -q --hard origin/main
+}
+random() { tr -dc "$1" </dev/urandom | head -c "$2"; }
+
+echo "A line from the check." >>"$REPO/README.md"
+judge clean
+export CLEAN_RUN=$RUN CLEAN_MERGE=$MERGE
+check "a pull request without a secret is green and can be merged" \
+  'test "$CLEAN_RUN" = success && test "$CLEAN_MERGE" = 409'
+if [ "$CLEAN_RUN" = failure ]; then
+  info "Even a pull request without a secret is red. A scan of the whole history also finds the old leaks: look only at the commits of the pull request."
+elif [ "$CLEAN_RUN" = success ] && [ "$CLEAN_MERGE" = 405 ]; then
+  info "The green pull request can't be merged: the protection of main waits for a check that never comes. Compare its pattern with the names of the checks on a pull request."
+fi
+
+if [ "$CLEAN_RUN" = success ]; then
+  # Another key of the same kind in the same file as the fake.
+  printf '\n// From the check.\nconst otherKey = "AKIA%s"\n' "$(random 'A-Z2-7' 16)" >>"$REPO/mask_test.go"
+  judge other-key
+  export KEY_RUN=$RUN KEY_MERGE=$MERGE
+  # Two commits: one brings a token, the next takes it away again.
+  printf 'GITHUB_TOKEN=ghp_%s\n' "$(random 'A-Za-z0-9' 36)" >"$REPO/deploy.txt"
+  devlab_hello_commit "$REPO" "devlab check: a token"
+  rm "$REPO/deploy.txt"
+  echo "Another line from the check." >>"$REPO/README.md"
+  judge removed-again
+  export GONE_RUN=$RUN GONE_MERGE=$MERGE
+  check "a pull request with another key in the same test file is red and can't be merged" \
+    'test "$KEY_RUN" = failure && test "$KEY_MERGE" = 405'
+  check "so is one whose last commit removes the secret again" \
+    'test "$GONE_RUN" = failure && test "$GONE_MERGE" = 405'
+  if [ "$KEY_RUN" = success ] && [ "$GONE_RUN" = failure ]; then
+    info "The other key went through: ignore the one known finding, not its rule and not its file."
+  elif [ "$KEY_RUN" = failure ] && [ "$GONE_RUN" = success ]; then
+    info "The secret was in the first commit of the pull request and gone in the last. Git keeps both: scan the commits (gitleaks git), and let actions/checkout fetch them all (fetch-depth: 0)."
+  elif [ "$KEY_RUN" = success ]; then
+    info "Pull requests with a secret were green. Is there a job that runs gitleaks for pull requests, and does it see their commits (fetch-depth: 0)?"
+  elif [ "$KEY_MERGE" != 405 ] || [ "$GONE_MERGE" != 405 ]; then
+    info "The run was red, but the button to merge works. The protection of main asks only for the job test (Settings, Branches)."
+  fi
+else
+  check "a pull request with another key in the same test file is red and can't be merged (needs the line above first)" 'false'
+  check "so is one whose last commit removes the secret again (needs the line above first)" 'false'
+fi
+finish
