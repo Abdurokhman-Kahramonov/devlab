@@ -1,0 +1,12 @@
+[Unit]
+Description=Database exporter: numbers for the monitoring, on localhost only
+After=network.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 /usr/local/lib/db-exporter/exporter.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
