@@ -6,10 +6,9 @@ service; order Module 8 → Capstone → Module 6 (cloud, simulated and free). A
 project.md §17) were decided by the architect while the owner was away. **State:** the spike (step 2) is done, its
 results are below step 2; lab 9.1 (step 5) is written. What is measured, read at a source or only assumed is marked.
 
-Order: M11's labs are all merged. The owner said that the Capstone starts right after them, without asking;
-publishing v0.7.0 waits for their yes and doesn't hold up M12. Its preparation (PR #100) is merged before
-step 2 of this plan, so the commit to tag has nothing of M12's code in it. Nothing here may change what v0.7.0 contains: if the
-owner wants it published after M12's first merges, the tag goes on the commit that prepared it.
+Order: M11's labs are all merged. The owner said that the Capstone starts right after them, without asking.
+v0.7.0 was published on 2026-12-23, after their yes. Its preparation (PR #100) was merged before
+step 2 of this plan, and the tag is on f8dce65, so it has nothing of M12's code in it.
 
 ## Goal
 The learner joins what Modules 1–8 taught into one system: the shop on Kubernetes, its platform described in
