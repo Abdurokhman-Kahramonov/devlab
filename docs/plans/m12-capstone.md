@@ -842,7 +842,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
    of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: a Gateway of the learner's own (an HTTPRoute at the Gateway of k3s is asked).
 8. **Lab 9.4.** **Written, but nothing of it has run in a VM yet:** no setup, solve, check or tutorial, and no time is measured. Tried on this
-   computer, with made-up data and the real programs (Prometheus, `promtool` 3.13.7, `amtool` 0.35.1): the program that judges the rules, with 17 sets
+   computer, with made-up data and the real programs (Prometheus, `promtool` 3.13.7, `amtool` 0.35.1): the program that judges the rules, with 27 sets
    of rules against a real Prometheus and two fake pods (all right, 1.5 to 3.5 s each); the check's reading of targets, alerts and the state
    (`jq`); the reference and the start files (`check rules`, `check config`, `check-config`); both `promtool` tests of the tutorial.
 
@@ -857,7 +857,10 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      task stay as in 7.6. The errors begin before second 200, the shop goes away before second 370; later the check says that it was too slow.
    - *The rules* are the ones that Prometheus has loaded. The made-up numbers are **all** that it has at that moment, and only the shop's are changed: so a
      rule may use any number, for example `absent(jvm_info)`. "Away for 10 seconds" is played twice: the targets don't answer, and they are gone.
-     An alert that already fires with healthy numbers is named as that.
+     An alert that already fires with healthy numbers is named as that, and then nothing is broken for real: it would swallow the page. In the
+     healthy numbers, answers and work go on; counters of errors stand still.
+   - *The number of errors contradicts their share:* 3 % at a busy hour are 360 errors in 30 seconds, 8 % at a quiet hour 10; the real ones are about
+     60. So no limit on the number passes. *Limits:* 20000 series (then the check says so), 1 GB of memory (`systemd-run --scope`), 60 seconds.
    - *8 % errors have to ring*, too, or a rule with "more than 40 %" would pass; 3 %, with 20 % of 404, must not.
    - *An alert that calls somebody else* (a ticket, a watchdog) is left out, but only if `amtool` and Alertmanager's own file say so for certain. The file comes
      from the pod, because the API hides the addresses.
@@ -865,18 +868,29 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *What rang for the errors* doesn't count as "the shop is gone", unless the made-up numbers say that this alert rings for both.
    - *"Resolved"* means: nothing that rang since the errors began is still open.
    - *Before the errors*, no alert that calls the pager may fire, and no chaos may be left on: an old alert would swallow the new page.
-   - *Walls:* 35 probes at once (36 without Kubernetes discovery: then the API must be closed for Prometheus). None of the check's pods has the shop's label,
-     and all are gone before the first fault.
+   - *Walls:* 42 probes at once, 40 when Prometheus finds the pods through Kubernetes (then neither the DNS nor the API is asked for it). Each port
+     that is opened is also asked on the internet: a rule with `ports` but without `to` opens it to everywhere. A pod with a free way out, in `shop` and in
+     `monitoring`, sees whether the *receiving* side lets too many in. None of the check's pods has the shop's label, and all are gone before the first fault.
+   - *Rights:* 19 questions to the API server about the ServiceAccounts of both Deployments: secrets, pods of other namespaces, new pods, changes, everything. To read
+     services and endpoints in `shop` is fine too. *Instead:* 9.1's complete list of rights; it is long, and here nobody has to write a Role at all.
+     The reference and the start mount no token.
+   - *SRV records* (the default of `dns_sd_configs`) give names like `10-42-0-7.shop-pods…`: they count as the pod's address.
+   - *The name of the Service ends with a dot* in the reference: without it, `/etc/resolv.conf` makes longer names first, and offline their "no answer" could keep
+     old targets alive.
    - *Policies made by hand* fail: their names are compared with the state. What an apply brings back is 9.3's and 9.5's part.
    - *A chaos command for learners:* through the API server, as administrator. No door is opened for it.
 
    Accepted gaps: a Service or Role that somebody made with `kubectl` isn't found (9.5 finds it by building everything again); "resolved" after the outage
    is not waited for; a rule that looks at the date or at `ALERTS`; the same alert name for a ticket and a page counts as a page; that UDP to other DNS servers
-   is closed (TCP is asked).
+   is closed (TCP is asked); `for: 15s` of the error alert: its numbers are already an average of 30 seconds, so from outside 0 and 15 seconds look
+   nearly the same (that the other alert is patient, the 10 seconds show); a right that is on none of the 19 questions.
 
-   Questions for the first run: how long does the whole check take, and the made-up numbers with all of a real shop's series; does a targets' refresh of 5 s
-   hold with CoreDNS' cache; is the node's own way to the pager open (or every probe of it is "unknown"); does `kubernetes_sd_configs` work with
-   `ipBlock` on the node's address; how does a closed way look in `lastError` (hint 2); does Alpine's `nslookup -type=a` show both addresses.
+   Questions for the first run, in this order: (1) does the target disappear at 0 replicas, online and offline? If not, only `up == 0` passes for real, and then
+   the made-up "no targets" has to decide; (2) are new pods targets within 60 s; (3) how long does the whole check take, and at which second do the errors
+   begin (limit 200); (4) time and memory of the made-up numbers with real series; (5) how many errors does the real fault make in 30 s (assumed: 60);
+   (6) is the node's own way to the pager open; (7) does the next `tofu apply` ring "the shop is gone" by itself; (8) `kubernetes_sd_configs`: does the
+   policy need the Service's address or the node's with 6443 (hint 2 says the node's); (9) a check that is killed; (10) `amtool` with `/ticket`,
+   and `cat` in Alertmanager's image. Then: `lastError` of a closed way (hint 2), Alpine's `nslookup -type=a`.
    Not tested: arm64, an 8 GB computer, a restart of the VM in the middle of the outage (a script is ready).
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This

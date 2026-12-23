@@ -1298,6 +1298,8 @@ resource "kubernetes_deployment_v1" "prometheus" {
         annotations = { "acme.test/config" = sha1(jsonencode(kubernetes_config_map_v1.prometheus.data)) }
       }
       spec {
+        # It asks Kubernetes for nothing, so it gets no login for it.
+        automount_service_account_token = false
         container {
           name  = "prometheus"
           image = "prom/prometheus:v3.13.7"
@@ -1385,6 +1387,7 @@ resource "kubernetes_deployment_v1" "alertmanager" {
         annotations = { "acme.test/config" = sha1(jsonencode(kubernetes_config_map_v1.alertmanager.data)) }
       }
       spec {
+        automount_service_account_token = false
         container {
           name  = "alertmanager"
           image = "prom/alertmanager:v0.35.1"
@@ -1528,8 +1531,9 @@ scrape_configs:
   - job_name: shop
     metrics_path: /actuator/prometheus
     # The name shop-pods has one address for each pod that is ready. The Service `shop` has one for all.
+    # The dot at the end: the name is complete, so nobody outside of the cluster is asked for longer ones.
     dns_sd_configs:
-      - names: [shop-pods.shop.svc.cluster.local]
+      - names: [shop-pods.shop.svc.cluster.local.]
         type: A
         port: 8080
         refresh_interval: 5s

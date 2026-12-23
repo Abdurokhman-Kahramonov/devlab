@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 9.4 check. Commands are single-quoted on purpose (they run later, in check()).
 # Four parts: what Prometheus watches; its rules, tried with made-up numbers (the program below); the network, asked
-# with devlab_cap_probes; and the real thing: errors in one pod, then no pod at all, up to the pager.
+# with devlab_cap_probes, and the rights in Kubernetes; and the real thing: errors in one pod, then no pod at all, up to the pager.
 # Everything it breaks stands in $DEVLAB_CAP_CHANGES first, and a timer of systemd ends it when the check is
 # killed (devlab_cap_check_back takes it back; the next check does that first). It never prints a message of the
 # pager, only the names of alerts, without control characters: their texts come from other programs.
@@ -150,7 +150,7 @@ if [ "$CALM" = yes ] && devlab_cap_requests on; then CUSTOMERS=yes; fi
 asked() {
   local pod
   pod=$(devlab_cap_pod monitoring "$1") || return
-  timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$pod:$2/proxy$3" 2>/dev/null 9>&- | head -c 60000000 >"$4"
+  timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$pod:$2/proxy$3" 2>/dev/null 9>&- | head -c 20000000 >"$4"
   [ "${PIPESTATUS[0]}" = 0 ] && jq -e 'type == "object" and .status == "success"' "$4" >/dev/null 2>&1
 }
 prometheus() { asked prometheus 9090 "/api/v1/$1" "$2"; }
@@ -184,15 +184,17 @@ fi
 
 # targets: does Prometheus get numbers from every ready pod of the shop, each by its own address? Writes the labels
 # of these targets to $PRIVATE/shop, and sets UNWATCHED. 1: not from all. 2: no answer.
+# The address of a pod is its IP address, or its own name in the DNS, as SRV records give it: 10-42-0-7.<service>...
+OF_POD='def of_pod($ip): $ip != "" and (. == $ip + ":8080" or (startswith(($ip | gsub("[.]"; "-")) + ".") and endswith(":8080")));'
 targets() {
   shop_pods "$PRIVATE/pods" && prometheus "targets?state=active" "$PRIVATE/targets" || return 2
-  jq -n --slurpfile pods "$PRIVATE/pods" --slurpfile said "$PRIVATE/targets" '
+  jq -n --slurpfile pods "$PRIVATE/pods" --slurpfile said "$PRIVATE/targets" "$OF_POD"'
     [$pods[0][] | select(.ready) | .ip] as $ips
     | [$said[0].data.activeTargets[] | . + {host: (.scrapeUrl | sub("^[a-z]+://"; "") | sub("[/?].*$"; ""))}
-      | select(.host as $host | any($ips[]; . + ":8080" == $host))]' >"$PRIVATE/ours" 2>/dev/null || return 2
+      | select(.host as $host | any($ips[]; . as $ip | $host | of_pod($ip)))]' >"$PRIVATE/ours" 2>/dev/null || return 2
   jq -c '[.[] | select(.health == "up") | .labels]' "$PRIVATE/ours" >"$PRIVATE/shop"
-  UNWATCHED=$(jq -r --slurpfile ours "$PRIVATE/ours" '.[] | select(.ready) | . as $pod
-    | select(any($ours[0][]; .health == "up" and .host == $pod.ip + ":8080") | not) | "\(.name) (\(.ip))"' "$PRIVATE/pods") || return 2
+  UNWATCHED=$(jq -r --slurpfile ours "$PRIVATE/ours" "$OF_POD"'.[] | select(.ready) | . as $pod
+    | select(any($ours[0][]; .health == "up" and (.host | of_pod($pod.ip))) | not) | "\(.name) (\(.ip))"' "$PRIVATE/pods") || return 2
   [ -z "$UNWATCHED" ] && [ "$(jq length "$PRIVATE/shop")" -ge "${1:-1}" ]
 }
 echo '[]' >"$PRIVATE/shop"
@@ -213,7 +215,10 @@ if [ -n "$PROM" ] && [ "$CALM" = yes ]; then
   if [ "$TARGETS" = 2 ]; then
     info "Prometheus or the cluster gave no answer about the targets. Check again in a moment."
   elif [ "$TARGETS" = 1 ]; then
-    info "No numbers from: $(list <<<"$UNWATCHED"). Prometheus has $(jq '.data.activeTargets | length' "$PRIVATE/targets") targets, their addresses: $(jq -r '.data.activeTargets[].scrapeUrl' "$PRIVATE/targets" | list)."
+    HAS=$(jq -r '.data.activeTargets[].scrapeUrl' "$PRIVATE/targets" | list)
+    if [ -n "$HAS" ]; then HAS="Prometheus has these targets: $HAS."; else HAS="Prometheus has no targets at all."; fi
+    if [ -n "$UNWATCHED" ]; then HAS="No numbers from: $(list <<<"$UNWATCHED"). $HAS"; fi
+    info "$HAS"
     WHY=$(jq -r '[.[] | select(.health != "up") | .lastError | select(. != "")] | first // empty' "$PRIVATE/ours")
     if [ -n "$WHY" ]; then
       info "About one of these pods, Prometheus says: $(printable <<<"$WHY"). When it gets no answer, look at both doors: out of monitoring, and into the shop."
@@ -265,11 +270,12 @@ with open(folder + "/rules.yml", "w", encoding="utf-8") as file:
     json.dump({"groups": groups}, file)
 recorded = {rule["record"] for group in groups for rule in group["rules"] if "record" in rule}
 
-# The numbers that Prometheus has right now: so a rule may use any of them.
+# The numbers that Prometheus has right now: so a rule may use any of them. A native histogram has no "value", and
+# promtool's made-up numbers have no word for it that we need: it is left out.
 shop = load("shop")  # the labels of the shop's targets
 series = {}  # labels -> (number, does it belong to a pod of the shop?)
 for one in load("series")["data"]["result"]:
-    labels, value = one["metric"], float(one["value"][1])
+    labels, value = one["metric"], float(one.get("value", [0, "NaN"])[1])
     name = labels.get("__name__", "")
     if name in recorded or name.startswith("ALERTS") or not math.isfinite(value):
         continue
@@ -302,8 +308,25 @@ def fires(numbers):
     return names
 
 
+def grows(key):
+    """What this counter of the shop gets between two numbers when all is well; 0: it isn't one of answers or of work.
+    Counters of errors stand still then, and what another counter counts, nobody here knows."""
+    labels = dict(key)
+    name = labels["__name__"]
+    if not series[key][1]:
+        return 0
+    if re.match(r"http_server_requests_seconds_(count|sum|bucket)$", name) and labels.get("status", "").startswith("2"):
+        return 0.5 if name.endswith("_sum") else 50
+    return 0.5 if re.match(r"process_cpu_\w+_total$", name) else 0
+
+
+def well(key, first, many):
+    """So many numbers of a healthy shop, from the one with this place in the row."""
+    return "%s+%sx%d" % (text(series[key][0] + first * grows(key)), text(grows(key)), many - 1)
+
+
 def steady():
-    return {key: "%sx%d" % (text(value), WARM + LONG) for key, (value, _) in series.items()}
+    return {key: well(key, 0, WARM + LONG + 1) for key in series}
 
 
 def away(how, back):
@@ -313,20 +336,24 @@ def away(how, back):
         if not ours:
             continue
         name, now = dict(key)["__name__"], text(value)
-        after = " %sx%d" % (now, LONG - 2) if back else ""
+        after = " " + well(key, WARM + 2, LONG - 1) if back else ""
         if how == "silent" and name == "up":
             middle = "0 0" if back else "0x%d" % LONG
         elif how == "silent" and name.startswith("scrape_"):
             middle = "%s %s" % (now, now) if back else "%sx%d" % (now, LONG)
         else:
             middle = "stale _"
-        numbers[key] = "%sx%d %s%s" % (now, WARM - 1, middle, after)
+        numbers[key] = "%s %s%s" % (well(key, 0, WARM), middle, after)
     return numbers
 
 
 def answers(good, bad, lost):
-    """So many answers of each kind in every pod between two numbers. None: the shop's series have no counter of its answers."""
+    """So many answers of each kind in every pod between two numbers, and no others. None: the shop's series have no
+    counter of its answers."""
     numbers, found = steady(), 0
+    for key, (value, ours) in series.items():
+        if ours and dict(key)["__name__"].startswith("http_server_requests_seconds"):
+            numbers[key] = "%sx%d" % (text(value), WARM + LONG)
     for target in shop:
         def fits(key):
             labels = dict(key)
@@ -346,8 +373,8 @@ def answers(good, bad, lost):
                 other = dict(labels, __name__=name, status=status)
                 if "outcome" in labels:
                     other["outcome"] = outcome
-                grows = 0 if name.endswith("_max") else more * (0.01 if name.endswith("_sum") else 1)
-                numbers[tuple(sorted(other.items()))] = "0+%sx%d" % (text(grows), WARM + LONG)
+                step = 0 if name.endswith("_max") else more * (0.01 if name.endswith("_sum") else 1)
+                numbers[tuple(sorted(other.items()))] = "0+%sx%d" % (text(step), WARM + LONG)
     return numbers if found else None
 
 
@@ -367,7 +394,8 @@ def silent_ways():
             loud = False
             for rule in rules:
                 labels = dict(shop[0] if shop else {}, **rule.get("labels", {}), alertname=name)
-                if any("{{" in v for v in labels.values()):
+                # Text that only Prometheus can fill in, or a name that amtool could take for an option: not certain.
+                if any("{{" in v or not re.match(r"[A-Za-z_][A-Za-z0-9_]*\Z", k) for k, v in labels.items()):
                     loud = True
                     continue
                 done = subprocess.run([amtool, "config", "routes", "test", "--config.file=alertmanager.yml"] + [k + "=" + v for k, v in labels.items() if v],
@@ -389,7 +417,9 @@ said["quiet"] = sorted(quiet)
 for how in ("silent", "gone"):
     said["short_" + how] = sorted(fires(away(how, True)) - always - quiet)
     said["long_" + how] = sorted(fires(away(how, False)) - always - quiet)
-for name, numbers in (("few", (97, 3, 20)), ("many", (92, 8, 0))):
+# 3 % of very many answers, with some 404; 8 % of very few. So the number of errors says the opposite of their share:
+# in 30 seconds and two pods 360 errors that are few, and 10 that are many. The real ones later are about 60.
+for name, numbers in (("few", (970, 30, 200)), ("many", (9.2, 0.8, 0))):
     made = answers(*numbers)
     said[name] = None if made is None else sorted(fires(made) - always - quiet)
 print(json.dumps(said))
@@ -399,8 +429,10 @@ if [ -n "$PROM" ] && prometheus rules "$PRIVATE/rules"; then
   RULES=$(jq '[.data.groups[].rules[] | select(.type == "alerting")] | length' "$PRIVATE/rules")
 fi
 # names <what>: the alerts that the program has found for it, one per line.
-names() { jq -r --arg what "$1" '.[$what] // [] | .[]' "$PRIVATE/verdict" 2>/dev/null; }
+# Not longer than in the pager's list, or they couldn't be compared.
+names() { jq -r --arg what "$1" '.[$what] // [] | .[][0:60]' "$PRIVATE/verdict" 2>/dev/null; }
 
+ALWAYS="" # the alerts that fire also when all is well
 if [ "$RULES" = unknown ]; then
   check "Prometheus has loaded your alert rules" 'false'
   info "Prometheus gave no answer about its rules. See above, or check again in a moment."
@@ -418,14 +450,21 @@ else
   # The buckets of the histograms are many, and only few rules want them.
   QUERY='{__name__=~".+",__name__!~".+_bucket"}'
   if jq -e 'any(.data.groups[].rules[].query; contains("_bucket"))' "$PRIVATE/rules" >/dev/null; then QUERY='{__name__=~".+"}'; fi
+  COUNT=$(jq -rn --arg query "count($QUERY)" '$query | @uri')
   QUERY=$(jq -rn --arg query "$QUERY" '$query | @uri')
   # The customers' requests need a moment until they are in the numbers.
   UNTIL=$(($(passed) + 25))
-  JUDGED=no
+  JUDGED=no SERIES=0
   while :; do
+    if prometheus "query?query=$COUNT" "$PRIVATE/count"; then SERIES=$(jq -r '.data.result[0].value[1] // 0' "$PRIVATE/count"); fi
+    if [ "$SERIES" -gt 20000 ]; then break; fi
+    # The learner's rules decide how much memory promtool wants: not more than this, or the VM suffers. A second try that
+    # doesn't work leaves the verdict of the first.
     if targets 2 && prometheus "query?query=$QUERY" "$PRIVATE/series" &&
-      timeout -k 5 60 python3 -I "$PRIVATE/judge.py" "$PRIVATE" /usr/local/bin/promtool /usr/local/bin/amtool \
-        >"$PRIVATE/verdict" 2>"$PRIVATE/judge-errors" 9>&- && jq -e 'has("many")' "$PRIVATE/verdict" >/dev/null 2>&1; then
+      timeout -k 5 60 systemd-run --quiet --scope --collect -p MemoryMax=1G -p MemorySwapMax=0 \
+        python3 -I "$PRIVATE/judge.py" "$PRIVATE" /usr/local/bin/promtool /usr/local/bin/amtool \
+        >"$PRIVATE/verdict.new" 2>"$PRIVATE/judge-errors" 9>&- && jq -e 'has("many")' "$PRIVATE/verdict.new" >/dev/null 2>&1 &&
+      mv "$PRIVATE/verdict.new" "$PRIVATE/verdict"; then
       JUDGED=yes
       if jq -e '.many != null' "$PRIVATE/verdict" >/dev/null; then break; fi
     fi
@@ -435,16 +474,22 @@ else
   export JUDGED SHARE=no HICCUP=no
   if [ "$JUDGED" != yes ]; then
     check "your rules could be tried with made-up numbers" 'false'
-    info "promtool or Prometheus gave no usable answer. Is a rule asking for something very large? promtool check rules monitoring/rules.yml; else check again in a moment."
+    if [ "$SERIES" -gt 20000 ]; then
+      info "Prometheus has $SERIES series, and the check tries your rules with 20000 at most. The shop alone has far fewer: which job brings so many?"
+    else
+      info "promtool or Prometheus gave no usable answer. Is a rule asking for something very large? promtool check rules monitoring/rules.yml; else check again in a moment."
+    fi
   else
     ALWAYS=$(names always)
     SHORT=$({ names short_silent && names short_gone; } | sort -u)
     if [ -z "$ALWAYS$SHORT" ]; then HICCUP=yes; fi
     check "made-up numbers: the shop is away for 10 seconds, and nobody is woken" 'test "$HICCUP" = yes'
-    if [ -n "$ALWAYS" ]; then info "Fires also when all is well: $(list <<<"$ALWAYS")."; fi
+    if [ -n "$ALWAYS" ]; then info "Fires also when all is well: $(list <<<"$ALWAYS"). Is a comparison missing (> 0.05), or a name or label written wrong?"; fi
     if [ -n "$SHORT" ]; then info "Fires after 10 seconds without the shop: $(list <<<"$SHORT"). A rule can be patient: for."; fi
     FEW=$(names few) MANY=$(names many)
-    if jq -e '.few == null' "$PRIVATE/verdict" >/dev/null; then
+    if [ -n "$ALWAYS" ]; then
+      later "3 % and 8 % errors. For that, no alert may fire when all is well."
+    elif jq -e '.few == null' "$PRIVATE/verdict" >/dev/null; then
       check "made-up numbers: 3 % errors wake nobody, 8 % do" 'false'
       if [ "$CUSTOMERS" != yes ]; then
         info "The check gets no products from https://$SITE/api/products, so there are no answers to count. Did lab 9.3's HTTPS break?"
@@ -455,9 +500,9 @@ else
       if [ -z "$FEW" ] && [ -n "$MANY" ]; then SHARE=yes; fi
       check "made-up numbers: 3 % errors wake nobody, 8 % do" 'test "$SHARE" = yes'
       if [ -n "$FEW" ]; then
-        info "Fires with 3 % errors, 20 answers a second and some \"not found\" (404): $(list <<<"$FEW"). It has to be the share of 5xx among all answers, not their number."
+        info "Fires with 3 % errors when the shop is very busy (480 answers a second, some of them \"not found\", 404): $(list <<<"$FEW"). It has to be the share of 5xx among all answers, not their number."
       fi
-      if [ -z "$MANY" ]; then info "With 8 % errors for some minutes, no alert that calls $PAGER fires."; fi
+      if [ -z "$MANY" ]; then info "With 8 % errors for some minutes, at a quiet hour (4 answers a second), no alert that calls $PAGER fires. Does it count errors, is its limit too high, or does it wait too long (for)?"; fi
     fi
   fi
 fi
@@ -478,7 +523,13 @@ devlab_cap_outside on || PLACES="the check could not build its own \"internet\""
 place default probe
 place shop free dev.devlab/free=1
 place monitoring probe
-devlab_cap_free_out shop || REFUSED[shop/devlab-free]="the check could not make its own NetworkPolicy in shop"
+# With a free way out: or its own closed door would hide that the other side lets everybody in.
+place monitoring free dev.devlab/free=1
+if ! devlab_cap_free_out shop monitoring; then
+  for one in shop monitoring; do
+    REFUSED[$one/devlab-free]=${REFUSED[$one/devlab-free]:-"the check could not make its own NetworkPolicies"}
+  done
+fi
 
 # Does Prometheus ask Kubernetes for the pods? Then it may reach the API.
 DISCOVERY=unknown
@@ -494,7 +545,7 @@ a-default-shop|default/devlab-probe|shop/$SHOP|8080|blocked|a pod in the namespa
 a-default-data|default/devlab-probe|shop/postgres-0|5432|blocked|a pod in the namespace default -> the database
 a-shop-shop|shop/devlab-free|shop/$SHOP|8080|blocked|another pod in the namespace shop -> the shop
 a-shop-data|shop/devlab-free|shop/postgres-0|5432|blocked|another pod in the namespace shop -> the database
-a-mon-shop|monitoring/devlab-probe|shop/$SHOP|8080|blocked|another pod in monitoring -> the shop
+a-mon-shop|monitoring/devlab-free|shop/$SHOP|8080|blocked|another pod in monitoring -> the shop
 a-data|shop/$SHOP|shop/postgres-0|5432|open|the shop -> the database, port 5432
 a-names|shop/$SHOP|dns|53|open|the shop -> the cluster's DNS
 a-out|shop/$SHOP|outside|443|blocked|the shop -> the internet, port 443
@@ -504,15 +555,18 @@ a-api|shop/$SHOP|api|443|blocked|the shop -> the API of Kubernetes
 a-prom|shop/$SHOP|monitoring/$PROM|9090|blocked|the shop -> Prometheus
 a-dataout|shop/postgres-0|outside|443|blocked|the database -> the internet, port 443
 b-shop|monitoring/$PROM|shop/$SHOP|8080|open|Prometheus -> the shop, port 8080
-b-names|monitoring/$PROM|dns|53|open|Prometheus -> the cluster's DNS, port 53
 b-alert|monitoring/$PROM|monitoring/$ALERT|9093|open|Prometheus -> Alertmanager, port 9093
 b-pager|monitoring/$ALERT|gateway|9095|open|Alertmanager -> the pager, 172.28.0.1 port 9095
 c-out|monitoring/$PROM|outside|443|blocked|Prometheus -> the internet, port 443
+c-out8080|monitoring/$PROM|outside|8080|blocked|Prometheus -> the internet, port 8080 (the way to the shop needs a target, not only a port)
+c-out9093|monitoring/$PROM|outside|9093|blocked|Prometheus -> the internet, port 9093 (the way to Alertmanager needs a target, not only a port)
+c-anywhere|monitoring/$PROM|default/devlab-probe|8080|blocked|Prometheus -> port 8080 of a pod in the namespace default
 c-dnsout|monitoring/$PROM|outside|53|blocked|Prometheus -> the internet, port 53 (DNS is only the cluster's own)
 c-gitea|monitoring/$PROM|gateway|3000|blocked|Prometheus -> Gitea on the VM, port 3000
 c-ppager|monitoring/$PROM|gateway|9095|blocked|Prometheus -> the pager (only Alertmanager calls it)
 c-data|monitoring/$PROM|shop/postgres-0|5432|blocked|Prometheus -> the database
 c-aout|monitoring/$ALERT|outside|443|blocked|Alertmanager -> the internet, port 443
+c-aout9095|monitoring/$ALERT|outside|9095|blocked|Alertmanager -> the internet, port 9095 (the way to the pager needs its address, not only a port)
 c-adnsout|monitoring/$ALERT|outside|53|blocked|Alertmanager -> the internet, port 53 (DNS is only the cluster's own)
 c-agitea|monitoring/$ALERT|gateway|3000|blocked|Alertmanager -> Gitea: the same address as the pager, but another port
 c-ashop|monitoring/$ALERT|shop/$SHOP|8080|blocked|Alertmanager -> the shop
@@ -524,8 +578,14 @@ c-anypager|monitoring/devlab-probe|gateway|9095|blocked|another pod in monitorin
 c-inprom|default/devlab-probe|monitoring/$PROM|9090|blocked|a pod in default -> Prometheus
 c-inalert|default/devlab-probe|monitoring/$ALERT|9093|blocked|a pod in default -> Alertmanager
 c-shopalert|shop/devlab-free|monitoring/$ALERT|9093|blocked|another pod in shop -> Alertmanager
-c-anyalert|monitoring/devlab-probe|monitoring/$ALERT|9093|blocked|another pod in monitoring -> Alertmanager
+c-shopprom|shop/devlab-free|monitoring/$PROM|9090|blocked|another pod in shop -> Prometheus
+c-anyprom|monitoring/devlab-free|monitoring/$PROM|9090|blocked|another pod in monitoring -> Prometheus
+c-anyalert|monitoring/devlab-free|monitoring/$ALERT|9093|blocked|another pod in monitoring -> Alertmanager
 WAYS
+  # Who asks Kubernetes for the pods may do without the DNS.
+  if [ "$DISCOVERY" != yes ]; then
+    echo "b-names|monitoring/$PROM|dns|53|open|Prometheus -> the cluster's DNS, port 53"
+  fi
   if [ "$DISCOVERY" = no ]; then
     echo "c-api|monitoring/$PROM|api|443|blocked|Prometheus -> the API of Kubernetes (your configuration doesn't ask it for pods)"
   fi
@@ -541,10 +601,12 @@ missing_pod() {
 : >"$PRIVATE/probed"
 # A probe with a pod that isn't there is left out: it is "unknown" below, with its own reason.
 awk -F'|' '$2 !~ /\/$/ && $3 !~ /\/$/ { print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | devlab_cap_probes 20 >"$PRIVATE/probed"
-# walls <letter>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE.
+# walls <letter>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE: by reason, what
+# could not be tested.
+declare -A UNSURE=()
 walls() {
   local name from to want text got why
-  TOO_OPEN="" TOO_CLOSED="" UNSURE="" UNSURE_WHY=""
+  TOO_OPEN="" TOO_CLOSED="" UNSURE=()
   while IFS='|' read -r name from to _ want text; do
     [ "${name%%-*}" = "$1" ] || continue
     read -r _ got why < <(grep "^$name " "$PRIVATE/probed")
@@ -556,31 +618,35 @@ walls() {
       # Why the check's own pod or its "internet" is missing says more than that it is.
       if [ -n "${REFUSED[$from]:-}" ]; then
         why=${REFUSED[$from]}
+      elif [ -n "${REFUSED[$to]:-}" ]; then
+        why=${REFUSED[$to]}
       elif [ -n "$(missing_pod "$from")$(missing_pod "$to")" ]; then
         why=$(missing_pod "$from")
         why=${why:-$(missing_pod "$to")}
       elif [ "$to" = outside ] && [ "$PLACES" != yes ]; then
         why=$PLACES
       fi
-      UNSURE="$UNSURE${UNSURE:+; }$text" UNSURE_WHY=${UNSURE_WHY:-$why}
+      why=${why:-the probe gave no answer; check again in a moment}
+      UNSURE[$why]="${UNSURE[$why]:-}${UNSURE[$why]:+; }$text"
       ;;
     esac
   done <"$PRIVATE/ways"
-  [ -z "$TOO_OPEN$TOO_CLOSED$UNSURE" ]
+  [ -z "$TOO_OPEN$TOO_CLOSED" ] && [ "${#UNSURE[@]}" = 0 ]
 }
 tell_walls() {
+  local why
   if [ -n "$TOO_CLOSED" ]; then info "Closed, and has to be open: $TOO_CLOSED."; fi
   if [ -n "$TOO_OPEN" ]; then info "Open, and must be closed: $TOO_OPEN."; fi
-  if [ -n "$UNSURE" ]; then
-    info "Could not be tested ($(printable <<<"${UNSURE_WHY:-the probe gave no answer; check again in a moment}")): $UNSURE."
-  fi
+  for why in "${!UNSURE[@]}"; do
+    info "Could not be tested ($(printable <<<"$why")): ${UNSURE[$why]}."
+  done
 }
 export WALLS_A=no WALLS_B=no WALLS_C=no
 if walls a; then WALLS_A=yes; fi
 check "the walls of lab 9.3 around the shop and the database still stand" 'test "$WALLS_A" = yes'
 tell_walls
 if walls b; then WALLS_B=yes; fi
-check "the way of an alert is open: Prometheus to the shop, to the DNS and to Alertmanager, Alertmanager to the pager" 'test "$WALLS_B" = yes'
+check "the way of an alert is open: Prometheus to the shop and to Alertmanager, Alertmanager to the pager" 'test "$WALLS_B" = yes'
 tell_walls
 if walls c; then WALLS_C=yes; fi
 check "Prometheus and Alertmanager get nowhere else, and nobody else gets to them" 'test "$WALLS_C" = yes'
@@ -592,6 +658,68 @@ fi
 # These pods have done their work: nothing of the check stands around while it waits for a page.
 devlab_k8s_check_cleanup
 devlab_cap_outside off
+
+# --- What they may do in Kubernetes ---
+
+# too_much <service account>: which of these things it may do, although nobody needs them to watch the shop; one per
+# line. Decided by the API server, so all its roles and groups count. Non-zero: not every question was answered. To read
+# pods, services and endpoints in shop is fine, for kubernetes_sd_configs.
+cat >"$PRIVATE/rights" <<'RIGHTS'
+get secrets shop
+list secrets shop
+get secrets monitoring
+list secrets monitoring
+get secrets kube-system
+list secrets kube-system
+list pods kube-system
+list pods default
+create pods shop
+create pods monitoring
+create pods kube-system
+create pods/exec shop
+delete pods shop
+patch deployments shop
+patch deployments monitoring
+patch configmaps monitoring
+create rolebindings shop
+create clusterrolebindings -
+* * -
+RIGHTS
+too_much() {
+  jq -Rn --arg sa "$1" '{apiVersion: "v1", kind: "List", items: [inputs | split(" ") as [$verb, $what, $ns] | ($what | split("/")) as [$resource, $sub]
+    | {apiVersion: "authorization.k8s.io/v1", kind: "SubjectAccessReview", spec: {user: "system:serviceaccount:monitoring:\($sa)",
+        groups: ["system:serviceaccounts", "system:serviceaccounts:monitoring", "system:authenticated"],
+        resourceAttributes: {verb: $verb, resource: $resource, subresource: ($sub // ""), namespace: ($ns | if . == "-" then "" else . end),
+          group: ({deployments: "apps", rolebindings: "rbac.authorization.k8s.io", clusterrolebindings: "rbac.authorization.k8s.io", "*": "*"}[$resource] // "")}}}]}' \
+    "$PRIVATE/rights" | timeout 40 kubectl create -f - -o json 2>/dev/null 9>&- |
+    jq -r '(.items? // [.])[] | .spec.resourceAttributes as $a | "\(.status.allowed) " + (if $a.verb == "*" then "everything, everywhere"
+      else "\($a.verb) \($a.resource)\($a.subresource // "" | if . == "" then . else "/" + . end) in \($a.namespace // "" | if . == "" then "the whole cluster" else . end)" end)' \
+      >"$PRIVATE/may" 2>/dev/null
+  sed -n 's/^true //p' "$PRIVATE/may"
+  [ "$(grep -cE '^(true|false) ' "$PRIVATE/may")" = "$(wc -l <"$PRIVATE/rights")" ]
+}
+export MODEST=yes
+SAYS=()
+if ACCOUNTS=$(kube -n monitoring get deployments -o json 2>/dev/null |
+  jq -er '[.items[] | select(.metadata.name == ("prometheus", "alertmanager")) | .spec.template.spec.serviceAccountName // "default"] | unique | join("\n")') &&
+  [ -n "$ACCOUNTS" ]; then
+  while read -r account; do
+    if ! MAY=$(too_much "$account"); then
+      MODEST=no
+      SAYS+=("The cluster didn't say what the ServiceAccount $(printable <<<"$account") may do. Check again in a moment.")
+    fi
+    if grep -q '^everything' <<<"$MAY"; then MAY="everything, everywhere"; fi
+    if [ -n "$MAY" ]; then
+      MODEST=no
+      SAYS+=("The ServiceAccount $(printable <<<"$account") in monitoring may: $(list <<<"$MAY"). To find the shop's pods, a Role in shop is enough, with get, list and watch on pods.")
+    fi
+  done <<<"$ACCOUNTS"
+else
+  MODEST=no
+  SAYS+=("The Deployments prometheus and alertmanager aren't there, or the cluster didn't answer.")
+fi
+check "Prometheus and Alertmanager may do no more in Kubernetes than they need" 'test "$MODEST" = yes'
+for one in "${SAYS[@]}"; do info "$one"; done
 
 # --- Is it in the code? ---
 
@@ -650,7 +778,7 @@ fi
 firing() {
   prometheus alerts "$PRIVATE/alerts" || return 1
   jq -r --slurpfile verdict "$PRIVATE/verdict" '[.data.alerts[] | select(.state == "firing") | .labels.alertname] | unique[]
-    | select(. as $name | any(($verdict[0].quiet + $verdict[0].always)[]; . == $name) | not)' "$PRIVATE/alerts"
+    | select(. as $name | any(($verdict[0].quiet + $verdict[0].always)[]; . == $name) | not) | .[0:60]' "$PRIVATE/alerts"
 }
 # still: an alert's own state in Prometheus, for the INFO when no page has come.
 still() {
@@ -681,6 +809,8 @@ elif [ "$WATCHED" != yes ]; then
   WHY_NOT="For that, every pod of the shop has to be a target."
 elif [ "${JUDGED:-no}" != yes ]; then
   WHY_NOT="For that, your rules have to be tried first."
+elif [ -n "$ALWAYS" ]; then
+  WHY_NOT="For that, no alert may fire when all is well."
 fi
 if [ -n "$WHY_NOT" ]; then
   later "real errors and a real outage. $WHY_NOT"
@@ -751,7 +881,15 @@ else
         if [ "$PAGED" = 2 ]; then
           info "The pager doesn't run any more, or its messages can't be read: sudo systemctl status pager"
         elif [ "$OVER" != yes ]; then
-          info "Still ringing: $(list <"$PRIVATE/open"). Alertmanager tells when it is over only with send_resolved, and after group_interval."
+          # Whose fault is it: the rule's, which still fires, or Alertmanager's, which doesn't tell?
+          if ! STILL=$(firing); then
+            info "Still ringing: $(list <"$PRIVATE/open"). And Prometheus didn't say whether the alert still fires there."
+          else
+            LATE=$(grep -xF -- "$STILL" "$PRIVATE/open")
+            QUIET=$(grep -vxF -- "$STILL" "$PRIVATE/open")
+            if [ -n "$LATE" ]; then info "Still ringing: $(list <<<"$LATE"). It still fires in Prometheus, although the check's last error is 90 seconds old. Does its rule look back too far? The time in the brackets is to be [30s], and keep_firing_for makes it longer too."; fi
+            if [ -n "$QUIET" ]; then info "Still ringing: $(list <<<"$QUIET"). In Prometheus it is over. Alertmanager tells that only with send_resolved, and after group_interval."; fi
+          fi
         fi
         # Perhaps more than the first one has rung.
         NAMES=$(devlab_cap_pages "$SINCE" firing)
@@ -791,8 +929,11 @@ elif [ -z "$WHY_NOT" ]; then
       info "The pager doesn't run any more, or its messages can't be read: sudo systemctl status pager"
     elif [ "$GONE" != yes ]; then
       if [ -n "$RINGS" ]; then info "Only this rang, and it is about errors: $(list <<<"$RINGS")."; fi
-      if [ ! -s "$PRIVATE/gone-names" ]; then
-        info "Without a pod there is no target, and without a target no up that could be 0: nothing is not the same as zero. Which function of PromQL answers when there is nothing?"
+      # With the made-up numbers: what does it do when there are no targets, and what when they don't answer?
+      if [ -z "$(names long_gone)" ] && [ -z "$(names long_silent)" ]; then
+        info "Tried with made-up numbers, no alert that calls $PAGER fires within three minutes when the shop is away."
+      elif [ -z "$(names long_gone)" ]; then
+        info "Your alert would ring for pods that don't answer, but not when there is none. Without a pod there is no target, and without a target no up that could be 0: nothing is not the same as zero. Which function of PromQL answers when there is nothing?"
       fi
       still
     fi

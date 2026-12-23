@@ -35,7 +35,8 @@ kubectl -n bakery scale deployment/oven --replicas=3 && kubectl -n bakery rollou
 ```
 
 Three. Nobody had to write anything down. Prometheus can ask such a name again and again (`dns_sd_configs`), or it asks
-Kubernetes itself for the pods (`kubernetes_sd_configs`; for that it needs a role that may read them). Both are called **service
+Kubernetes itself for the pods (`kubernetes_sd_configs`; for that it needs a Role that may read the pods of this one namespace, and
+no more). Both are called **service
 discovery**.
 
 ```quiz

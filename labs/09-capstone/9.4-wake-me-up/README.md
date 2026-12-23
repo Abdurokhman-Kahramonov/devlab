@@ -41,7 +41,9 @@ ready, and `tofu apply` gives up after 90 seconds: then read `kubectl -n monitor
                                           (Alertmanager ---> DNS is fine too)
 ```
 
-   Only if your Prometheus asks Kubernetes itself for the pods (`kubernetes_sd_configs`), it may reach the API of Kubernetes too.
+   Only if your Prometheus asks Kubernetes itself for the pods (`kubernetes_sd_configs`), it may reach the API of Kubernetes too, and then it
+   may do without the DNS. It needs a ServiceAccount of its own and a **Role** in `shop` that may `get`, `list` and `watch` pods. No ClusterRole:
+   whoever breaks into Prometheus has all its rights. Hint 2 says more.
 
 ## Try it
 Nobody can open `/chaos` from outside any more, and that's good. You are the administrator, and go through the API of Kubernetes:
@@ -62,11 +64,12 @@ Prometheus has no web page for you: it has no login, and a door for the browser 
 ## Done when
 **The numbers**
 - Two pods of the shop are ready, and no chaos is left on. Every one of them is a target of Prometheus, and is `up`.
-- Prometheus knows an Alertmanager.
+- Prometheus, Alertmanager and the pager run, and Prometheus knows an Alertmanager.
 
 **Tried with made-up numbers**
 - The shop is away for 10 seconds: nobody is woken. All is well: nobody is woken either.
-- 3 % of the answers are errors, and many are "not found" (404): nobody is woken. 8 % are errors: somebody is.
+- 3 % of the answers are errors, at a very busy hour and with many "not found" (404): nobody is woken. 8 % are errors, at a quiet hour with few
+  answers: somebody is.
 
 **For real**
 - The check makes errors in one pod: the pager rings within 90 seconds. The errors end: within 90 seconds the pager hears "resolved".
@@ -75,7 +78,8 @@ Prometheus has no web page for you: it has no login, and a door for the browser 
 **The walls**
 - The walls of lab 9.3 still stand: nobody new reaches the shop or the database, and the shop gets nowhere new.
 - Prometheus and Alertmanager get to where the drawing says, and nowhere else: not to the internet, not to Gitea, not to the database.
-  Nobody else gets to them.
+  Nobody else gets to them, also not from inside `monitoring`.
+- In Kubernetes, they may do no more than they need: no secrets, no new pods, no pods of other namespaces.
 
 **The code**
 - `tofu plan` in a fresh clone of `main` changes nothing, and every NetworkPolicy in `shop` and `monitoring` is in the code.
@@ -93,4 +97,6 @@ after a few minutes. Only when the VM was restarted meanwhile, they don't: click
 - **The alarm lives in the same house.** If the whole cluster is down, Prometheus is down too, and the pager stays silent. A real
   company has something outside that rings when it does **not** hear from Prometheus for a while (a "dead man's switch").
 - **Prometheus forgets everything** when its pod is replaced: it has no volume here. For alerts about the last 30 seconds that's fine.
+- **The pager and Alertmanager ask nobody for a password** here. Who reaches them can wake you, or silence an alert. Your walls are the
+  only protection.
 - What comes to your pager is text that other programs have written. Read it, and don't run it.
