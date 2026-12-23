@@ -502,6 +502,19 @@ devlab_hello_check_runs() {
     jq -r '.workflow_runs[]? | select(.display_title // "" | startswith("devlab check")) | .id'
 }
 
+# devlab_hello_runner_idle: waits until the runner works on no job, 30 seconds at most. A cancelled job lives
+# on for about three seconds, and its script goes on when the command that it waited for is ended: an
+# `if ! kubectl rollout status ...; then kubectl rollout undo` still does the undo.
+devlab_hello_runner_idle() {
+  local pid
+  pid=$(systemctl show -p MainPID --value gitea-runner 2>/dev/null)
+  [ "${pid:-0}" -gt 0 ] || return 0
+  for _ in $(seq 60); do
+    pgrep -P "$pid" >/dev/null || return 0
+    sleep 0.5
+  done
+}
+
 # devlab_hello_check_cleanup: non-zero when main couldn't be put back (2: because of a rule).
 devlab_hello_check_cleanup() {
   local number branch run dispatched restored=0
@@ -514,6 +527,7 @@ devlab_hello_check_cleanup() {
       devlab_gitea_api POST "/repos/$DEVLAB_HELLO/actions/runs/$run/cancel" >/dev/null 2>&1
       # The runner hears of it a moment later.
       sleep 3
+      devlab_hello_runner_idle
     fi
   done
   devlab_hello_main_restore || restored=$?
