@@ -141,7 +141,7 @@ devlab_sectools_by_arch() {
   amd64) echo "$1" ;;
   arm64) echo "$2" ;;
   *)
-    echo "devlab: Module 8's tools have no build for $(dpkg --print-architecture)" >&2
+    echo "devlab: the tools of the labs have no build for $(dpkg --print-architecture)" >&2
     return 1
     ;;
   esac
@@ -542,9 +542,9 @@ devlab_sectools_ci_provision() {
 devlab_sectools_ci() {
   local user state
   if ! devlab_sectools_ready; then
-    echo "This ci VM doesn't have all of Module 8's tools yet: downloading them (about 0.3 GB)..."
+    echo "This $(hostname) VM doesn't have all of Module 8's tools yet: downloading them (about 0.3 GB)..."
     devlab_sectools_install || return 1
-    echo "To make Start fast again, delete this ci VM once (Settings → delete all devlab VMs); devlab" \
+    echo "To make Start fast again, delete this $(hostname) VM once (Settings → delete all devlab VMs); devlab" \
       "makes it again with the tools in it."
   fi
   for user in root learner gitea-runner; do

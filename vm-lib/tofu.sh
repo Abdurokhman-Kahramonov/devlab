@@ -2,7 +2,8 @@
 # devlab helpers for OpenTofu (decisions D70, D71), installed at /opt/devlab/lib/tofu.sh in every VM:
 # the program and one provider, hashicorp/kubernetes in OpenTofu's own build, both from GitHub releases
 # and pinned by SHA-256. The provider lies in a folder of this VM, and /etc/tofu.rc allows only that
-# folder, so `tofu init` never asks a registry. vms/cap-cloud-init.yaml installs it (capstone.sh); a
+# folder, so `tofu init` never asks a provider registry (a registry *module* in the code still makes it
+# ask the internet: the labs use none). vms/cap-cloud-init.yaml installs it (capstone.sh); a
 # setup calls devlab_tofu_install again, which does nothing when all is there. Every step returns on
 # failure by itself, so the helpers are safe in `if` / `||`.
 
@@ -73,6 +74,8 @@ RC
 devlab_tofu_install() {
   local arch sha file
   arch=$(devlab_sectools_by_arch amd64 arm64) || return 1
+  # First: `tofu version` below reads these settings too, and stops when a learner has broken them.
+  devlab_tofu_config || return 1
   if [ "$(tofu version 2>/dev/null | head -n 1)" != "OpenTofu v$DEVLAB_TOFU_VERSION" ]; then
     sha=$(devlab_sectools_by_arch "$DEVLAB_TOFU_SHA256_amd64" "$DEVLAB_TOFU_SHA256_arm64") || return 1
     devlab_sectools_get \
@@ -90,7 +93,6 @@ devlab_tofu_install() {
       "$sha" "$file" || return 1
     chmod 644 "$file" || return 1
   fi
-  devlab_tofu_config
 }
 
 # devlab_tofu_selftest: in a network namespace without any network, `tofu init` finds the provider and

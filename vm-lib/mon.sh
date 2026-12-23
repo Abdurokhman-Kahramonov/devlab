@@ -216,7 +216,7 @@ class Pager(BaseHTTPRequestHandler):
 
 
 open(FILE, "a", encoding="utf-8").close()  # So that there is a file to read before the first message.
-HTTPServer((os.environ.get("PAGER_ADDRESS", "127.0.0.1"), 9095), Pager).serve_forever()
+HTTPServer((os.environ.get("PAGER_ADDRESS") or "127.0.0.1", 9095), Pager).serve_forever()
 PY
 }
 

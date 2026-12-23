@@ -22,3 +22,6 @@ modules:
   - id: 8
     dir: 08-security
     title: { en: "Security", uz: "Xavfsizlik" }
+  - id: 9
+    dir: 09-capstone
+    title: { en: "Capstone", uz: "Yakuniy loyiha" }
