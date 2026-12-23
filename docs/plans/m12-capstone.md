@@ -585,7 +585,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | check | solved 16 to 24 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster, also when the VM was cut off in the middle of a check. At worst: Gitea stopped 60 s, cluster stopped 142 s (budget 150), each with one line that says so |
    | solve | 5 to 6 s |
    | full cycle, internet cut | start: 7 lines fail, 2 are "not tested yet"; solved: 12 of 12, twice; setup on the solved VM: fails again |
-   | tutorial | all 45 `run` commands in one terminal of `learner` after a fresh setup; afterwards the task is untouched |
+   | tutorial | all 45 `run` commands in one terminal of `learner` after a fresh setup; afterwards the task is untouched (first round; since then only text was added) |
    | hint 3 | followed by a script, with the numbers of the README: passes |
    | must fail | namespace made again, `kubectl` only, `ignore_changes`, `cluster-admin`, no pod-security label, code not pushed, passphrase or token in a commit (also an old one): 1 line each; local state 2; `edit` 2 (it also lacks Traefik's kinds) |
    | also tried | another passphrase only in the code, open first versions of the state (pass again once deleted), no `lock_address`, a lock left by a killed `apply`, wrong numbers, rights for the ServiceAccount `default`, a second RoleBinding by hand, another provider version, a variable without a value, a wrong token: each fails, with its reason |

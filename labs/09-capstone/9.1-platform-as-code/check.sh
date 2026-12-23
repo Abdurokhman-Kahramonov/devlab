@@ -41,7 +41,7 @@ put_back() {
   if [ "$now" = "$(cat "$KEEP/uid")Active" ]; then
     for file in "$KEEP"/*.json; do
       read -r kind name < <(jq -r '"\(.kind) \(.metadata.name)"' "$file")
-      now=$(kubectl -n shop get "$kind" "$name" --ignore-not-found -o json) || return 1
+      now=$(kubectl -n shop get "$kind/$name" --ignore-not-found -o json) || return 1
       if [ "$kind" = ResourceQuota ]; then
         # Only the check's own number goes; another one is the learner's.
         [ "$(jq -r '.spec.hard.pods' <<<"${now:-{\}}")" = "$(cat "$KEEP/changed")" ] || continue
@@ -254,9 +254,11 @@ if [ "$(tail -n 1 <<<"$STORED")" = 200 ] && sed '$d' <<<"$STORED" |
 # number, but it was closed anew, so its text is another one.
 export SAME=""
 ADDRESS=$(backend address)
-if [ "$INIT$LOCKED$ENCRYPTED" = yesyesyes ] && devlab_cap_as_learner 30 tofu state pull >"$PRIVATE/pulled" 2>/dev/null; then
+if [ "$INIT$LOCKED$ENCRYPTED" = yesyesyes ]; then
   SAME=no
-  if [ "$HTTP" = yes ] && [ "$(jq -r '"\(.lineage) \(.serial)"' "$PRIVATE/pulled" 2>/dev/null)" = "$(sed '$d' <<<"$STORED" | jq -r '"\(.lineage) \(.serial)"')" ]; then
+  if ! devlab_cap_as_learner 30 tofu state pull >"$PRIVATE/pulled" 2>/dev/null; then
+    SAME=unread
+  elif [ "$HTTP" = yes ] && [ "$(jq -r '"\(.lineage) \(.serial)"' "$PRIVATE/pulled" 2>/dev/null)" = "$(sed '$d' <<<"$STORED" | jq -r '"\(.lineage) \(.serial)"')" ]; then
     SAME=yes
     # shellcheck disable=SC2016 # expands as the learner
     THERE=$(devlab_cap_as_learner 15 bash -c 'curl -sfg -m 10 -K <(printf "user = \"%s:%s\"\n" "${TF_HTTP_USERNAME:-learner}" "$TF_HTTP_PASSWORD") --url "$1"' _ "$ADDRESS" 2>/dev/null |
@@ -264,15 +266,17 @@ if [ "$INIT$LOCKED$ENCRYPTED" = yesyesyes ] && devlab_cap_as_learner 30 tofu sta
     if [ -n "$THERE" ] && [ "$THERE" != "$(sed '$d' <<<"$STORED" | jq -r .encrypted_data)" ]; then SAME=no; fi
   fi
 fi
-check "the state is in Gitea, and every stored version of it is encrypted" 'test "$ENCRYPTED" = yes && test "$OPEN" = 0 && test "$SAME" != no'
+check "the state is in Gitea, and every stored version of it is encrypted" 'test "$ENCRYPTED" = yes && test "$OPEN" = 0 && [[ $SAME != @(no|unread) ]]'
 case $(tail -n 1 <<<"$STORED") in
 200)
   if [ "$ENCRYPTED" != yes ]; then
-    info "Everybody can read the state at $DEVLAB_CAP_STATE_URL. It needs an encryption block."
+    info "Everybody can read the state at $DEVLAB_CAP_STATE_URL. It needs the encryption block in your code, and a tofu apply that writes it anew."
   elif [ "${OPEN:-0}" != 0 ]; then
     info "$OPEN of the $ALL stored versions of the state are not encrypted, and Gitea still gives them to everybody. Delete them on the page Packages of acme (terraform, platform)."
   elif [ -z "$OPEN" ]; then
     info "Gitea didn't give the list of the stored versions. Check again in a moment."
+  elif [ "$SAME" = unread ]; then
+    info "The state is there, but tofu state pull couldn't read it with the code on main. Check again in a moment."
   elif [ "$SAME" = no ] && [ "$HTTP" = yes ]; then
     info "At $DEVLAB_CAP_STATE_URL there is a state, but it isn't the one of the code on main. The address in your backend is: $(printable <<<"$ADDRESS")"
   elif [ "$SAME" = no ]; then
@@ -297,7 +301,7 @@ if [ -n "$REFUSED" ] && { [ "$REFUSED" = yes ] || [[ "$PLAN" = [02] ]]; }; then
     info "The check took the lock in Gitea and started your code. It was not refused, but it didn't work either."
     reason locked
   else
-    info "The check took the lock in Gitea, and your code started all the same. The backend needs lock_address and unlock_address (both: the address of the state with /lock), lock_method and unlock_method."
+    info "The check took the lock in Gitea, and your code started all the same. Either the backend's addresses belong to another state, or a setting is missing. It needs lock_address and unlock_address (both: the address of the state with /lock), lock_method and unlock_method."
   fi
 elif [ -n "$LOCKED" ]; then
   info "Not tested yet: the lock. That needs a clone in which tofu init and tofu plan work, with the state in Gitea."
@@ -379,10 +383,10 @@ EVERYBODY = {("authorization.k8s.io", "selfsubjectaccessreviews"): ["create"], (
              ("authentication.k8s.io", "selfsubjectreviews"): ["create"], ("certificates.k8s.io", "clustertrustbundles"): READ}
 PLACES = ["/", "/healthz", "/livez", "/readyz", "/version", "/version/", "/api", "/api/*", "/apis", "/apis/*", "/openapi", "/openapi/*",
           "/.well-known/openid-configuration", "/.well-known/openid-configuration/", "/openid/v1/jwks", "/openid/v1/jwks/"]
-# In no list of kinds, but rights to them count: to act as somebody else, to sign certificates.
+# In no list of kinds, but rights to them count: to act as somebody else, to sign certificates, the kubelet's own (nodes/log).
 def special(group, name):
     return (group, name) in (("", "users"), ("", "groups"), ("certificates.k8s.io", "signers")) or \
-        (group == "authentication.k8s.io" and name.split("/")[0] in ("uids", "userextras"))
+        (group == "authentication.k8s.io" and name.split("/")[0] in ("uids", "userextras")) or (group == "" and name.startswith("nodes/"))
 
 found = {}  # (what, verb) -> the namespaces
 def add(what, verb, space):
@@ -589,7 +593,7 @@ fi
 # --- A change by hand ---
 
 # content <kind> <name>: what of an object counts, to compare.
-content() { kubectl -n shop get "$1" "$2" -o json 2>/dev/null | jq -cS '[.spec, .roleRef, .subjects, .metadata.labels]'; }
+content() { kubectl -n shop get "$1/$2" -o json 2>/dev/null | jq -cS '[.spec, .roleRef, .subjects, .metadata.labels]'; }
 
 REPAIRED="" PROBLEM=""
 if [ "$PLAN" = 0 ] && [ "$CODE$LOCKED" = yesyes ]; then
@@ -658,7 +662,11 @@ if [ -n "$REPAIRED" ]; then
   fi
 elif [ "$PROBLEM" = unnamed ]; then
   check "a change by hand is found by tofu plan and repaired by tofu apply" 'false'
-  info "No RoleBinding in shop names deployer, so there is none that the check could delete. Its rights come from somewhere else, perhaps through a group, and then every pod in shop has them too. Name the ServiceAccount deployer as the subject."
+  if [ -n "$MISSING" ]; then
+    info "No RoleBinding in shop has the ServiceAccount deployer of the namespace shop as its subject. Look at name and namespace in the subject block: without a namespace, it is default."
+  else
+    info "No RoleBinding in shop names deployer, so there is none that the check could delete. Its rights come from somewhere else, perhaps through a group, and then every pod in shop has them too. Name the ServiceAccount deployer as the subject."
+  fi
 elif [ -n "$PROBLEM" ]; then
   check "a change by hand is found by tofu plan and repaired by tofu apply" 'false'
   info "The check could not make its change in the cluster. Check again in a moment."
@@ -673,17 +681,22 @@ where() {
   echo "$(git -C "$PRIVATE/history" rev-list --all --objects | sed -n "s/^$1 //p" | head -n 1) in the commit $(git -C "$PRIVATE/history" log --all --format=%h --find-object="$1" | tail -n 1)" | printable
 }
 # A saved plan (tofu plan -out) is a zip, with the variables and the state in it. Lines "<what is in it:
-# tokens, passphrases or plan> <blob>" for every zip in the history. It is only read, never unpacked to files,
-# and no more than 200 MB of it.
+# tokens, passphrases or plan> <blob>" for every zip in the history. It is only read, never unpacked to files:
+# 50 MB of a saved plan, 200 MB of all others. The last line is "partly" if something was left out.
 timeout 60 python3 -I - "$PRIVATE" >"$PRIVATE/zips" 2>/dev/null <<'PY'
 import io, subprocess, sys, zipfile
 private = sys.argv[1]
 secrets = {what: [line for line in open(private + "/" + what, "rb").read().splitlines() if line] for what in ("tokens", "passphrases")}
 git = subprocess.Popen(["git", "-C", private + "/history", "cat-file", "--batch", "--batch-all-objects"], stdout=subprocess.PIPE)
 left = 200_000_000
+everything = True
 while header := git.stdout.readline().split():
     blob, kind, size = header[0].decode(), header[1], int(header[2])
     if kind != b"blob" or size > 50_000_000:
+        if kind == b"blob":
+            start = git.stdout.read(2)
+            size -= 2
+            everything = everything and start != b"PK"
         while size >= 0:
             size -= len(git.stdout.read(min(size + 1, 1 << 20))) or size + 1
         continue
@@ -693,21 +706,29 @@ while header := git.stdout.readline().split():
     found = set()
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as pack:
-            if "tfplan" in pack.namelist():
+            plan = "tfplan" in pack.namelist()
+            if plan:
                 found.add("plan")
+            here = 50_000_000 if plan else left
             for part in pack.infolist():
                 try:
                     with pack.open(part) as file:
-                        text = file.read(max(left, 0))
+                        text = file.read(max(here, 0))
                 except Exception:
                     continue
-                left -= len(text)
+                everything = everything and part.file_size <= max(here, 0)
+                here -= len(text)
                 found.update(what for what, words in secrets.items() if any(word in text for word in words))
+            if not plan:
+                left = here
     except Exception:
         pass
     for what in sorted(found):
         print(what, blob, flush=True)
+if not everything:
+    print("partly")
 PY
+if [ $? = 124 ]; then echo partly >>"$PRIVATE/zips"; fi
 
 LEAK=""
 for what in tokens passphrases; do
@@ -732,6 +753,9 @@ if [ -n "$LEAK" ]; then
   info "Found:${LEAK%,}. A new commit doesn't take it out of the history. In real life you would make a new one; here, click Reset and start again."
 elif [ "$OPENS" = yes ]; then
   info "The check gave tofu a wrong passphrase, and it could still open the state: so the real one is written in the code on main."
+fi
+if grep -qx partly "$PRIVATE/zips"; then
+  info "The history has packed files that are too large, or too many, for the check to look into all of them. Provider packages don't belong into the repository: .terraform/ in .gitignore keeps them out."
 fi
 
 if grep -rqE '^[[:space:]]*import[[:space:]]*\{' --include='*.tf' --include='*.tofu' "$DEVLAB_CAP_DIR/infra" 2>/dev/null; then
