@@ -539,7 +539,7 @@ devlab_check_not_restored() {
     info "The commits of the check are still on main, because main is protected now and can't go back by force. Remove the rule or allow force pushes, then check again: the next check takes the commits back first."
     return
   fi
-  info "The commits of the check are still on main, because the Git server or the cluster didn't answer. The next check takes them back first."
+  info "Not everything the check changed is back yet, because the Git server or the cluster didn't answer. The next check finishes this first."
 }
 
 # devlab_hello_check_trap [cleanup function]: cleans up after an earlier, interrupted check, and again
@@ -588,6 +588,10 @@ devlab_hello_propose() {
   local repo=$DEVLAB_CHECK_DIR/${DEVLAB_HELLO#*/} branch=devlab-check-$1 number
   git -C "$repo" switch -q -c "$branch" || return 1
   devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  # So that a later check knows an image of this commit as the check's.
+  if [ -e "$DEVLAB_CHECK_STATE/head" ]; then
+    git -C "$repo" rev-parse HEAD >>"$DEVLAB_CHECK_STATE/commits" || return 1
+  fi
   devlab_gitea_git "$repo" push -q origin "$branch" 2>/dev/null || return 1
   number=$(devlab_gitea_api POST "/repos/$DEVLAB_HELLO/pulls" \
     "{\"title\":\"devlab check: $1\",\"head\":\"$branch\",\"base\":\"main\"}" | jq -r '.number') || return 1
@@ -719,8 +723,9 @@ devlab_hello_main_restore() {
   rm -rf "$DEVLAB_CHECK_STATE"
 }
 
-# devlab_hello_kubectl <args...>: kubectl, tried again for about ten seconds. 1: no answer. 2: the API
-# server has refused it for good, so trying again later doesn't help.
+# devlab_hello_kubectl <args...>: kubectl, tried five times: about ten seconds, or up to a minute when
+# the API server hangs. 1: no answer. 2: the API server has refused it for good, so trying again later
+# doesn't help.
 devlab_hello_kubectl() {
   local try
   for try in 1 2 3 4 5; do
@@ -761,6 +766,7 @@ devlab_hello_deployment_back() {
           return 0
         fi
       elif ! devlab_hello_check_image "$current"; then
+        info "The Deployment $name in $ns has the image $current, which isn't from the interrupted check, so it stays."
         return 0
       fi
       jq '[{op: "replace", path: "/spec/template", value: .spec.template}]' "$saved" >"$patch" || return 1
@@ -830,6 +836,8 @@ devlab_hello_check_image() {
   *) version=latest ;;
   esac
   if [ -z "$digest" ]; then
+    # Only what can be a tag goes on into an address.
+    [[ "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || return 1
     if devlab_hello_check_commit "$version"; then return 0; fi
     while read -r commit; do
       if [ -n "$commit" ] && [[ "$version" == *"${commit:0:7}"* ]]; then return 0; fi
@@ -872,7 +880,7 @@ devlab_hello_check_versions() {
 # devlab_hello_check_commit <commit>: true if the check has pushed this commit to main, or asked for
 # this version by hand.
 devlab_hello_check_commit() {
-  [ "$1" = "$(printf 'f%.0s' {1..40})" ] || grep -qxF "$1" "$DEVLAB_CHECK_STATE/commits" 2>/dev/null
+  [ "$1" = "$(printf 'f%.0s' {1..40})" ] || grep -qxF -- "$1" "$DEVLAB_CHECK_STATE/commits" 2>/dev/null
 }
 
 # devlab_hello_tag_back <tag> <file>: the tag points to the manifest in the file again. After an
