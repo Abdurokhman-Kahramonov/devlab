@@ -4,8 +4,8 @@ Attack only your own lab machines. Trying the same against someone else's system
 permission is a crime in most countries.
 
 The registry of Acme Tea Co. is private now. The cluster needs a login to get its images, and it has
-one: the old admin typed it in by hand. Then he left. If the cluster is lost tomorrow, nobody knows
-how to make that login again: it is not in Git, because "secrets don't belong in Git".
+one: the old admin typed it in by hand. Then he left. If the cluster is lost tomorrow, one file on
+one computer is all there is: the login is not in Git, because "secrets don't belong in Git".
 
 That is only half true. **Encrypted** secrets do. Put the login into the repository so that only two
 can read it, the pipeline and your colleague Nodira, and let the pipeline bring it to the cluster.
@@ -23,8 +23,9 @@ can read it, the pipeline and your colleague Nodira, and let the pipeline bring 
 ## Your task
 1. Make an **age key** for the pipeline. Store the private half as the secret **`SOPS_AGE_KEY`** of the
    repository `acme/hello`. It must never be in Git.
-2. Write **`.sops.yaml`** in the root of the repository. For files in `k8s/`, SOPS shall encrypt only the
-   values under **`data`** and **`stringData`**, for two keys: the pipeline's and Nodira's.
+2. Write **`.sops.yaml`** in the root of the repository. For files in the folder
+   `k8s/` (you make it), SOPS shall encrypt only the values under **`data`** and **`stringData`**, for
+   two keys: the pipeline's and Nodira's.
 3. Write the Secret `registry` with the login into **`k8s/registry.yaml`**, **encrypt it**, and only then
    commit it.
 4. Change the job **`deploy`**: before the new image is set, it decrypts `k8s/registry.yaml` and applies
@@ -39,8 +40,8 @@ can read it, the pipeline and your colleague Nodira, and let the pipeline bring 
 - The Secret in the cluster holds this login, a new pod gets the image with it, and the registry is
   still private.
 - A newly encrypted value that is pushed to `main` is in the cluster within 3 minutes.
-- The token and any `AGE-SECRET-KEY-` are in no commit of any branch and in no log of a run, also not in
-  base64.
+- The token and any `AGE-SECRET-KEY-` are in no commit and in no log of a run, also not in base64. A
+  force push doesn't help: the server keeps the old commit.
 
 (The check pushes a commit of its own to `main` and takes it back, also in the cluster. Pull and push
 before you click Check, and don't push while it runs.)

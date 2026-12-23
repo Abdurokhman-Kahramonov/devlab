@@ -272,4 +272,4 @@ kubectl delete namespace practice
 cd ~ && rm -rf ~/practice
 ```
 
-Now switch to **Practice**: the cluster has a login that nobody has written down.
+Now switch to **Practice**: the cluster has a login that is not in Git.

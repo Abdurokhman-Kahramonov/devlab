@@ -67,7 +67,8 @@ with_sops() {
 }
 
 # facts <file>: three lines: "yes" if it is a Secret and every value of data and stringData is
-# encrypted; "yes" if nothing else is; and the age keys it is encrypted for.
+# encrypted (SOPS leaves an empty one as it is); "yes" if nothing else is; and the age keys it is
+# encrypted for. Three empty lines if it isn't one YAML document.
 facts() {
   python3 -I - "$1" <<'PY' 2>/dev/null
 import re, sys, yaml
@@ -88,7 +89,7 @@ def encrypted(value):
 with open(sys.argv[1], encoding="utf-8") as file:
     doc = yaml.safe_load(file.read(1 << 20))
 sops = doc.pop("sops", None) or {}
-values = [v for part in ("data", "stringData") for v in leaves(doc.pop(part, None) or {})]
+values = [v for part in ("data", "stringData") for v in leaves(doc.pop(part, None) or {}) if v not in ("", None)]
 kind = doc.get("kind")
 print("yes" if values and all(map(encrypted, values)) and (kind == "Secret" or encrypted(kind)) else "no")
 print("no" if any(map(encrypted, leaves(doc))) else "yes")
@@ -111,7 +112,9 @@ HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
 export EXPECTED NODIRA HEAD_RUN
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
 if [ "$HEAD_RUN" != success ]; then
-  info "The run of the newest commit on main: $HEAD_RUN. Open it on the page Actions and look at the red job. A job that reads a file of the repository needs actions/checkout as its first step."
+  [ "$HEAD_RUN" != none ] ||
+    info "The newest commit on main has started no run. Is [skip ci] in its message, or does ci.yml not run on a push to main?"
+  [ "$HEAD_RUN" = none ] || info "The run of the newest commit on main: $HEAD_RUN. Open it on the page Actions and look at the red job. A job that reads a file of the repository needs actions/checkout as its first step."
 fi
 
 # --- The file ---
@@ -134,10 +137,12 @@ check "it is the Secret registry with the login of registry.env" \
   'test "$NAME" = "Secret registry" && test "$LOGIN" = "$EXPECTED"'
 if [ ! -f "$REPO/$FILE" ]; then
   info "There is no $FILE on main yet."
+elif [ -z "$VALUES" ]; then
+  info "The check can't read $FILE as one YAML document with a Secret in it. SOPS encrypts only the values, so the file stays YAML; and put other objects into files of their own."
 elif [ "$VALUES" != yes ]; then
   info "At least one value under data or stringData can be read by everybody. If it was the real login: see the last line of this check."
 elif [ "$NAMES" != yes ]; then
-  info "Everything in $FILE is encrypted, also kind and name. encrypted_regex in .sops.yaml says which parts to encrypt."
+  info "More than the values of data and stringData is encrypted in $FILE. encrypted_regex in .sops.yaml says which parts to encrypt. It needs ^ at the start and \$ at the end: data alone also fits metadata."
 elif [[ ",$KEYS," != *",$NODIRA,"* ]]; then
   info "The file isn't encrypted for the key in keys/nodira.pub. After a change in .sops.yaml, the files that exist need: sops updatekeys"
 elif [ -z "$PLAIN" ]; then
@@ -161,7 +166,11 @@ check "with .sops.yaml, the next version of the file is encrypted the same way, 
 if [ ! -f "$REPO/.sops.yaml" ]; then
   info "There is no .sops.yaml in the root of the repository."
 elif [ -z "$RULE_KEYS" ]; then
-  info "The check called sops encrypt for $FILE without any option, and .sops.yaml gave it no keys. Does its path_regex fit this path?"
+  info "The check called sops encrypt for $FILE without any option, and .sops.yaml gave it no list of age keys. Does its path_regex fit this path? Are both keys under one age:, not in two key groups?"
+elif [ "$RULE_NAMES" != yes ]; then
+  info "With the rule in .sops.yaml, more than data and stringData would be encrypted. The line encrypted_regex says which parts; it needs ^ at the start and \$ at the end."
+elif [ "$RULE_VALUES" != yes ]; then
+  info "With the rule in .sops.yaml, a value under data or stringData would stay readable. encrypted_regex has to name both, also if your file has only one of them."
 elif [ -n "$KEYS" ] && [ "$RULE_KEYS" != "$KEYS" ]; then
   info "The keys in .sops.yaml and in $FILE are not the same. sops updatekeys brings the file up to date."
 fi
@@ -242,19 +251,34 @@ else
 fi
 
 # --- What anybody could read ---
-# Every object of every branch, tag and pull request, and the log of every job, also of the run above.
+# Every object of every branch, tag and pull request, also of commits that a force push has hidden (the
+# server still shows them to whoever knows the number, and each has a run), and the log of every job of
+# every attempt, also of the run above.
 SCANNED=yes
 LOGS=$DEVLAB_CHECK_DIR/logs
 install -d "$LOGS"
 devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q --mirror "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" history 2>/dev/null || SCANNED=no
 for page in $(seq 10); do
   RUNS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50&page=$page" 2>/dev/null) || SCANNED=no
-  RUNS=$(jq -r '.workflow_runs[]? | "\(.id) \(.run_number)"' <<<"$RUNS")
+  RUNS=$(jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1) \(.head_sha) \(if (.display_title // "" |
+    startswith("devlab check")) then "the check\u0027s own run" else "run \(.run_number)" end)"' <<<"$RUNS")
   [ -n "$RUNS" ] || break
-  while read -r run number; do
-    for job in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/jobs" 2>/dev/null | jq -r '.jobs[]?.id'); do
-      # A job that was skipped has no log.
-      devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs" >"$LOGS/run $number, job $job" 2>/dev/null
+  while read -r run attempts sha name; do
+    if ! git -C "$DEVLAB_CHECK_DIR/history" cat-file -e "$sha" 2>/dev/null; then
+      devlab_gitea_git "$DEVLAB_CHECK_DIR/history" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" \
+        "$sha:refs/devlab/$sha" 2>/dev/null
+    fi
+    for attempt in $(seq "$attempts"); do
+      if ! JOBS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/attempts/$attempt/jobs" 2>/dev/null); then
+        SCANNED=no
+        continue
+      fi
+      while read -r job result; do
+        [ -n "$job" ] || continue
+        # A job that was skipped, or stopped before it began, has no log.
+        devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs" >"$LOGS/$name, job $job" 2>/dev/null ||
+          [[ "$result" != success && "$result" != failure ]] || SCANNED=no
+      done < <(jq -r '.jobs[]? | "\(.id) \(.conclusion)"' <<<"$JOBS")
     done
   done <<<"$RUNS"
 done
@@ -317,6 +341,6 @@ if [ -n "$LEAKS" ]; then
   while IFS= read -r line; do info "Found: $line"; done < <(sort -u <<<"$LEAKS" | head -n 5)
   info "In real life that secret is burned: make a new one, as in lab 8.6. Here, click Reset and start again."
 elif [ "$SCANNED" != yes ]; then
-  info "The Git server didn't give its history or its runs. Try again in a moment."
+  info "The Git server didn't give all of its history, runs and logs. Try again in a moment."
 fi
 finish

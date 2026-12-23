@@ -442,6 +442,10 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | wrong solutions | Applied by hand only, only the pipeline's key, the whole file encrypted, a rule that fits no path, `deploy` without checkout, a wrong `SOPS_AGE_KEY` (also with a step that may fail), `acme` public again, committed in plain first, the decrypted Secret in the log: each fails the right lines. |
    | accepted | `stringData`, a third key of the learner's own, `sops -d`, a server-side apply. |
    | killed check | After 6, 12 and 18 s: the next check passes, `main`, the pods and the cluster's Secret are as before. |
+   | after the reviews | The search for the token also covers commits that a force push has hidden (Gitea still serves them; each has a run) and every attempt of a run that was started again. New hints: a rule for `data` only or without `^` and `$`, a file that isn't one YAML document, a commit that started no run. An empty value counts as nothing to encrypt. All cases above were run again from a clean start and are judged right. |
+   | left as it is | A Secret that is applied after the new image passes, and so does a decrypted Secret in `$GITHUB_STEP_SUMMARY`. A hidden commit without a run isn't found. Not tried: artifacts, forks, a `ci` VM that has to download the tools first. |
+   | 8.8, from its last review | lb: a password that sshd takes only from devlab's address (a `Match` block) now fails its own line; tried on the VMs with `Match`, with the old settings and with the solution. |
+
 8. **Lab 8.8** (boss).
 
    **Results** (2026-12-23, `spike-lb`, `spike-web1`, `spike-db`: 1 CPU / 1 GB each, HCS; run by hand over
