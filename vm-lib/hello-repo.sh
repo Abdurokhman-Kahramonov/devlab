@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
-# devlab helpers for Module 5's labs, installed at /opt/devlab/lib/hello-repo.sh: the repository
-# acme/hello that every pipeline builds (D47), the learner's clone, and what checks need to push
-# commits of their own and take them back (D48). Lab setups: devlab_ci_reset, devlab_hello_files,
-# devlab_hello_publish. Every step returns on failure by itself.
+# devlab helpers for pipeline labs, installed at /opt/devlab/lib/hello-repo.sh: the repository
+# acme/hello that the pipelines of Modules 5 and 8 build (D47), the learner's clone, and what checks need
+# to push commits of their own and take them back (D48). Lab setups: devlab_ci_reset, devlab_hello_files,
+# devlab_hello_publish. Every step returns on failure by itself. The settings below point the same code
+# at another repository (D78); only the app itself (devlab_hello_files, _workflow, _environments) is
+# always `hello`.
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/gitea.sh"
 
-DEVLAB_HELLO=acme/hello
-export DEVLAB_HELLO
+# Settings. A lab with another repository changes them after `source`, before it calls anything: the
+# functions read them when they run. (Sourcing this file again puts the defaults back.)
+# The repository, always one of the organization acme. Everything that belongs to it has its name: the
+# image ci:3000/<repository>, the Deployment and its container, the learner's clone in ~, the check's
+# clone in $DEVLAB_CHECK_DIR and the folder for DEVLAB_CHECK_STATE, so none of these can be forgotten.
+# Exported, because checks run some of these functions in shells of their own.
+export DEVLAB_HELLO=acme/hello
+# The message of its first commit.
+DEVLAB_HELLO_FIRST_COMMIT="The greeting app"
+# The namespaces whose Deployment goes back to what ran before the check's commits, and what of it goes
+# back: `image`, or `template` for the whole description of its pods and which program owns its fields.
+# That is for pipelines that apply manifests from the repository, where a commit of the check can change
+# more than the image, also with `kubectl apply --server-side`. The app is the first container.
+DEVLAB_HELLO_NAMESPACES=(staging production)
+DEVLAB_HELLO_PUT_BACK=image
 
 # devlab_hello_files <dir>: the app: a small web server without dependencies, its tests, and a
 # Dockerfile for the binary `hello` that a pipeline builds first.
@@ -205,36 +220,38 @@ jobs:
 FILE
 }
 
-# devlab_hello_publish <dir> [secret value]...: makes the folder the first commit of acme/hello on the
-# server, with the learner as an owner, and gives the learner a clone in ~/hello whose push needs no
-# password. The secrets are there before the first run.
+# devlab_hello_publish <dir> [secret value]...: makes the folder the first commit of the repository on the
+# server, with the learner as an owner, and gives the learner a clone in ~ whose push needs no password.
+# The secrets are there before the first run. The organization may exist: it can have two repositories.
 devlab_hello_publish() {
   local dir=$1
   shift
-  devlab_gitea_api POST /orgs '{"username":"acme","visibility":"public"}' >/dev/null || return 1
+  devlab_gitea_api GET /orgs/acme >/dev/null 2>&1 ||
+    devlab_gitea_api POST /orgs '{"username":"acme","visibility":"public"}' >/dev/null || return 1
   # Team 1 of a new organization is its owners.
   local team
   team=$(devlab_gitea_api GET /orgs/acme/teams | jq -r '.[0].id') || return 1
   devlab_gitea_api PUT "/teams/$team/members/learner" || return 1
-  devlab_gitea_api POST /orgs/acme/repos '{"name":"hello","default_branch":"main"}' >/dev/null || return 1
+  devlab_gitea_api POST /orgs/acme/repos "{\"name\":\"${DEVLAB_HELLO#*/}\",\"default_branch\":\"main\"}" \
+    >/dev/null || return 1
   while [ $# -ge 2 ]; do
     devlab_hello_secret "$1" "$2" || return 1
     shift 2
   done
   git init -q -b main "$dir" || return 1
-  devlab_hello_commit "$dir" "The greeting app" || return 1
+  devlab_hello_commit "$dir" "$DEVLAB_HELLO_FIRST_COMMIT" || return 1
   devlab_gitea_git "$dir" push -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" main || return 1
   (umask 077 && printf 'http://learner:%s@ci:3000\n' "$DEVLAB_GITEA_LEARNER_PASSWORD" \
     >/home/learner/.git-credentials) || return 1
   chown learner:learner /home/learner/.git-credentials || return 1
-  sudo -iu learner bash -s <<'LEARNER' || return 1
+  sudo -iu learner bash -s "$DEVLAB_HELLO" <<'LEARNER' || return 1
 set -e
 git config --global user.name Learner
 git config --global user.email learner@ci.invalid
 git config --global credential.helper store
 git config --global init.defaultBranch main
 git config --global pull.rebase false
-git clone -q http://ci:3000/acme/hello ~/hello
+git clone -q "http://ci:3000/$1" ~/"${1#*/}"
 LEARNER
 }
 
@@ -348,9 +365,10 @@ YAML
     jq -c --arg t "$token" --arg ns "$1" '.users[0].user = {token: $t} | .contexts[0].context.namespace = $ns')"
 }
 
-# devlab_hello_running <namespace>: the image its Deployment asks for.
+# devlab_hello_running <namespace>: the image its Deployment asks for; nothing when there is no
+# Deployment. Non-zero when the cluster doesn't answer.
 devlab_hello_running() {
-  kubectl -n "$1" get deployment hello -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null
+  kubectl -n "$1" get deployment "${DEVLAB_HELLO#*/}" --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -412,12 +430,12 @@ devlab_hello_dispatch() {
   jq -r 'if .status == "completed" then .conclusion else "running" end' <<<"${run:-{\}}"
 }
 
-# devlab_hello_images: the versions of the image acme/hello in the registry, one per line. Non-zero
+# devlab_hello_images: the versions of the repository's image in the registry, one per line. Non-zero
 # when the server doesn't answer, so that nobody takes that for an empty registry.
 devlab_hello_images() {
   local list
-  list=$(devlab_gitea_api GET "/packages/acme?type=container&q=hello&limit=50" 2>/dev/null) || return 1
-  jq -r '.[]? | select(.name == "hello") | .version' <<<"$list" | sort
+  list=$(devlab_gitea_api GET "/packages/acme?type=container&q=${DEVLAB_HELLO#*/}&limit=50" 2>/dev/null) || return 1
+  jq -r --arg name "${DEVLAB_HELLO#*/}" '.[]? | select(.name == $name) | .version' <<<"$list" | sort
 }
 
 # devlab_registry_pushes: everything in acme's registry, under any image name, one line each:
@@ -429,8 +447,8 @@ devlab_registry_pushes() {
   jq -r '.[]? | "\(.name) \(.version) \(.id) \(.creator.login)"' <<<"$list" | sort
 }
 
-# devlab_hello_manifest <GET|HEAD|PUT> <tag or digest> [curl options...]: a manifest of the image
-# acme/hello in the registry, as the account devlab.
+# devlab_hello_manifest <GET|HEAD|PUT> <tag or digest> [curl options...]: a manifest of the
+# repository's image in the registry, as the account devlab.
 devlab_hello_manifest() {
   local method=$1 name=$2
   shift 2
@@ -460,7 +478,8 @@ devlab_hello_head() {
 # Branches of checks start with devlab-check-; the cleanup finds them and their pull requests by it.
 
 DEVLAB_CHECK_DIR=""
-# Survives an interrupted check: the commit main had before the check pushed to it, and the images.
+# Survives an interrupted check: the commit main had before the check pushed to it, and the images. One
+# folder per repository: devlab_hello_check_trap names it after DEVLAB_HELLO.
 DEVLAB_CHECK_STATE=/var/lib/devlab/check-hello
 # Empty while the rest of an earlier, interrupted check is cleaned up. The learner may have gone on
 # working since then, so only what certainly comes from that check is taken back.
@@ -520,7 +539,7 @@ devlab_check_not_restored() {
     info "The commits of the check are still on main, because main is protected now and can't go back by force. Remove the rule or allow force pushes, then check again: the next check takes the commits back first."
     return
   fi
-  info "The commits of the check are still on main, because the Git server or the cluster didn't answer. The next check takes them back first."
+  info "Not everything the check changed is back yet, because the Git server or the cluster didn't answer. The next check finishes this first."
 }
 
 # devlab_hello_check_trap [cleanup function]: cleans up after an earlier, interrupted check, and again
@@ -528,6 +547,7 @@ devlab_check_not_restored() {
 devlab_hello_check_trap() {
   local status=0
   DEVLAB_CHECK_CLEANUP=${1:-devlab_hello_check_cleanup}
+  DEVLAB_CHECK_STATE=/var/lib/devlab/check-${DEVLAB_HELLO#*/}
   devlab_check_alone
   "$DEVLAB_CHECK_CLEANUP" || status=$?
   if [ "$status" != 0 ]; then
@@ -539,12 +559,12 @@ devlab_hello_check_trap() {
   trap '"$DEVLAB_CHECK_CLEANUP" || devlab_check_not_restored "$?"' EXIT
 }
 
-# devlab_hello_clone: a fresh clone of main for the check in $DEVLAB_CHECK_DIR/hello. Without
-# symlinks: the check writes into this folder as root, and a link could lead out of it.
+# devlab_hello_clone: a fresh clone of main for the check in $DEVLAB_CHECK_DIR/<name of the
+# repository>. Without symlinks: the check writes into this folder as root, and a link could lead out of it.
 devlab_hello_clone() {
   DEVLAB_CHECK_DIR=$(mktemp -d) || return 1
   export DEVLAB_CHECK_DIR
-  devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q -c core.symlinks=false "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" hello
+  devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q -c core.symlinks=false "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" "${DEVLAB_HELLO#*/}"
 }
 
 # devlab_hello_leaks <file>: searches a text (a repository's history, logs) for secrets and prints
@@ -565,9 +585,13 @@ devlab_hello_leaks() {
 # devlab_hello_propose <name>: commits what changed in the check's clone on the branch
 # devlab-check-<name>, pushes it and opens a pull request. Prints "<number> <commit>".
 devlab_hello_propose() {
-  local repo=$DEVLAB_CHECK_DIR/hello branch=devlab-check-$1 number
+  local repo=$DEVLAB_CHECK_DIR/${DEVLAB_HELLO#*/} branch=devlab-check-$1 number
   git -C "$repo" switch -q -c "$branch" || return 1
   devlab_hello_commit "$repo" "devlab check: $1" || return 1
+  # So that a later check knows an image of this commit as the check's.
+  if [ -e "$DEVLAB_CHECK_STATE/head" ]; then
+    git -C "$repo" rev-parse HEAD >>"$DEVLAB_CHECK_STATE/commits" || return 1
+  fi
   devlab_gitea_git "$repo" push -q origin "$branch" 2>/dev/null || return 1
   number=$(devlab_gitea_api POST "/repos/$DEVLAB_HELLO/pulls" \
     "{\"title\":\"devlab check: $1\",\"head\":\"$branch\",\"base\":\"main\"}" | jq -r '.number') || return 1
@@ -579,7 +603,7 @@ devlab_hello_propose() {
 # to main. Exports MAIN_SHA and MAIN_RUN (its result). Only for labs where main isn't protected;
 # devlab_hello_main_restore takes the commits back, also after an interrupted check.
 devlab_hello_main_push() {
-  local repo=$DEVLAB_CHECK_DIR/hello ns image
+  local repo=$DEVLAB_CHECK_DIR/${DEVLAB_HELLO#*/} ns image
   export MAIN_SHA="" MAIN_RUN=none
   # Commits that can't be taken back by force must not get there in the first place.
   if [ "$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/branches/main" 2>/dev/null | jq -r .protected)" != false ]; then
@@ -588,10 +612,27 @@ devlab_hello_main_push() {
   fi
   if [ ! -e "$DEVLAB_CHECK_STATE/head" ]; then
     install -d -m 700 "$DEVLAB_CHECK_STATE" || return 1
+    rm -f "$DEVLAB_CHECK_STATE/running"
     devlab_hello_images >"$DEVLAB_CHECK_STATE/images" || return 1
-    for ns in staging production; do
-      image=$(devlab_hello_running "$ns") && [ -n "$image" ] && echo "$ns $image"
-    done >"$DEVLAB_CHECK_STATE/running"
+    install -d -m 700 "$DEVLAB_CHECK_STATE/deployments" || return 1
+    for ns in "${DEVLAB_HELLO_NAMESPACES[@]}"; do
+      # Right after a boot, the cluster may need a moment.
+      if ! image=$(devlab_hello_running "$ns") &&
+        ! { devlab_k8s_wait 60 >/dev/null 2>&1 && image=$(devlab_hello_running "$ns"); }; then
+        info "The cluster doesn't answer, so the check can't note what runs there and sends no commit. Check again in a moment."
+        return 1
+      fi
+      [ -n "$image" ] || continue
+      if [[ "$image" =~ [[:space:]] ]]; then
+        info "The image of the Deployment ${DEVLAB_HELLO#*/} in $ns has a space or a line break in its name, so the check sends no commit."
+        return 1
+      fi
+      echo "$ns $image" >>"$DEVLAB_CHECK_STATE/running" || return 1
+      if [ "$DEVLAB_HELLO_PUT_BACK" = template ]; then
+        devlab_hello_deployment "$ns" >"$DEVLAB_CHECK_STATE/deployments/$ns" || return 1
+        [ -s "$DEVLAB_CHECK_STATE/deployments/$ns" ] || return 1
+      fi
+    done
     # Names that move, such as latest: the learner's pipeline puts them on the check's images.
     install -d -m 700 "$DEVLAB_CHECK_STATE/tags" || return 1
     while read -r image; do
@@ -610,7 +651,7 @@ devlab_hello_main_push() {
 # $DEVLAB_CHECK_STATE until it is really done, so the next check can finish the job. Non-zero: not
 # possible right now; 2: main is protected.
 devlab_hello_main_restore() {
-  local head now file image dir ns commits current
+  local head now file image dir ns commits versions name=${DEVLAB_HELLO#*/}
   if [ ! -s "$DEVLAB_CHECK_STATE/head" ]; then
     rm -rf "$DEVLAB_CHECK_STATE"
     return 0
@@ -661,34 +702,185 @@ devlab_hello_main_restore() {
   fi
   devlab_hello_workflows_on || return 1
   [ "$(devlab_hello_head main)" = "$head" ] || return 1
-  # Back to the images from before the check, before the check's images go away.
+  # Back to what ran before the check, before the check's images go away.
   if [ -s "$DEVLAB_CHECK_STATE/running" ]; then
     devlab_k8s_wait 60 >/dev/null 2>&1 || return 1
-    while read -r ns image; do
-      current=$(devlab_hello_running "$ns")
-      # A version that isn't the check's: the learner has deployed since the interrupted check.
-      if [ -z "$DEVLAB_CHECK_OWN" ] && [[ "$current" =~ :([0-9a-f]{40})$ ]] &&
-        ! devlab_hello_check_commit "${BASH_REMATCH[1]}"; then continue; fi
-      if [ "$current" != "$image" ]; then
-        kubectl -n "$ns" set image deployment/hello "hello=$image" >/dev/null 2>&1
-        kubectl -n "$ns" rollout status deployment/hello --timeout=60s >/dev/null 2>&1
-      fi
-    done <"$DEVLAB_CHECK_STATE/running"
+    # The names come from the setting, not from the file: they become names of files.
+    for ns in "${DEVLAB_HELLO_NAMESPACES[@]}"; do
+      image=$(awk -v ns="$ns" '$1 == ns { print $2; exit }' "$DEVLAB_CHECK_STATE/running")
+      [ -n "$image" ] || continue
+      devlab_hello_deployment_back "$ns" "$image" || return 1
+    done
   fi
   for file in "$DEVLAB_CHECK_STATE"/tags/*; do
     if [ -s "$file" ]; then devlab_hello_tag_back "${file##*/}" "$file"; fi
   done
-  while read -r image; do
-    devlab_gitea_api DELETE "/packages/acme/container/hello/$image" >/dev/null 2>&1
-    docker image rm "ci:3000/acme/hello:$image" >/dev/null 2>&1
-  done < <(devlab_hello_images | comm -13 "$DEVLAB_CHECK_STATE/images" -)
+  versions=$(devlab_hello_check_versions) || return 1
+  for image in $versions; do
+    devlab_gitea_api DELETE "/packages/acme/container/$name/$image" >/dev/null 2>&1
+    docker image rm "ci:3000/$DEVLAB_HELLO:$image" >/dev/null 2>&1
+  done
   rm -rf "$DEVLAB_CHECK_STATE"
+}
+
+# devlab_hello_kubectl <args...>: kubectl, tried five times: about ten seconds, or up to a minute when
+# the API server hangs. 1: no answer. 2: the API server has refused it for good, so trying again later
+# doesn't help.
+devlab_hello_kubectl() {
+  local try
+  for try in 1 2 3 4 5; do
+    if kubectl --request-timeout=10s "$@" 2>"$DEVLAB_CHECK_STATE/error"; then return 0; fi
+    if grep -qE '\((NotFound|Invalid|BadRequest)\)|is invalid|unable to find container' "$DEVLAB_CHECK_STATE/error"; then return 2; fi
+    [ "$try" = 5 ] || sleep 2
+  done
+  return 1
+}
+
+# devlab_hello_deployment <namespace>: its Deployment as JSON, with the owners of its fields; nothing
+# when there is none.
+devlab_hello_deployment() {
+  devlab_hello_kubectl -n "$1" get deployment "${DEVLAB_HELLO#*/}" --ignore-not-found --show-managed-fields -o json
+}
+
+# devlab_hello_deployment_back <namespace> <image>: its Deployment as it was before the check. Non-zero:
+# not possible right now.
+devlab_hello_deployment_back() {
+  local ns=$1 image=$2 name=${DEVLAB_HELLO#*/} saved=$DEVLAB_CHECK_STATE/deployments/$1
+  local patch=$DEVLAB_CHECK_STATE/patch live current status=0
+  live=$(devlab_hello_deployment "$ns") || return 1
+  if [ -z "$live" ]; then
+    info "The Deployment $name in $ns is gone, so the check can't put it back as it was."
+    return 0
+  fi
+  current=$(jq -r '.spec.template.spec.containers[0].image' <<<"$live")
+  if [ ! -s "$saved" ]; then
+    if [ "$current" = "$image" ] || ! devlab_hello_check_image "$current"; then return 0; fi
+    devlab_hello_kubectl -n "$ns" set image "deployment/$name" "$name=$image" >/dev/null || status=$?
+  else
+    if ! jq -e --slurpfile old "$saved" '.spec.template == $old[0].spec.template' <<<"$live" >/dev/null; then
+      if [ "$current" = "$image" ]; then
+        devlab_hello_check_template "$ns" "$image" "$live" || status=$?
+        [ "$status" != 1 ] || return 1
+        if [ "$status" = 2 ]; then
+          info "The Deployment $name in $ns has the old image, but isn't as it was before an interrupted check. That may be your work, so it stays."
+          return 0
+        fi
+      elif ! devlab_hello_check_image "$current"; then
+        info "The Deployment $name in $ns has the image $current, which isn't from the interrupted check, so it stays."
+        return 0
+      fi
+      jq '[{op: "replace", path: "/spec/template", value: .spec.template}]' "$saved" >"$patch" || return 1
+      devlab_hello_kubectl -n "$ns" patch deployment "$name" --type json --patch-file "$patch" >/dev/null || status=$?
+    fi
+    if [ "$status" = 0 ]; then devlab_hello_owners_back "$ns" || status=$?; fi
+  fi
+  case "$status" in
+  0) kubectl -n "$ns" rollout status "deployment/$name" --timeout=60s >/dev/null 2>&1 || true ;;
+  2) info "The Deployment $name in $ns can't go back to what it was before the check: $(tr '\n' ' ' <"$DEVLAB_CHECK_STATE/error" | cut -c1-300)" ;;
+  *) return 1 ;;
+  esac
+}
+
+# devlab_hello_owners_back <namespace>: the owners of the pod template's fields are the programs from
+# before the check. Whoever changes a field owns it from then on (here kubectl's patch, or a `rollout
+# undo` of the pipeline), and the learner's next `kubectl apply --server-side` would end in a conflict.
+# A request of its own: in the one that changes a field, the API server notes the owner itself.
+devlab_hello_owners_back() {
+  local patch=$DEVLAB_CHECK_STATE/patch live
+  live=$(devlab_hello_deployment "$1") || return 1
+  [ -n "$live" ] || return 0
+  jq --slurpfile old "$DEVLAB_CHECK_STATE/deployments/$1" '
+    def who: [.manager, .operation, .apiVersion, .subresource];
+    def fields: .fieldsV1["f:spec"]["f:template"];
+    def owners: map(select(fields) | [who, fields]) | sort;
+    ($old[0].metadata.managedFields // []) as $before
+    | (.metadata.managedFields // []) as $now
+    | if ($now | owners) == ($before | owners) then empty else
+        reduce ($before[] | select(fields)) as $b (
+          $now | map(del(.fieldsV1["f:spec"]["f:template"]) | if .fieldsV1["f:spec"] == {} then del(.fieldsV1["f:spec"]) else . end);
+          (map(who == ($b | who)) | index(true)) as $i
+          | if $i == null then . + [$b | .fieldsV1 = {"f:spec": {"f:template": fields}}]
+            else .[$i].fieldsV1["f:spec"]["f:template"] = ($b | fields) end)
+        | [{op: "replace", path: "/metadata/managedFields", value: map(select(.fieldsV1 != {}))}]
+      end' <<<"$live" >"$patch" || return 1
+  [ -s "$patch" ] || return 0
+  devlab_hello_kubectl -n "$1" patch deployment "${DEVLAB_HELLO#*/}" --type json --patch-file "$patch" >/dev/null
+}
+
+# devlab_hello_check_template <namespace> <image> <Deployment as JSON>: true if the check brought the
+# pod template, although it has the old image: a pipeline whose rollout failed may put back only that.
+# The ReplicaSets remember each template the Deployment had. 1: no answer, 2: not the check's.
+devlab_hello_check_template() {
+  local sets entry
+  if [ -n "$DEVLAB_CHECK_OWN" ]; then return 0; fi
+  sets=$(devlab_hello_kubectl -n "$1" get replicasets -o json) || return 1
+  while read -r entry; do
+    if devlab_hello_check_image "$(jq -r '.spec.containers[0].image' <<<"$entry")" &&
+      jq -e --arg image "$2" --argjson live "$3" '.spec.containers[0].image = $image
+        | . == $live.spec.template' <<<"$entry" >/dev/null; then return 0; fi
+  done < <(jq -c --argjson live "$3" '.items[]
+    | select(any(.metadata.ownerReferences[]?; .uid == $live.metadata.uid))
+    | .spec.template | del(.metadata.labels["pod-template-hash"])' <<<"$sets")
+  return 2
+}
+
+# devlab_hello_check_image <image>: true if this image is the check's: its tag names a commit of the
+# check (whole, or its first 7 characters or more), or it is the same image as such a tag. While the
+# check itself runs, every new image is its own.
+devlab_hello_check_image() {
+  local version=${1##*/} commit digest=""
+  if [ -n "$DEVLAB_CHECK_OWN" ]; then return 0; fi
+  case "$version" in
+  *@*) digest=${version##*@} ;;
+  *:*) version=${version##*:} ;;
+  *) version=latest ;;
+  esac
+  if [ -z "$digest" ]; then
+    # Only what can be a tag goes on into an address.
+    [[ "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || return 1
+    if devlab_hello_check_commit "$version"; then return 0; fi
+    while read -r commit; do
+      if [ -n "$commit" ] && [[ "$version" == *"${commit:0:7}"* ]]; then return 0; fi
+    done < <(cat "$DEVLAB_CHECK_STATE/commits" 2>/dev/null)
+    # Another image's tag says nothing about the same tag of this one.
+    case "$1" in "ci:3000/$DEVLAB_HELLO" | "ci:3000/$DEVLAB_HELLO:"*) digest=$(devlab_hello_digest "$version") ;; esac
+  fi
+  [ -n "$digest" ] || return 1
+  while read -r commit; do
+    if [ "$(devlab_hello_digest "$commit")" = "$digest" ]; then return 0; fi
+  done < <(cat "$DEVLAB_CHECK_STATE/commits" 2>/dev/null)
+  return 1
+}
+
+# devlab_hello_check_versions: the check's versions of the image in the registry, one per line. After an
+# interrupted check, new ones may be the learner's. An image consists of several versions: its tag, and
+# "sha256:..." for its parts, which two tags may share.
+devlab_hello_check_versions() {
+  local all new version parts ours="" theirs=""
+  all=$(devlab_hello_images) || return 1
+  new=$(comm -13 "$DEVLAB_CHECK_STATE/images" - <<<"$all")
+  if [ -n "$DEVLAB_CHECK_OWN" ]; then
+    printf '%s\n' "$new"
+    return
+  fi
+  for version in $new; do
+    case "$version" in sha256:*) continue ;; esac
+    parts=$(devlab_hello_manifest GET "$version" 2>/dev/null) || return 1
+    parts=$(devlab_hello_digest "$version")$'\n'$(jq -r '.manifests[]?.digest' <<<"$parts")
+    if devlab_hello_check_image "ci:3000/$DEVLAB_HELLO:$version"; then
+      echo "$version"
+      ours+=$parts$'\n'
+    else
+      theirs+=$parts$'\n'
+    fi
+  done
+  comm -12 <(sort -u <<<"$new") <(comm -23 <(sort -u <<<"$ours") <(sort -u <<<"$theirs")) | grep . || true
 }
 
 # devlab_hello_check_commit <commit>: true if the check has pushed this commit to main, or asked for
 # this version by hand.
 devlab_hello_check_commit() {
-  [ "$1" = "$(printf 'f%.0s' {1..40})" ] || grep -qxF "$1" "$DEVLAB_CHECK_STATE/commits" 2>/dev/null
+  [ "$1" = "$(printf 'f%.0s' {1..40})" ] || grep -qxF -- "$1" "$DEVLAB_CHECK_STATE/commits" 2>/dev/null
 }
 
 # devlab_hello_tag_back <tag> <file>: the tag points to the manifest in the file again. After an

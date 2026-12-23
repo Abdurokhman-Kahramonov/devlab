@@ -379,8 +379,8 @@ devlab_ci_reset() {
   if id runner >/dev/null 2>&1; then userdel -r runner >/dev/null 2>&1; fi
   rm -rf /var/lib/runner
   systemctl stop gitea-runner gitea 2>/dev/null || true
-  # What an interrupted check wanted to go back to (hello-repo.sh, jenkins.sh).
-  rm -rf /var/lib/devlab/check-hello /var/lib/devlab/jenkins/first-build /var/lib/devlab/jenkins/released
+  # What an interrupted check wanted to go back to (hello-repo.sh, for any repository; jenkins.sh).
+  rm -rf /var/lib/devlab/check-* /var/lib/devlab/jenkins/first-build /var/lib/devlab/jenkins/released
   rm -rf /var/lib/gitea /var/lib/gitea-runner "$DEVLAB_GITEA_STATE" || return 1
   tar -C / -xpf "$DEVLAB_CI_CLEAN" || return 1
   # VMs created by devlab 0.5.0 lack two packages. Without internet, such a VM goes on as before.
