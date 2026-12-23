@@ -1,0 +1,74 @@
+# For the tutorial: a kiosk in a namespace of its own, and a login that may only bring new versions of it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kiosk
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kiosk
+  namespace: kiosk
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: kiosk
+  template:
+    metadata:
+      labels:
+        app: kiosk
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: kiosk
+          image: alpine:3.25
+          # Opens (makes the file /tmp/open), unless DOOR says that it is stuck.
+          command: [sh, -c, '[ "$DOOR" = stuck ] || touch /tmp/open; exec sleep infinity']
+          env:
+            - name: VERSION
+              value: "1"
+          readinessProbe:
+            exec:
+              command: [cat, /tmp/open]
+            periodSeconds: 1
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits: { memory: 32Mi }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: courier
+  namespace: kiosk
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: courier
+  namespace: kiosk
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: courier
+  namespace: kiosk
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: courier
+subjects:
+  - kind: ServiceAccount
+    name: courier
+    namespace: kiosk
