@@ -311,7 +311,8 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 - **Cut for time:** (b), a commit with a failing test. 5.7 checks exactly that, setup gives the test job, and the
   tutorial shows it. A pipeline that ignores its tests therefore passes 9.2; the README asks for it, the check doesn't see it.
 - **How (c) gets its hole.** An Alpine base under an Ubuntu-style Dockerfile wouldn't build, and the run would be red without
-  any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
+  any scan. So the check keeps the learner's Dockerfile and base and adds, at its **end** (an `apt-get upgrade` in it
+  would undo it earlier), `USER 0` and one line that
   lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`; the README asks for an Ubuntu base, D75), as 8.5's
   third commit does. The package is `gpgv` (question g): on Ubuntu 22.04 and 24.04 its only HIGH is CVE-2025-68973, and it has no CRITICAL. First the
   check proves the finding: it puts that one line on top of the image that the learner's pipeline has pushed, and scans the result
@@ -688,23 +689,31 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      `k8s/` (D77).
    - *Order of the pipeline:* Secret, database, wait, shop. Without its database the shop ends at the start, and the restarts may cost
      more than the 60 seconds. The first deploy ever has no old version to go back to; hint 2 says so.
-   - *(e), whose login it is:* only the API server knows. For the time of the check, a ValidatingAdmissionPolicy refuses the image of
-     commit (a) from everybody but `deployer` and Kubernetes' own controllers, and says who it was; the check reads that name in the
-     job's log. It counts only after it has refused the administrator in a dry run. It names one commit's image, so one that a killed
-     check leaves hinders nobody, and the next check deletes it by its label. *Instead:* a webhook of the check's own (a server and a
+   - *(e), whose login it is:* only the API server knows. For the time of the check, two ValidatingAdmissionPolicies refuse the image of
+     commit (a), and the Secret with the key that (a) adds, from everybody but `deployer` and Kubernetes' own controllers, and says who it was; the check reads that name in the
+     job's log. They count only after they have refused the administrator in a dry run. After a killed check they stay
+     until the next one deletes them by their label: until then, the administrator can't change the Deployment (`rollout restart`) or
+     the Secret while the check's version is in it, and the refusal says so. *Instead:* a webhook of the check's own (a server and a
      certificate more), or reading Gitea's stored secret (says nothing about what the pipeline uses).
    - *(d)'s version* has a filter that answers 503 to all but the liveness probe when the database is PostgreSQL. So any HTTP probe on
      the shop sees it, and the tests, which use H2, don't.
    - *(a) also carries one more key* in the encrypted `k8s/secret.yaml`: only a pipeline that decrypts and applies the file brings it into
      the cluster. The clean-up takes it out again.
-   - *(c)'s line* is preceded by `USER 0`, or it couldn't write if the last stage starts from one with another user.
+   - *(c)'s line* is preceded by `USER 0`, or it couldn't write if the image has another user.
    - *A login without an end date* in `shop` (a Secret of the type `service-account-token`) fails a line of its own; the README says
      so. That the token itself has an end date can't be seen.
    - *The database's new pod:* the check deletes it only if it has a PersistentVolumeClaim, with an order and a product of its own that
      it removes with `psql` afterwards. Meanwhile it searches the image and proves (c)'s finding, to save time.
    - *The search for secrets* also looks for logins of the cluster (tokens of ServiceAccounts, the administrator's key), and into every
      layer of the newest image. Accepted gaps: older images, layers in zstd (an INFO), and a token of the registry.
-   - (d) isn't begun when 340 seconds are over, so the check ends before its limit; that is a FAIL with its reason.
+   - (d) isn't begun when 280 seconds are over, and its wait ends at 440, so the check ends before its limit; not beginning is a FAIL with
+     its reason. The numbers are guesses until the check is measured.
+
+   From two early reviews (security, code; before any VM run): the search for secrets survives damaged tokens, archives and layers, has limits
+   for size and memory, and fails its line when it ends early; failed calls of `kubectl` or Docker are no answers any more; the reference
+   pipeline takes its logins off the runner; the images of a killed check under another name go too.
+   *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
+   run); logins of the cluster are searched only as they are, not in base64.
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
 8. **Lab 9.4.**
 9. **Lab 9.5.**

@@ -5,9 +5,10 @@
 # the shop for its products all the time. Afterwards main, the Deployment, the registry, the Secret and the
 # database are as before; what a killed check leaves, the next one takes away first.
 #
-# Who the pipeline is, only the API server knows. So for the first commit, a rule in the cluster (a
-# ValidatingAdmissionPolicy) refuses that commit's image from everybody but the login `deployer`. It fits
-# only this one image, so a rule that a killed check has left stops nobody's work.
+# Who the pipeline is, only the API server knows. So for the first commit, two rules in the cluster
+# (ValidatingAdmissionPolicies) refuse that commit's image, and the key that it adds to the Secret, from
+# everybody but the login `deployer`. After a killed check, they stay until the next one, and hinder only who
+# changes the Deployment or the Secret while the check's version is still in it; their message says what to do.
 # shellcheck disable=SC2016
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
@@ -25,12 +26,16 @@ MARK=devlab-check
 GOODS="devlab check "
 R=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
 PROOF=devlab-check-proof:$R
+# The administrator's key, for the search; the clean-up deletes it, also after a killed check.
+ADMIN=$STATE/admin
 SHAS=()
 WATCH="" WATCHER=""
 BEGIN=$(devlab_cap_uptime)
 
 now() { devlab_cap_uptime; }
 kube() { timeout 30 kubectl --request-timeout=15s -n shop "$@" 9>&-; }
+# running: the image that the Deployment shop asks for; nothing when there is none. Non-zero: no answer.
+running() { kube get deployment shop --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null; }
 later() { info "Not tested yet: $1"; }
 
 # shop <path> [curl options...]: a request as a customer's browser sends it.
@@ -50,16 +55,24 @@ secret_back() {
   kube patch secret shop-db --type json -p "[{\"op\":\"remove\",\"path\":\"/data/$MARK\"}]" >/dev/null 2>&1
 }
 # The check's order and its product. Without a database there is nothing to take back.
+PRODUCT=""
 goods_back() {
   kube exec -i postgres-0 -- sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}"' \
-    >/dev/null 2>&1 <<SQL || true
+    >/dev/null 2>&1 <<SQL && return
 DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE name LIKE '$GOODS%');
 DELETE FROM products WHERE name LIKE '$GOODS%';
 SQL
+  [ -z "$PRODUCT" ] ||
+    info "The database didn't answer at the end, so the product \"$GOODS$R\" of the check, with one order, is still in the shop. The next check takes it away."
 }
 cleanup() {
   local status=0 image version sha
+  local -a shas=("${SHAS[@]}")
   watch_stop
+  # The commits of a killed check: the clean-up below forgets them.
+  while read -r sha; do
+    if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then shas+=("$sha"); fi
+  done < <(cat "$DEVLAB_CHECK_STATE/commits" 2>/dev/null)
   timeout 30 kubectl --request-timeout=15s delete validatingadmissionpolicybindings,validatingadmissionpolicies \
     -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found >/dev/null 2>&1 9>&- || status=1
   # The runs end, and main goes back, before the Secret does: a run could still apply the check's value.
@@ -67,11 +80,12 @@ cleanup() {
   if ! secret_back && [ "$status" = 0 ]; then status=1; fi
   goods_back
   for image in $(docker image ls -q devlab-check-proof 2>/dev/null); do docker image rm -f "$image" >/dev/null 2>&1; done
-  for sha in "${SHAS[@]}"; do docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$sha" >/dev/null 2>&1; done
+  rm -f "$ADMIN"
+  for sha in "${shas[@]}"; do docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$sha" >/dev/null 2>&1; done
   # What a wrong pipeline has pushed for the check's commits under another name.
-  if [ "${#SHAS[@]}" -gt 0 ]; then
+  if [ "${#shas[@]}" -gt 0 ]; then
     while read -r image version _; do
-      for sha in "${SHAS[@]}"; do
+      for sha in "${shas[@]}"; do
         if [ "$image" != shop ] && [ "$version" = "$sha" ]; then
           devlab_gitea_api DELETE "/packages/acme/container/${image//\//%2F}/$version" >/dev/null 2>&1
         fi
@@ -138,7 +152,7 @@ follow() {
   begin=$(now) RUN=none TRIED=no
   while :; do
     RUN=$(devlab_hello_run "$sha" 0 push)
-    if image=$(devlab_hello_running shop) && [[ "$image" == *"$sha"* ]]; then TRIED=yes; fi
+    if image=$(running) && [[ "$image" == *"$sha"* ]]; then TRIED=yes; fi
     case $RUN in
     none) [ "$(now)" -lt $((begin + 20)) ] || return 0 ;;
     running) ;;
@@ -301,14 +315,24 @@ fi
 
 # --- What anybody could read: the search ---
 
-# leaks.py history <repository> <logs folder> | leaks.py image <the output of docker save: "<what> in <where>" per
-# find, or "partly" if there was something it can't look into. A secret counts as it is and in base64: in
-# commits and logs up to three times over (a decrypted Secret has it once) and broken into lines.
+# leaks.py history <repository> <logs folder> | leaks.py image <the output of docker save. It prints "<what> in <where>"
+# per find, and "partly <image or history>" if there was something it can't look into. Every line goes out at
+# once, so a find counts even if the search is stopped. The password and age keys count as they are and in
+# base64: in commits and logs up to three times over (a decrypted Secret has it once) and broken into lines.
 cat >"$DEVLAB_CHECK_DIR/leaks.py" <<'PY'
 import base64, io, os, re, subprocess, sys, tarfile, zipfile
 
 state, admin, mode = sys.argv[1:4]
 JWT = re.compile(rb"eyJ[\w-]{10,}\.(eyJ[\w-]{20,})\.[\w-]{20,}")
+AGE = re.compile(rb"AGE-SECRET-KEY-1[0-9A-Z]{20,}")
+# Bigger things are not read: the VM is small.
+MOST = 200_000_000
+
+def say(line):
+    print(line, flush=True)
+
+def partly():
+    say(f"partly {mode}")
 
 def forms(word, depth):
     yield word
@@ -319,15 +343,22 @@ def forms(word, depth):
         code = base64.b64encode(b"\0" * shift + word)
         yield from forms(code[(0, 2, 3)[shift]:(shift + len(word)) * 8 // 6], depth - 1)
 
-def read(path):
+def read(path, most=-1):
     with open(path, "rb") as file:
-        return file.read().strip()
+        return file.read(most).strip()
 
 depth = 3 if mode == "history" else 1
+# The mere beginning of an age key is no secret; in base64, nobody writes it for fun.
 secrets = {"the password of the database": set(forms(read(state + "/password"), depth)),
-           "a private age key": set(forms(b"AGE-SECRET-KEY-", depth))}
+           "a private age key": set(forms(b"AGE-SECRET-KEY-1", depth)) - {b"AGE-SECRET-KEY-1"}}
 if len(read(admin)) > 100:
     secrets["the administrator's login for the cluster"] = {read(admin)}
+
+def login(part):
+    try:
+        return b"system:serviceaccount:" in base64.urlsafe_b64decode(part + b"=" * (-len(part) % 4))
+    except ValueError:
+        return False  # only looks like a token
 
 def search(text, where):
     texts = [text]
@@ -335,52 +366,72 @@ def search(text, where):
         texts.append(re.sub(rb"\s+", b"", text))
     for name, words in secrets.items():
         if any(word in t for t in texts for word in words):
-            print(f"{name} in {where}")
-    if len(text) < 1 << 20:
-        for part in JWT.findall(text):
-            if b"system:serviceaccount:" in base64.urlsafe_b64decode(part + b"=" * (-len(part) % 4)):
-                print(f"a login for the cluster in {where}")
-                break
+            say(f"{name} in {where}")
+    if any(AGE.search(t) for t in texts):
+        say(f"a private age key in {where}")
+    if len(text) < 1 << 20 and any(login(part) for part in JWT.findall(text)):
+        say(f"a login for the cluster in {where}")
 
 def clean(name):
     return "".join(c if c.isprintable() else "?" for c in name)[:80]
 
 def history(repository, logs):
-    def git(*args, data=None):
-        return subprocess.run(["git", "-C", repository, *args], input=data, stdout=subprocess.PIPE, check=True).stdout
+    git = ["git", "-C", repository]
     names = {}
-    for line in git("rev-list", "--all", "--objects").splitlines():
+    for line in subprocess.run([*git, "rev-list", "--all", "--objects"], stdout=subprocess.PIPE, check=True).stdout.splitlines():
         sha, _, path = line.partition(b" ")
         names[sha] = clean(path.decode("utf-8", "replace"))
-    out = git("cat-file", "--batch", data=b"\n".join(names) + b"\n") if names else b""
-    at = 0
-    while at < len(out):
-        end = out.index(b"\n", at)
-        sha, kind, size = out[at:end].split()
-        at = end + 1 + int(size) + 1
-        if kind == b"commit":
-            where = f"the commit {sha[:8].decode()}"
-        elif kind == b"blob":
-            where = f"the history of {names[sha]}"
-        else:
-            where = f"a name in the history ({kind.decode()} {sha[:8].decode()})"
-        search(out[end + 1:at - 1], where)
+    # One object after the other, not all at once.
+    with subprocess.Popen([*git, "cat-file", "--batch", "--batch-all-objects"], stdout=subprocess.PIPE) as objects:
+        for header in objects.stdout:
+            sha, kind, size = header.split()
+            size = int(size)
+            if size > MOST:
+                partly()
+                while size > 0:
+                    size -= len(objects.stdout.read(min(size, 1 << 20))) or size
+                objects.stdout.read(1)
+                continue
+            text = objects.stdout.read(size)
+            objects.stdout.read(1)
+            if kind == b"commit":
+                where = f"the commit {sha[:8].decode()}"
+            elif kind == b"blob":
+                where = f"the history of {names.get(sha) or 'a file'}"
+            else:
+                where = f"a name in the history ({kind.decode()} {sha[:8].decode()})"
+            search(text, where)
+    if objects.returncode != 0:
+        sys.exit(1)
     for log in sorted(os.listdir(logs)):
+        path = os.path.join(logs, log)
+        if os.path.getsize(path) >= 20_000_000:
+            partly()
         # Every line begins with its time.
-        search(re.sub(rb"(?m)^\d{4}-\d\d-\d\dT[\d:.]+Z ", b"", read(os.path.join(logs, log))), f"the log of {log}")
+        search(re.sub(rb"(?m)^\d{4}-\d\d-\d\dT[\d:.]+Z ", b"", read(path, 20_000_000)), f"the log of {log}")
 
-def member(text, name):
-    where = f"the image, file /{clean(name)}"
+def member(layer, entry):
+    if entry.size > MOST:
+        partly()
+        return
+    text = layer.extractfile(entry).read()
+    where = f"the image, file /{clean(entry.name)}"
     search(text, where)
-    if text[:4] == b"PK\3\4":
+    if text[:4] != b"PK\3\4":
+        return
+    try:
+        pack = zipfile.ZipFile(io.BytesIO(text))
+    except Exception:
+        partly()
+        return
+    for part in pack.infolist():
+        # The libraries in the shop's jar are jars from the internet.
+        if part.filename.endswith(".jar") or part.file_size > 10_000_000:
+            continue
         try:
-            with zipfile.ZipFile(io.BytesIO(text)) as pack:
-                for part in pack.infolist():
-                    # The libraries in the shop's jar are jars from the internet.
-                    if not part.filename.endswith(".jar") and part.file_size < 10_000_000:
-                        search(pack.read(part), where)
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
-            print("partly")
+            search(pack.read(part), where)
+        except Exception:
+            partly()
 
 def image():
     # Every layer, also with files that a later layer deletes; and the settings with the build's history.
@@ -399,21 +450,31 @@ def image():
                 search(text, "the settings or the build history of the image")
                 # Neither a layer that Python can open nor JSON.
                 if text[:1] not in (b"{", b"["):
-                    print("partly")
+                    partly()
                 continue
-            with tarfile.open(fileobj=stream, mode=how) as layer:
-                for entry in layer:
-                    if entry.isfile():
-                        member(layer.extractfile(entry).read(), entry.name)
+            try:
+                with tarfile.open(fileobj=stream, mode=how) as layer:
+                    for entry in layer:
+                        if entry.isfile():
+                            member(layer, entry)
+            except Exception:
+                partly()
 
 if mode == "history":
     history(sys.argv[4], sys.argv[5])
 else:
     image()
 PY
-ADMIN=$DEVLAB_CHECK_DIR/admin
 (umask 077 && kubectl config view --raw --minify -o jsonpath='{.users[0].user.client-key-data}' >"$ADMIN" 2>/dev/null)
-leaks() { timeout 60 python3 -I "$DEVLAB_CHECK_DIR/leaks.py" "$STATE" "$ADMIN" "$@" 9>&-; }
+# leaks <seconds> <mode> [arguments...]: with at most 2 GB of memory.
+leaks() {
+  local seconds=$1
+  shift
+  (
+    ulimit -v 2000000
+    timeout "$seconds" python3 -I "$DEVLAB_CHECK_DIR/leaks.py" "$STATE" "$ADMIN" "$@" 9>&-
+  )
+}
 
 # --- A new pod for the database; while it starts, the check looks into the shop's image ---
 
@@ -451,22 +512,29 @@ fi
 # The line that gives the image an old package: Ubuntu's list of packages says that gpgv is an ancient one,
 # and Trivy knows a HIGH hole of it with a fix.
 HOLE="RUN sed -i '/^Package: gpgv\$/,/^\$/s/^Version: .*/Version: 0.0.1/' /var/lib/dpkg/status"
-PULLED=no PROVED=no IMAGE_LEAKS="" SCANNED=yes PARTLY=no
+# PROVED: yes, or why not: ubuntu (the line fails in this image, or there is no such finding), again (no answer
+# in time).
+PULLED=no PROVED=again IMAGE_LEAKS="" SCANNED=yes SEARCHED=yes
 if [ "$NEWEST" = yes ] && timeout 60 docker pull -q "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" >/dev/null 2>&1 9>&-; then
   PULLED=yes
-  IMAGE_LEAKS=$(timeout 60 docker save "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" 2>/dev/null 9>&- | leaks image 2>/dev/null
-    [ "${PIPESTATUS[*]}" = "0 0" ]) || PARTLY=yes
+  IMAGE_LEAKS=$(timeout 60 docker save "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" 2>/dev/null 9>&- | leaks 60 image 2>/dev/null
+    [ "${PIPESTATUS[*]}" = "0 0" ]) || SEARCHED=no
   if printf 'FROM %s\nUSER 0\n%s\n' "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" "$HOLE" |
-    timeout 60 docker build -q -t "$PROOF" - >/dev/null 2>&1 9>&-; then
+    timeout 60 docker build -t "$PROOF" - >"$DEVLAB_CHECK_DIR/proof" 2>&1 9>&-; then
     COUNT=$(devlab_cap_fixable "$PROOF" 2>/dev/null 9>&-)
-    if [ "${COUNT:-0}" -gt 0 ] 2>/dev/null; then PROVED=yes; fi
+    if [ "$COUNT" = 0 ]; then PROVED=ubuntu; elif [[ "$COUNT" =~ ^[0-9]+$ ]]; then PROVED=yes; fi
+  elif grep -qE 'dpkg/status.*did not complete successfully|exec: "/bin/sh"' "$DEVLAB_CHECK_DIR/proof"; then
+    PROVED=ubuntu
   fi
+elif [ "$NEWEST" = yes ]; then
+  SCANNED=no
 fi
 
 if [ -n "$ORDER" ] && [ -n "$OLD_POD" ]; then
   UNTIL=$(($(now) + 75))
   while [ "$(now)" -lt "$UNTIL" ]; do
-    if [ "$(kube get pod postgres-0 --ignore-not-found -o jsonpath='{.metadata.uid}' 2>/dev/null)" != "$OLD_POD" ] &&
+    NEW_POD=$(kube get pod postgres-0 --ignore-not-found -o jsonpath='{.metadata.uid}' 2>/dev/null)
+    if [ -n "$NEW_POD" ] && [ "$NEW_POD" != "$OLD_POD" ] &&
       [ "$(shop "/api/orders/$ORDER" | jq -r '.id // empty' 2>/dev/null)" = "$ORDER" ]; then
       SURVIVED=yes
       break
@@ -501,6 +569,56 @@ fi
 # java <class> : a file of the shop in the check's clone, from stdin.
 java() { install -d "$REPO/$WEB" && cat >"$REPO/$WEB/$1.java"; }
 
+# rule <name> <API group> <resource> <CEL: which objects>: only deployer, and Kubernetes itself (its controller
+# writes the number of the version into a Deployment), may bring such an object into the namespace shop.
+rule() {
+  timeout 30 kubectl --request-timeout=15s apply -f - >/dev/null 2>&1 9>&- <<YAML
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: $1
+  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: shop } }
+    resourceRules:
+      - apiGroups: [$2]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [$3]
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: cluster
+      expression: >-
+        variables.user.startsWith('system:') && variables.user != 'system:admin'
+        && (!variables.user.startsWith('system:serviceaccount:') || variables.user.startsWith('system:serviceaccount:kube-system:'))
+        && !(has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
+  validations:
+    - expression: >-
+        !($4)
+        || variables.user == 'system:serviceaccount:shop:deployer' || variables.cluster
+      messageExpression: >-
+        'devlab-check-login: ' + variables.user + ' (a rule of the check of lab 9.2. Is no check running? Then one was interrupted: click Check, it takes the rule away)'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: $1
+  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
+spec:
+  policyName: $1
+  validationActions: [Deny]
+YAML
+}
+# refused <kind> <name> <path> <value>: true if the administrator may not put this value there. "add" also
+# replaces; the server only tries.
+refused() {
+  kube patch "$1" "$2" --type json --dry-run=server \
+    -p "[{\"op\":\"add\",\"path\":\"$3\",\"value\":\"$4\"}]" 2>&1 | grep -q 'devlab-check-login: '
+}
+
 # (a) A new page, and a new key in the encrypted Secret.
 LIVE=no PAGE=no LOGIN=unknown ARRIVED=no TRIED=no RULE=no SET=no PUSHED=no ASKED=0 FAILED=0 CODES=""
 if [ "$HEAD_RUN" = success ] && [ "$WORKS" = yes ]; then
@@ -529,50 +647,14 @@ JAVA
   if devlab_hello_main_push "a new page" 0; then
     PUSHED=yes START=$(now) NEW_SHA=$MAIN_SHA
     SHAS+=("$NEW_SHA")
-    kubectl --request-timeout=15s apply -f - >/dev/null 2>&1 9>&- <<YAML
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: devlab-check-login
-  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
-spec:
-  failurePolicy: Ignore
-  matchConstraints:
-    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: shop } }
-    resourceRules:
-      - apiGroups: [apps]
-        apiVersions: [v1]
-        operations: [CREATE, UPDATE]
-        resources: [deployments]
-  variables:
-    - name: user
-      expression: request.userInfo.username
-    - name: cluster
-      # Kubernetes itself: the controller writes the number of the version into the Deployment.
-      expression: >-
-        variables.user.startsWith('system:') && variables.user != 'system:admin'
-        && (!variables.user.startsWith('system:serviceaccount:') || variables.user.startsWith('system:serviceaccount:kube-system:'))
-        && !(has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
-  validations:
-    - expression: >-
-        !object.spec.template.spec.containers.exists(c, has(c.image) && c.image.contains('$NEW_SHA'))
-        || variables.user == 'system:serviceaccount:shop:deployer' || variables.cluster
-      messageExpression: "'devlab-check-login: ' + variables.user"
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: devlab-check-login
-  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
-spec:
-  policyName: devlab-check-login
-  validationActions: [Deny]
-YAML
-    # The rule counts only once it has refused the administrator (a try that changes nothing).
+    rule devlab-check-login apps deployments \
+      "object.metadata.name == 'shop' && object.spec.template.spec.containers.exists(c, has(c.image) && c.image.contains('$NEW_SHA'))"
+    rule devlab-check-secret '""' secrets \
+      "object.metadata.name == 'shop-db' && has(object.data) && '$MARK' in object.data"
+    # The rules count only once they have refused the administrator (tries that change nothing).
     for _ in $(seq 10); do
-      if kube patch deployment shop --type json --dry-run=server -p "[{\"op\":\"replace\",
-        \"path\":\"/spec/template/spec/containers/0/image\",\"value\":\"ci:3000/$DEVLAB_CAP_SHOP:$NEW_SHA\"}]" 2>&1 |
-        grep -q 'devlab-check-login: '; then
+      if refused deployment shop /spec/template/spec/containers/0/image "ci:3000/$DEVLAB_CAP_SHOP:$NEW_SHA" &&
+        refused secret shop-db "/data/$MARK" "$(printf %s "$R" | base64)"; then
         RULE=yes
         break
       fi
@@ -598,11 +680,11 @@ YAML
       done
       if [ "$(kube get secret shop-db -o json 2>/dev/null | jq -r --arg key "$MARK" '.data[$key] // "" | @base64d')" = "$R" ]; then ARRIVED=yes; fi
     fi
-    if [ "$TRIED" = yes ]; then
-      LOGIN=deployer
-    else
-      LOGIN=$(refused_login "$NEW_SHA")
-      LOGIN=${LOGIN:-unknown}
+    # A pipeline may have two logins, so the refusal comes first.
+    LOGIN=$(refused_login "$NEW_SHA")
+    if [ -z "$LOGIN" ]; then
+      LOGIN=unknown
+      if [ "$TRIED" = yes ]; then LOGIN=deployer; fi
     fi
   fi
   watch_stop
@@ -617,13 +699,13 @@ if [ "$PUSHED" != yes ]; then
   later "which login the pipeline has, how fast a push is live, the scan and the way back. For these, the check sends commits of its own through your pipeline. The newest run has to be green first, and the shop has to answer."
 else
   if [ "$LOGIN" = unknown ]; then
-    later "which login the pipeline has: it never asked the cluster for the check's version."
+    later "which login the pipeline has: the Deployment never asked for the check's version, and no log shows a refused login."
   else
     check "the pipeline works in the cluster with the login of deployer" 'test "$LOGIN" = deployer && test "$RULE" = yes'
     if [ "$LOGIN" != deployer ]; then
       WHO=""
       if [ "$LOGIN" = system:admin ]; then WHO=", the administrator, who may do everything"; fi
-      info "The pipeline works as $LOGIN$WHO. For its own version, the check lets only deployer in. The secret with the kubeconfig needs a token of deployer: kubectl -n shop create token deployer"
+      info "The pipeline works as $LOGIN$WHO. For its own commit, the check lets only deployer change the Deployment shop and the Secret shop-db. The secret with the kubeconfig needs a token of deployer: kubectl -n shop create token deployer"
     elif [ "$RULE" != yes ]; then
       info "The cluster didn't take the check's rule in time, so the check can't tell which login it was. Check again in a moment."
     fi
@@ -637,10 +719,10 @@ else
     elif [ "$NEW_RUN" != success ]; then
       run_info "the check's commit, a new page," "$NEW_RUN" "$NEW_SHA"
       if [ "$TRIED" != yes ]; then
-        info "The Deployment never asked for the check's image. For this commit, the check lets only the login deployer bring it."
+        info "The Deployment never asked for the check's image. For this commit, the check lets only the login deployer change it and the Secret shop-db."
       fi
     elif [ "$PAGE" != yes ]; then
-      NOW_IMAGE=$(devlab_hello_running shop | printable)
+      NOW_IMAGE=$(running | printable)
       info "The run was green, but the new page didn't answer. The commit was $NEW_SHA, and the Deployment shop asks for $NOW_IMAGE."
     elif [ "$TRIED" != yes ]; then
       info "The new page answered, but the Deployment shop never asked for an image with the commit $NEW_SHA as its tag."
@@ -670,30 +752,50 @@ STOPPED=no NEW="" OLD_RUN=none UNTOUCHED=yes
 if [ "$PUSHED" = yes ] && [ "$LIVE" != yes ] && [[ "$LOGIN" = deployer || "$LOGIN" = unknown ]]; then
   later "the scan and the way back. They need a push that gets live first."
 fi
-FROM=$(grep -niE '^[[:space:]]*FROM[[:space:]]' "$REPO/Dockerfile" 2>/dev/null | tail -n 1 | cut -d: -f1)
+# untouched: the version of (a) still runs and answers. Only answers count: 0 yes, 1 no, 2 no answer.
+untouched() {
+  local image page seen=2
+  for _ in 1 2 3 4 5; do
+    if image=$(running) && [ -n "$image" ]; then
+      tagged "$image" "$NEW_SHA" || return 1
+      page=$(shop "/api/devlab-check/$R") && {
+        [ "$page" != "$R" ] || return 0
+        seen=1
+      }
+    fi
+    sleep 2
+  done
+  return "$seen"
+}
 if [ "$LIVE" = yes ]; then
   REASON=""
-  if [ -z "$FROM" ]; then
-    REASON="There is no Dockerfile with a line FROM in the root of the repository, so the check could not build an image with an old package."
+  if [ ! -f "$REPO/Dockerfile" ]; then
+    REASON="There is no file Dockerfile in the root of the repository, so the check could not build an image with an old package."
   elif [ "$PULLED" != yes ]; then
     REASON="The registry didn't give the image of the newest commit, so the check could not prepare one with an old package. Check again in a moment."
+  elif [ "$PROVED" = again ]; then
+    REASON="The check could not build or scan its own test image in time. Is something else running on the VM? Check again in a moment."
   elif [ "$PROVED" != yes ]; then
     REASON="The check puts an old package into the image by changing Ubuntu's list of packages (/var/lib/dpkg/status, the package gpgv). With your base image that didn't work. Take one that is based on Ubuntu, such as $DEVLAB_CAP_JAVA."
   elif ! BEFORE=$(devlab_registry_pushes); then
     REASON="Gitea didn't give the list of images. Check again in a moment."
   else
     cp "$REPO/Dockerfile" "$DEVLAB_CHECK_DIR/Dockerfile"
-    {
-      head -n "$FROM" "$DEVLAB_CHECK_DIR/Dockerfile"
-      printf 'USER 0\n%s\n' "$HOLE"
-      tail -n +$((FROM + 1)) "$DEVLAB_CHECK_DIR/Dockerfile"
-    } >"$REPO/Dockerfile"
+    # At the end, after a possible apt-get upgrade, and as in the proof.
+    printf '\nUSER 0\n%s\n' "$HOLE" >>"$REPO/Dockerfile"
     if devlab_hello_main_push "an old package" 0; then
       SHAS+=("$MAIN_SHA")
       follow "$MAIN_SHA" $(($(now) + 120))
       OLD_RUN=$RUN
-      if [ "$TRIED" = yes ] || ! tagged "$(devlab_hello_running shop)" "$NEW_SHA" ||
-        [ "$(shop "/api/devlab-check/$R")" != "$R" ]; then UNTOUCHED=no; fi
+      if [ "$TRIED" = yes ]; then
+        UNTOUCHED=no
+      else
+        untouched
+        case $? in
+        1) UNTOUCHED=no ;;
+        2) UNTOUCHED=unknown ;;
+        esac
+      fi
       # Any push counts: under another tag, under another name, or onto a tag that was there before.
       if AFTER=$(devlab_registry_pushes); then
         NEW=$(comm -13 <(printf '%s\n' "$BEFORE") <(printf '%s\n' "$AFTER"))
@@ -717,13 +819,16 @@ if [ "$LIVE" = yes ]; then
     info "The run of the check's commit with the old package was not red within 2 minutes, but: $OLD_RUN."
   elif [ -n "$NEW" ]; then
     info "The run was red, but something was pushed already: $(cut -d' ' -f1,2 <<<"$NEW" | grep -v sha256: | tr ' ' ':' | cut -c1-60 | paste -sd ' ' - | printable). The scan has to come before every docker push."
+  elif [ "$UNTOUCHED" = unknown ]; then
+    info "The run was red and nothing was pushed, but the cluster or the shop didn't answer when the check asked what runs. Check again in a moment."
   elif [ "$UNTOUCHED" != yes ]; then
     info "The run was red, but the Deployment shop was changed, or the version before didn't answer any more. The scan has to come before the cluster hears of the new version."
   fi
 fi
 
 # (d) A version that starts, but never gets ready.
-if [ "$LIVE" = yes ] && [ $(($(now) - BEGIN)) -gt 340 ]; then
+# All waits together have to end before the limit of 600 seconds, with the clean-up.
+if [ "$LIVE" = yes ] && [ $(($(now) - BEGIN)) -gt 280 ]; then
   check "a version that never gets ready is taken back" 'false'
   info "There was no time left for this part: a check may take 10 minutes, and your pipeline's runs are slow. Is something else running on the VM? Check again when it is quiet."
 elif [ "$LIVE" = yes ]; then
@@ -770,18 +875,20 @@ JAVA
   BAD_RUN=none BACK=no TRIED=no
   # What the pipeline has to go back to: normally the new page's version; if the scan has let the image with the
   # old package through, that one.
-  WAS=$(devlab_hello_running shop)
+  WAS=$(running)
   WAS=${WAS%@sha256:*}
   watch_start
   if [ -n "$WAS" ] && devlab_hello_main_push "never ready" 0; then
     BAD_PUSHED=yes
     SHAS+=("$MAIN_SHA")
     BAD_SHA=$MAIN_SHA
-    follow "$BAD_SHA" $(($(now) + 160))
+    UNTIL=$(($(now) + 160))
+    if [ "$UNTIL" -gt $((BEGIN + 440)) ]; then UNTIL=$((BEGIN + 440)); fi
+    follow "$BAD_SHA" "$UNTIL"
     BAD_RUN=$RUN
     if [ "$BAD_RUN" = failure ]; then
       for _ in $(seq 25); do
-        IS=$(devlab_hello_running shop)
+        IS=$(running)
         if [ "${IS%@sha256:*}" = "$WAS" ] && all_ready; then
           BACK=yes
           break
@@ -805,10 +912,12 @@ JAVA
   elif [ "$TRIED" != yes ]; then
     info "The run was red before the Deployment asked for the new version, so the way back was not tested.$(red_step "$BAD_SHA")"
   elif [ "$BACK" != yes ]; then
-    info "The run was red, but 25 seconds later the Deployment shop was not back on the version before, with all its pods ready. It asks for $(printable <<<"$IS")."
+    info "The run was red, but 25 seconds later the Deployment shop was not back on the version before, with all its pods ready. It asks for $(printable <<<"$IS"), and before this deploy it was $(printable <<<"$WAS"). Two usual reasons: kubectl rollout undo goes back one change, so a deploy may change the Deployment only once (not apply and then set image). And the commit before may never have been live, because its run was red: look what runs before you deploy, and go back to that."
   fi
   if [ "$BAD_PUSHED" = yes ] && [ "$FAILED" != 0 ]; then
     info "$FAILED of $ASKED requests failed meanwhile: $CODES (000: no answer within 5 seconds). An old pod may only go when a new one is ready: maxUnavailable 0, and a readinessProbe that asks the shop itself."
+  elif [ "$BAD_PUSHED" = yes ] && [ "$ASKED" -le 20 ]; then
+    info "The check could send only $ASKED requests meanwhile, too few to say anything. Check again in a moment."
   fi
 fi
 
@@ -818,6 +927,13 @@ fi
 # server still shows them to whoever knows the number, and each has a run), and the log of every job of
 # every attempt, also of the runs above.
 LOGS=$DEVLAB_CHECK_DIR/logs
+# get_log <job> <file>: at most 20 MB of it; leaks.py tells when there was more.
+get_log() {
+  local answer
+  devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$1/logs" 2>/dev/null | head -c 20000000 >"$2"
+  answer=${PIPESTATUS[0]}
+  [ "$answer" = 0 ] || [ "$(stat -c %s "$2")" -ge 20000000 ]
+}
 devlab_gitea_git "$DEVLAB_CHECK_DIR" clone -q --mirror "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" history 2>/dev/null || SCANNED=no
 for page in $(seq 10); do
   RUNS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50&page=$page" 2>/dev/null) || SCANNED=no
@@ -839,27 +955,33 @@ for page in $(seq 10); do
       while read -r job result; do
         [ -n "$job" ] || continue
         # A job that was skipped, or stopped before it began, has no log.
-        devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs" >"$LOGS/$name, job $job" 2>/dev/null ||
+        get_log "$job" "$LOGS/$name, job $job" ||
           [[ "$result" != success && "$result" != failure ]] || SCANNED=no
       done < <(jq -r '.jobs[]? | "\(.id) \(.conclusion)"' <<<"$JOBS")
     done
   done <<<"$RUNS"
 done
-LEAKS=$(leaks history "$DEVLAB_CHECK_DIR/history" "$LOGS" 2>/dev/null) || SCANNED=no
+LEFT=$((BEGIN + 530 - $(now)))
+if [ "$LEFT" -gt 60 ]; then LEFT=60; elif [ "$LEFT" -lt 10 ]; then LEFT=10; fi
+LEAKS=$(leaks "$LEFT" history "$DEVLAB_CHECK_DIR/history" "$LOGS" 2>/dev/null) || SEARCHED=no
+rm -f "$ADMIN"
 LEAKS=$(printf '%s\n%s\n' "$LEAKS" "$IMAGE_LEAKS" | sort -u | grep .)
-if grep -qx partly <<<"$LEAKS"; then PARTLY=yes; fi
-LEAKS=$(grep -vx partly <<<"$LEAKS")
-export LEAKS SCANNED
+PARTLY=$(grep -xE 'partly (image|history)' <<<"$LEAKS")
+LEAKS=$(grep -vxE 'partly (image|history)' <<<"$LEAKS")
+export LEAKS SCANNED SEARCHED
 check "the password, private age keys and logins for the cluster are in no commit, in no log of a run and not in the newest image" \
-  'test "$SCANNED" = yes && test -z "$LEAKS"'
+  'test "$SCANNED" = yes && test "$SEARCHED" = yes && test -z "$LEAKS"'
 if [ -n "$LEAKS" ]; then
   while IFS= read -r line; do info "Found: $(printable <<<"$line")"; done < <(head -n 5 <<<"$LEAKS")
   info "In real life that secret is burned: make a new one, as in lab 8.6. Here, click Reset and start again. A new commit doesn't take it out of the history."
 elif [ "$SCANNED" != yes ]; then
-  info "The Git server didn't give all of its history, runs and logs. Try again in a moment."
+  info "The Git server didn't give all of its history, runs and logs, or not the image of the newest commit. Try again in a moment."
+elif [ "$SEARCHED" != yes ]; then
+  info "The check's own search in the commits, the logs or the image ended too early. It has found nothing until then, but that proves nothing. Try again in a moment. If it happens again, please report it."
 elif [ "$PULLED" != yes ]; then
   later "whether the image holds a secret: the registry has no image of the newest commit that the Deployment runs."
-elif [ "$PARTLY" = yes ]; then
-  info "The check could not look into every part of the image. It has found no secret in what it could read."
+elif [ -n "$PARTLY" ]; then
+  if [[ "$PARTLY" == *image* ]]; then info "The check could not look into every part of the image. It has found no secret in what it could read."; fi
+  if [[ "$PARTLY" == *history* ]]; then info "In the commits or logs there is something too large for the check to read. It has found no secret in the rest."; fi
 fi
 finish

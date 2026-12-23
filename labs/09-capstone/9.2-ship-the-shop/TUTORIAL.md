@@ -174,6 +174,9 @@ From now on you are the courier, as a pipeline would be. Bring version 2:
 export KUBECONFIG=~/practice/courier.kubeconfig; kubectl -n kiosk set env deployment/kiosk VERSION=2; echo "exit code: $?"
 ```
 
+(`export` counts until you close this terminal or take it back: from here on, every `kubectl` in it works as the
+courier. The last step takes it back.)
+
 Exit code 0, at once. But the new pods have only just begun to start! `set env`, `set image` and `apply` hand in a
 wish, and don't wait. This command waits:
 
@@ -235,8 +238,12 @@ fi
 The last line is easy to forget. `undo` works well, so its exit code is 0, and the run would be green. Everybody would believe
 that version 3 is live. The way back is no success: the run has to be **red**.
 
-There is another way: bring the manifests of the last good commit again. That is a little more work, but it also brings
-back what is not in the Deployment, a Service for example.
+`undo` goes back **one change** of the Deployment. If a deploy changes it twice, for example with `apply` and then with
+`set image`, `undo` stops in the middle. So change it only once per deploy.
+
+There is another way: bring the manifests of the last good version again. That is a little more work, but it also brings
+back what is not in the Deployment, a Service for example. Then note which image runs **before** you deploy. "The commit
+before" is not enough: perhaps its run was red, and it was never live.
 
 ```quiz
 The pipeline has gone back to the old version and is green. What is the problem?
@@ -282,7 +289,9 @@ Secret with SOPS and committed it. In the pipeline, it has to be opened for a mo
 | `sops decrypt secret.yaml > open.yaml` | It lies in a file. Does somebody copy that file into an image? |
 | `sops decrypt secret.yaml` with a pipe to `kubectl apply -f -` | It goes straight on. `-f -` means: read what comes through the pipe |
 
-Gitea hides the values of its own secrets in a log. It doesn't know what SOPS has decrypted, so it can't hide that.
+Gitea replaces its own secrets in a log by `***`, but only where the value stands exactly as it was stored. A part of
+it, the same in base64, or what SOPS has decrypted: all that would be readable. So don't rely on it, and never
+print a secret.
 
 ```quiz
 Why is it fine that `kubectl apply` prints `secret/shop-db configured` into the log?

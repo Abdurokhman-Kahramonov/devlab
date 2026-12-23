@@ -18,10 +18,11 @@ when a version is bad, the way must stop by itself, before anybody notices.
 | Cluster | The platform of lab 9.1. The pipeline works there as `deployer`; your own `kubectl` is the administrator |
 | Password of the database | `~/secrets/db.env`: `username` and `password`. The manifests expect the Secret `shop-db` with these two keys |
 | Key of the pipeline | `~/secrets/pipeline.key`, an age key. Its public half is `keys/pipeline.pub`; `keys/nodira.pub` is Nodira's |
-| On the runner | Maven, Docker, Trivy, SOPS, `kubectl`. Everything Maven needs is on the VM |
+| On the runner | Maven, Docker, Trivy, SOPS, `kubectl`. Everything Maven needs is on the VM too, but not inside `docker build`: there it would download everything again at every push. So build the jar first |
 
 Please keep these names, the next labs use them: the Deployment `shop` with the shop as its **first** container,
-the StatefulSet `postgres`, the Secret `shop-db` in the file `k8s/secret.yaml`, the image
+the StatefulSet `postgres`, the Secret `shop-db` in the file `k8s/secret.yaml`, the file `Dockerfile` in the root of
+the repository, the image
 `ci:3000/acme/shop:<commit>` with the **whole** commit as its tag. The base image stays one that is based on
 Ubuntu.
 
@@ -56,7 +57,7 @@ One job or five in `ci.yml`, other tools for the same work: you decide.
 - A version that starts but never gets ready is taken back: the run is red, the old version answers all
   the time, and the Deployment asks for the old image again.
 - The database's password, private age keys and logins for the cluster are in no commit, in no log of a run and not
-  in the image, also not in base64. A force push doesn't help: the server keeps the old commit.
+  in the image; the password and the keys also not in base64. A force push doesn't help: the server keeps the old commit.
 
 (The check pushes three commits of its own to `main` and takes everything back, also in the cluster. That
 takes **about five minutes**. Push before you click Check, and don't push or deploy while it runs. The check doesn't

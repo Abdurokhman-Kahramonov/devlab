@@ -212,7 +212,7 @@ devlab_cap_reset() {
   rm -rf /home/learner/infra /home/learner/shop /home/learner/secrets /home/learner/backup \
     /home/learner/ca /home/learner/runbook.md /home/learner/.terraform.d /home/learner/.config/sops \
     /home/learner/.config/opentofu /home/learner/.config/infra.env /home/learner/.docker/config.json \
-    "${DEVLAB_CAP_DIR:?}"
+    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -883,6 +883,9 @@ jobs:
             kubectl -n shop rollout undo deployment/shop
             exit 1
           fi
+      # The runner is used again: no login stays on it.
+      - if: always()
+        run: docker logout ci:3000; rm -f kubeconfig
 FILE
 }
 
@@ -905,9 +908,10 @@ cd ~/shop
 git switch -q main
 git pull -q
 secret SOPS_AGE_KEY <~/secrets/pipeline.key
-# The administrator's kubeconfig, with the login of deployer in place of the administrator's.
+# The administrator's kubeconfig, with the login of deployer in place of the administrator's. In one line (-c):
+# Gitea hides a secret in its logs only where it stands exactly as it was stored.
 kubectl -n shop create token deployer --duration=720h |
-  jq -R --slurpfile config <(kubectl config view --raw --minify -o json) '. as $token | $config[0]
+  jq -cR --slurpfile config <(kubectl config view --raw --minify -o json) '. as $token | $config[0]
     | .users[0].user = {token: $token} | .contexts[0].context.namespace = "shop"' | secret KUBECONFIG
 
 if [ ! -e .sops.yaml ]; then
