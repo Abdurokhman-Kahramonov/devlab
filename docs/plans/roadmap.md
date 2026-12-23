@@ -5,6 +5,8 @@ Each milestone gets its own detailed plan
 (`docs/plans/mN-<name>.md`, with class signatures and test lists) when it starts. This file fixes
 the order, the scope and the PR breakdown.
 
+What came after v0.1 (M6 to M12) is in project.md §14, with one plan per milestone in this folder.
+
 ## Goal
 Reach the v0.1 release: a person installs devlab from a GitHub Release and finishes lab 1.1 in under
 15 minutes on Windows, macOS or Linux. The way there is milestones M0–M4, then M5 (lab CI). Each
