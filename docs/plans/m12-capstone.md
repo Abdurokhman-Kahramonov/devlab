@@ -257,7 +257,7 @@ rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (
 It takes the network of a real pod from the VM (`devlab_k8s_pod_pid`, then `nsenter -n` with `curl` or `dig`). Names don't
 resolve there, so it uses addresses, and asks the cluster's DNS server directly.
 
-**A new pod is open for about a second** before the walls reach it (question c), so a probe from a pod of the check waits 3 s
+**A new pod is open for about a second** before the walls reach it (question c), so a probe from a pod of the check waits 4 s
 after "Ready" and tries again before it says "open".
 
 **"The internet" without internet.** The labs must work offline, so the check brings its own "outside": a network namespace
@@ -576,8 +576,23 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    (5.1 and 5.3, which publish through it, passed one cycle each. 5.1's second solve ends with an error, with the old code too.)
 4. **Pager, chaos and policy probes for checks** in `capstone.sh` (lab-author), with a killed-check test for each.
 
-   **Results** (2026-12-23): written, **not run yet**: no helper has run in a VM. Checked so far: `devlab lint`, shellcheck, and that the
-   Python in them compiles. The numbers of the spike above are the only measured ones.
+   **Results** (2026-12-23, VM `spike-cap`, the spike's shop behind walls, Prometheus and Alertmanager in the cluster):
+
+   | What | Result |
+   |---|---|
+   | errors → page → resolved | 29 to 38 s and 20 to 31 s, four rounds (D80: 45 each) |
+   | shop at 0 → page, back up | 34 and 40 s (D80: 40, so no room; the limit stays 90), 12 and 13 s until ready |
+   | probes | 13 at once: 1 s, 3 to 4 s when something doesn't answer, 4 to 5 s with new pods; new walls hold after 6 to 7 s (D80: 40) |
+   | nobody takes it back | errors gone after 245 and 247 s, replicas back after 181 and 182 s |
+   | killed check | 37 cases: `KILL` for the group and for the script only, `TERM`, and at 19 moments while a helper switches on or takes back. The next check starts at once, takes 0 to 5 s for the repair, and all is as before, also the owner of `replicas` |
+   | walls with a mistake | `0.0.0.0/0` for 443, `podSelector: {}`: seen. PostgreSQL gone, no "outside", no such pod, a port without a listener: unknown. No cluster: 2 |
+   | the learner's rules | the check's pod starts under `restricted` and a LimitRange with `min` and `max`; over the quota it is refused, with the reason |
+   | pager of 7.6 | its routes and its own four conditions, with Alertmanager in the cluster: pass |
+   | 9.1 | full cycle with the new files: setup 74 s on a used VM, start 7 lines fail, solve 5 to 7 s, check 18 to 26 s; check killed in 20 ways, only its `tofu` in 9: the next check passes each time |
+
+   Faults that the tests found: (1) `devlab_cap_reset` ended every setup without a word when there was no "outside" to remove
+   (`set -e`); (2) a probe pod behind a default deny can't see that a target lets everybody in: hence `devlab_cap_free_out`; (3) with
+   `k8s.sh` sourced again after `capstone.sh`, the address of Gitea and the pager is empty: the probes now stop and say so.
 
    | Helper | What it does | For |
    |---|---|---|
@@ -585,7 +600,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | `devlab_cap_now`, `_pages`, `_page_wait`, `_quiet` | alerts that began after a moment: rang, over, still open; waits for one; waits until the alerts of an earlier fault are over | 9.4 (3), (4); 9.5 (3) |
    | `devlab_cap_errors_on`, `_errors_off`, `_requests` | errors in one shop pod, 4 minutes at most; customers' requests, 7 minutes at most | 9.4 (3), 9.5 (3) |
    | `devlab_cap_shop_away`, `_shop_back` | the shop at 0 replicas, 3 minutes at most, and back | 9.4 (4) |
-   | `devlab_cap_outside`, `_probe_pod`, `_probes` | the "outside", the check's own pods, and a list of probes at the same moment: open, blocked or unknown | 9.3 (1), (2), (7); 9.4 (5); 9.5 (2), (4) |
+   | `devlab_cap_outside`, `_probe_pod`, `_free_out`, `_probes` | the "outside", the check's own pods, a free way out for some of them, and a list of probes at the same moment: open, blocked or unknown | 9.3 (1), (2), (7); 9.4 (5); 9.5 (2), (4) |
 
    Decided here (on the owner's behalf 2026-12-23, for review):
    - **A page counts by the time its alert began**, not by the time of the message: Alertmanager repeats old alerts. So the pager now
@@ -604,10 +619,11 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      `restricted`, and are never "ready", so a pod with the shop's label gets no customers. With 9.1's `dry_pod` they share only
      the reason of a refusal (`devlab_cap_refusal`): one is a dry run with a spec to be refused, the other a real pod.
 
-   **Not tested yet** (scripts are ready, for the VM `spike-cap`): all of the table; checks killed at each step (`KILL` for the group and for the
-   script only, `TERM`), also while they take things back; the two timers when nobody takes anything back; `devlab_cap_reset` with
-   everything switched on; 9.1's check after its small change; the new messages of `hello-repo.sh` (review of #104). Not planned here: HTTPS with the
-   learner's certificate (9.3), arm64, CI.
+   For 9.3 (1): `podSelector: {}` as the allowed source shows only from a pod in `shop` with the label `dev.devlab/free=1`, after
+   `devlab_cap_free_out shop`. For 9.4 and 9.5: call `devlab_cap_quiet` before each fault, or an old alert's page may come in between.
+
+   **Not tested:** HTTPS with the learner's own certificate (9.3), the helpers inside a real check of 9.3 to 9.5 and their whole time, Prometheus
+   with Kubernetes discovery, Module 7's own VM with the changed pager, restart of the VM in the middle of a fault, arm64, CI.
 5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
 
    **Results** (2026-12-23, VM `spike-cap`, Windows 11, HCS; scripts as root over SSH, the learner's part as `learner`):

@@ -677,9 +677,11 @@ devlab_cap_check_back() {
   devlab_cap_errors_off || rc=1
   devlab_cap_shop_back || rc=1
   devlab_k8s_check_cleanup
+  timeout 15 kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1
   # An error message also means: not sure.
-  [ -z "$(timeout 15 kubectl get pods -A -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found -o name 2>&1)" ] || rc=1
+  [ -z "$(timeout 15 kubectl get pods,networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found -o name 2>&1)" ] || rc=1
   devlab_cap_outside off
+  rm -f "$DEVLAB_CAP_CHANGES/new"
   return "$rc"
 } 9>&-
 
@@ -911,8 +913,9 @@ devlab_cap_shop_back() {
 # VM. The address is reserved for documentation, so nothing real is ever asked (D63).
 devlab_cap_outside() {
   local ns=devlab-outside dev=devlab-out0
-  ip netns del "$ns" 2>/dev/null
-  ip link del "$dev" 2>/dev/null
+  # Nothing there is normal; and setup scripts, which stop at an error, come here through devlab_cap_reset.
+  ip netns del "$ns" 2>/dev/null || true
+  ip link del "$dev" 2>/dev/null || true
   [ "$1" = on ] || return 0
   ip netns add "$ns" && ip link add "$dev" type veth peer name eth0 netns "$ns" &&
     ip addr add 203.0.113.2/24 dev "$dev" && ip link set "$dev" up &&
@@ -944,6 +947,16 @@ devlab_cap_probe_pod() {
   return "$rc"
 } 9>&-
 
+# devlab_cap_free_out <namespace>: the check's pods with the label dev.devlab/free=1 may go everywhere out of
+# this namespace, whatever the learner's policies say. Without it, a default deny stops the probe at its own
+# door, and a target that lets every pod of the namespace in looks closed.
+devlab_cap_free_out() {
+  jq -n --arg check "$DEVLAB_K8S_CHECK_LABEL" '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
+    metadata: {name: "devlab-free", labels: {($check): "1"}},
+    spec: {podSelector: {matchLabels: {($check): "1", "dev.devlab/free": "1"}}, policyTypes: ["Egress"], egress: [{}]}}' |
+    timeout 15 kubectl -n "$1" create -f - >/dev/null 2>&1
+} 9>&-
+
 # devlab_cap_probes <seconds> <<<"<name> <from> <to> <port> <open|blocked>" (a line for each probe): tries
 # all at the same moment and prints for each "<name> open", "<name> blocked" or "<name> unknown <why>".
 #   from: <namespace>/<pod>. The probe goes out from this pod's own network, whatever its image has in it.
@@ -957,10 +970,10 @@ devlab_cap_probe_pod() {
 # <seconds> are over (a new policy needs a moment), and then it must hold twice in a row.
 # 0: all as expected. 1: not. 2: the probes couldn't run at all; then nothing is printed.
 devlab_cap_probes() {
-  local lines
+  local lines gateway=${DEVLAB_K8S_GATEWAY:?is empty: was k8s.sh sourced again after capstone.sh?}
   lines=$(cat)
   timeout -k 5 $(($1 + 90)) python3 -I - "$1" "$lines" "k3d-$DEVLAB_K8S_CLUSTER-server-0" \
-    "$DEVLAB_K8S_GATEWAY" "$DEVLAB_K8S_CHECK_LABEL" 9>&- <<'PY'
+    "$gateway" "$DEVLAB_K8S_CHECK_LABEL" 9>&- <<'PY'
 import datetime, errno, glob, json, os, re, socket, subprocess, sys, threading, time
 
 seconds, lines, node, gateway, check_label = sys.argv[1:]
