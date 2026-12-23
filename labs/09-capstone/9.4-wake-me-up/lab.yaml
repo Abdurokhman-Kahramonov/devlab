@@ -1,0 +1,27 @@
+id: 9.4-wake-me-up
+module: 9
+order: 4
+title:
+  en: Wake me up
+  uz: Meni uyg'ot
+difficulty: hard
+minutes: 60
+requires: [9.3-lock-it-down, 7.6-alerts]
+profile: lite
+vms: [cap]
+# Setup builds the end of 9.3 and waits for three runs of the pipeline.
+setup:
+  on: cap
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: cap
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: "Open Gitea"
+    vm: cap
+    port: 3000
+    path: /
+tags: [alerts, prometheus, alertmanager, on-call, kubernetes, networkpolicy, opentofu, promql]

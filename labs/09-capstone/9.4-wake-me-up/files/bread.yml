@@ -1,0 +1,8 @@
+# For the tutorial: burnt bread, counted and as a share.
+groups:
+  - name: bread
+    rules:
+      - alert: ManyBurntLoaves
+        expr: increase(loaves_total{result="burnt"}[30s]) > 5
+      - alert: BadShareOfLoaves
+        expr: sum(rate(loaves_total{result="burnt"}[30s])) / sum(rate(loaves_total[30s])) > 0.05

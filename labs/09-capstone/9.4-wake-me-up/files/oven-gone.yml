@@ -1,0 +1,10 @@
+# For the tutorial: two ways to ask whether the ovens are gone.
+groups:
+  - name: bakery
+    rules:
+      - alert: OvenIsZero
+        expr: up{job="oven"} == 0
+        for: 15s
+      - alert: NoOvenIsOne
+        expr: absent(up{job="oven"} == 1)
+        for: 15s
