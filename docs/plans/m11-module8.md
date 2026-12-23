@@ -1,5 +1,7 @@
 # Plan: M11 — Module 8 "Security" → v0.7
 
+**Done (2026-12-23):** v0.7.0 released, after the owner's yes. Open for later: the last points of the security review in step 10.
+
 Status: **approved by the owner (2026-12-17)**: "yes I approve, go ahead", with the three recommended
 answers: D64 keep root login by key, D65 slower Starts with a hint on older `ci` VMs, and HTTPS/TLS left to
 the Capstone (eight labs). D58–D66 are in project.md §17.
@@ -486,6 +488,10 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    neighbour with port 22", not "this is web1", so after a restart a VM of the learner's own that got web1's old
    address could be scanned (sync the addresses at every Check, or compare host keys); 8.1's database password is
    the same everywhere (throwaway data, only lab VMs reach it); no list of our own checksums for the Maven files.
+
+   *Released (2026-12-23):* tag `v0.7.0` on f8dce65 → `release.yml` built all eight packages, smoke-tested the app
+   on each of the four systems, and published them with `SHA256SUMS`; the downloaded files all match it, and the
+   Windows zip starts, says 0.7.0 and lists 60 labs.
 
 Each lab step ends as in Module 7: solved twice, every tutorial command run as `learner`, likely wrong solutions
 tried (each fails only its own lines), the check killed half way and run again, setup on a solved VM;
