@@ -39,7 +39,7 @@ green message at the top of the page. Only this machine, set up this time, makes
    check accepts both the 2025 name and Juice Shop's name.
 
 Leave Juice Shop running. It has no way out of sec: it can't reach the internet, your computer
-or the other lab machines, so nothing you do to it leaves the lab.
+or the other lab machines, so nothing you do to it leaves the lab. Still, don't type a real password or email address into it.
 
 ## Done when
 - `~/answers/flags.txt` has a line with the flag of each of the five challenges, and each of these

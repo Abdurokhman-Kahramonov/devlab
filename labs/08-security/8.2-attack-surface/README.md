@@ -51,9 +51,9 @@ in this module (a real server would turn root login off).
   - lb's ban lasts at least 1 hour. The check lifts it again at the end.
 
 **After a restart** of a machine or of your computer, the machines can get new addresses. devlab
-writes them into `/etc/hosts` when you click **Start machines**, not at Check, so click **Start
-machines** first (it keeps your work), then Check. Until then lb's check refuses to scan or log in
-to an address that may belong to another machine now. devlab may also connect from a new address
+writes them into `/etc/hosts` when you click **Start machines**, not at Check. Click it first (it
+keeps your work), **before you scan** or check anything again: until then `web1` can lead to a machine
+that isn't yours. lb's check refuses to scan or log in to an address that may be wrong. devlab may also connect from a new address
 then: update `ignoreip`.
 
 ## Commands you'll use

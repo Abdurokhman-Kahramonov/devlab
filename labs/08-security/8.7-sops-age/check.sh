@@ -112,9 +112,11 @@ HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
 export EXPECTED NODIRA HEAD_RUN
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
 if [ "$HEAD_RUN" != success ]; then
-  [ "$HEAD_RUN" != none ] ||
-    info "The newest commit on main has started no run. Is [skip ci] in its message, or does ci.yml not run on a push to main?"
-  [ "$HEAD_RUN" = none ] || info "The run of the newest commit on main: $HEAD_RUN. Open it on the page Actions and look at the red job. A job that reads a file of the repository needs actions/checkout as its first step."
+  case $HEAD_RUN in
+    none) info "The newest commit on main has started no run. Is [skip ci] in its message, or does ci.yml not run on a push to main?" ;;
+    running) info "The run of the newest commit on main isn't finished. Look at it on the page Actions, and check again when it is." ;;
+    *) info "The run of the newest commit on main: $HEAD_RUN. Open it on the page Actions and look at the red job. A job that reads a file of the repository needs actions/checkout as its first step." ;;
+  esac
 fi
 
 # --- The file ---
@@ -140,9 +142,11 @@ if [ ! -f "$REPO/$FILE" ]; then
 elif [ -z "$VALUES" ]; then
   info "The check can't read $FILE as one YAML document with a Secret in it. SOPS encrypts only the values, so the file stays YAML; and put other objects into files of their own."
 elif [ "$VALUES" != yes ]; then
-  info "At least one value under data or stringData can be read by everybody. If it was the real login: see the last line of this check."
+  info "It isn't a Secret with values, or at least one value under data or stringData can be read by everybody. If it was the real login: see the last line of this check."
 elif [ "$NAMES" != yes ]; then
   info "More than the values of data and stringData is encrypted in $FILE. encrypted_regex in .sops.yaml says which parts to encrypt. It needs ^ at the start and \$ at the end: data alone also fits metadata."
+elif [ -z "$KEYS" ]; then
+  info "The file has no list of age keys. Are the keys in .sops.yaml under one age:, not in two key groups? The file that exists has to be encrypted again after that."
 elif [[ ",$KEYS," != *",$NODIRA,"* ]]; then
   info "The file isn't encrypted for the key in keys/nodira.pub. After a change in .sops.yaml, the files that exist need: sops updatekeys"
 elif [ -z "$PLAIN" ]; then
@@ -266,7 +270,9 @@ for page in $(seq 10); do
   while read -r run attempts sha name; do
     if ! git -C "$DEVLAB_CHECK_DIR/history" cat-file -e "$sha" 2>/dev/null; then
       devlab_gitea_git "$DEVLAB_CHECK_DIR/history" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_HELLO" \
-        "$sha:refs/devlab/$sha" 2>/dev/null
+        "$sha:refs/devlab/$sha" 2>/dev/null ||
+        # One that the server has really deleted can't be read by anybody.
+        ! devlab_gitea_api GET "/repos/$DEVLAB_HELLO/git/commits/$sha" >/dev/null 2>&1 || SCANNED=no
     fi
     for attempt in $(seq "$attempts"); do
       if ! JOBS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/attempts/$attempt/jobs" 2>/dev/null); then

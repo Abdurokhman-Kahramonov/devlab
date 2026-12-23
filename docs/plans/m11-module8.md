@@ -444,7 +444,7 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    | killed check | After 6, 12 and 18 s: the next check passes, `main`, the pods and the cluster's Secret are as before. |
    | after the reviews | The search for the token also covers commits that a force push has hidden (Gitea still serves them; each has a run) and every attempt of a run that was started again. New hints: a rule for `data` only or without `^` and `$`, a file that isn't one YAML document, a commit that started no run. An empty value counts as nothing to encrypt. All cases above were run again from a clean start and are judged right. |
    | left as it is | A Secret that is applied after the new image passes, and so does a decrypted Secret in `$GITHUB_STEP_SUMMARY`. A hidden commit without a run isn't found. Not tried: artifacts, forks, a `ci` VM that has to download the tools first. |
-   | 8.8, from its last review | lb: a password that sshd takes only from devlab's address (a `Match` block) now fails its own line; tried on the VMs with `Match`, with the old settings and with the solution. |
+   | 8.8, from its last review | lb: a password that sshd takes only from devlab's address (a `Match` block) now fails its own line; tried on the VMs with `Match`, with the old settings and with the solution. `AuthenticationMethods publickey` is accepted, as before. |
 
 8. **Lab 8.8** (boss).
 
@@ -466,6 +466,13 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 9. *(Only if needed)* **labs-e2e split** `8a`/`8b` (release-engineer), as soon as a job passes 60 min.
 10. **Release v0.7.0**: notes, README, 8.3 and 8.8 by hand with the packaged app on Windows, security review
     of everything since 0.6.0, tag after the owner's yes.
+
+   **Security review of everything since 0.6.0** (2026-12-23, by reading, no VM): nothing blocking or high. Done
+   because of it: 8.2 says to click Start machines *before* scanning; Maven checks Maven Central's checksums
+   strictly (`-C`); 8.3 warns about real passwords. Can wait, for a later release: `devlab_peer_ip` proves "a direct
+   neighbour with port 22", not "this is web1", so after a restart a VM of the learner's own that got web1's old
+   address could be scanned (sync the addresses at every Check, or compare host keys); 8.1's database password is
+   the same everywhere (throwaway data, only lab VMs reach it); no list of our own checksums for the Maven files.
 
 Each lab step ends as in Module 7: solved twice, every tutorial command run as `learner`, likely wrong solutions
 tried (each fails only its own lines), the check killed half way and run again, setup on a solved VM;
