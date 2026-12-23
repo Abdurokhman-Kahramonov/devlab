@@ -469,6 +469,10 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
 10. **Release v0.7.0**: notes, README, 8.3 and 8.8 by hand with the packaged app on Windows, security review
     of everything since 0.6.0, tag after the owner's yes.
 
+   **All modules in CI** (2026-12-23, labs-e2e run 51226067052 on 594dbd3): all 60 labs pass; the longest job is
+   Module 8's with 51 min. The tag goes on the commit that adds these lines: only the notes and this plan changed
+   since that run. What M12 merges afterwards isn't part of 0.7.0.
+
    **Packaged app on Windows 11** (2026-12-23; built from the release branch with its own home folder, new VMs,
    `devlab start/check/reset`; the solutions were run over SSH): 8.3: start 344 s with creating `sec` (its first boot
    passes with Maven's `-C`), 1 of 6 checks pass before, all after, twice; reset 45 s. 8.8: start 334 s with creating
