@@ -192,6 +192,9 @@ devlab_cap_provision() {
 # no lab has used, OpenTofu and Module 8's tools as here, fresh Maven files for the runner and the
 # learner, the pager stopped and empty, and nothing left in the learner's folders.
 devlab_cap_reset() {
+  devlab_cap_stop_left
+  # A learner may have stopped it, and nothing below works without it.
+  systemctl start docker || return 1
   devlab_ci_reset || return 1
   devlab_sectools_ci || return 1
   # No download while the image is there; a learner may have removed it.
@@ -262,6 +265,9 @@ TF
 *.tfstate
 *.tfstate.*
 *.tfplan
+*.plan
+tfplan
+plan.out
 FILE
   cat >"$dir/README.md" <<'FILE'
 # The platform of Acme Tea Co.
@@ -314,7 +320,7 @@ git config --global pull.rebase false
 rm -rf ~/infra
 git clone -q http://ci:3000/acme/infra ~/infra
 line='if [ -r ~/.config/infra.env ]; then . ~/.config/infra.env; fi'
-grep -qxF "$line" ~/.bashrc || printf '\n# The login and the passphrase for tofu\n%s\n' "$line" >>~/.bashrc
+grep -qsxF "$line" ~/.bashrc || printf '\n# The login and the passphrase for tofu\n%s\n' "$line" >>~/.bashrc
 LEARNER
 
   kubectl create namespace shop >/dev/null || return 1
@@ -541,7 +547,8 @@ devlab_cap_infra_clone() {
 
 # devlab_cap_as_learner <seconds> <command...>: in the fresh clone, with nothing of root's environment
 # and with the values of ~/.config/infra.env, as in the learner's terminal. DEVLAB_CAP_KEY=wrong: with
-# other values for the variables, so also for the passphrase, and without TF_ENCRYPTION.
+# other values for the variables, so also for the passphrase, and without TF_ENCRYPTION. Without the file 9
+# of devlab_check_alone: a process that outlives the check would hold its lock.
 devlab_cap_as_learner() {
   local seconds=$1
   shift
@@ -560,7 +567,18 @@ devlab_cap_as_learner() {
           case ${!name} in [[{]*) ;; *) printf -v "$name" %s devlab-check-another-passphrase ;; esac
         done
       fi
-      exec "$@"' "$DEVLAB_CAP_DIR/infra" "$DEVLAB_TOFU_RC" "$@" </dev/null
+      exec "$@"' "$DEVLAB_CAP_DIR/infra" "$DEVLAB_TOFU_RC" "$@" </dev/null 9>&-
+}
+
+# devlab_cap_stop_left: stops what runs in the check's clone: the provider of a tofu that was killed ends
+# by nobody, and the tofu of a killed check would go on changing the cluster.
+devlab_cap_stop_left() {
+  local pid
+  for pid in $(pgrep -u learner '^(tofu|terraform-provi)'); do
+    case $(readlink "/proc/$pid/cwd" 2>/dev/null) in
+    "$DEVLAB_CAP_DIR"/*) kill -KILL "$pid" 2>/dev/null || true ;;
+    esac
+  done
 }
 
 # devlab_cap_state <METHOD> <path or ""> [JSON]: Gitea's state registry as the administrator `devlab`.

@@ -320,7 +320,7 @@ devlab_trivy_db_fetch() {
   done
   if [ "$gone" = no ]; then
     echo "devlab: could not download Trivy's pinned database now (a source didn't answer, was too" \
-      "slow or refused); it is tried again at the Start of labs 8.5-8.7" >&2
+      "slow or refused); it is tried again at the Start of the lab" >&2
     return 1
   fi
   echo "devlab: WARNING: no source has Trivy's pinned database ($DEVLAB_TRIVY_DB_BUILT) any more." \
