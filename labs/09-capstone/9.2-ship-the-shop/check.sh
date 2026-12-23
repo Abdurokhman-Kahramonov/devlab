@@ -237,6 +237,13 @@ export HEAD_RUN
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
 run_info "the newest commit on main" "$HEAD_RUN" "$HEAD_SHA"
 
+# The run may have been green before the last pod was ready.
+if tagged "$(running)" "$HEAD_SHA"; then
+  for _ in $(seq 30); do
+    if all_ready; then break; fi
+    sleep 1
+  done
+fi
 if ! DEPLOYMENT=$(kube get deployment shop --ignore-not-found -o json 2>/dev/null); then
   check "the cluster answers" 'false'
   info "The cluster didn't say what runs in shop. Check again in a moment."
