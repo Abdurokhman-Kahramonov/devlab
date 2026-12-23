@@ -3,8 +3,8 @@
 Status: **written on the owner's behalf (2026-12-23), for review.** The owner's conditions: everything runs in
 Multipass VMs on the learner's own computer; no cloud account, payment, card, registration or token of an outside
 service; order Module 8 → Capstone → Module 6 (cloud, simulated and free). All other points (D68–D80,
-project.md §17) were decided by the architect while the owner was away. Nothing is built yet, and no VM was
-started for this plan: what is measured, read at a source or only assumed is marked.
+project.md §17) were decided by the architect while the owner was away. **State:** the spike (step 2) is done, its
+results are below step 2; lab 9.1 (step 5) is written. What is measured, read at a source or only assumed is marked.
 
 Order: M11's labs are all merged. The owner said that the Capstone starts right after them, without asking;
 publishing v0.7.0 waits for their yes and doesn't hold up M12. Its preparation (PR #100) is merged before
@@ -67,7 +67,8 @@ tutorial says so and names both (`tofu` / `terraform`). It also can encrypt its 
 **D71 — One provider, pinned and offline.** Only `hashicorp/kubernetes`, in OpenTofu's own build. OpenTofu
 1.13.13 and the provider 3.6.0 are pinned by SHA-256 in `vm-lib/tofu.sh`, downloaded once into `clean`; the
 provider sits in a filesystem mirror, and `/etc/tofu.rc` (`TF_CLI_CONFIG_FILE`) names only that mirror, so
-`tofu init` never goes to the internet. The lock file is committed; setup's copy has the checksums (`h1:`) of both CPU
+`tofu init` never asks a provider registry. (A registry *module* in the code would still make it ask the internet: the
+labs use none, and 9.1's README says so.) The lock file is committed; setup's copy has the checksums (`h1:`) of both CPU
 types, because `init` from a mirror writes only its own. No third-party modules. *Instead:* k3d or
 docker providers (community, and they would manage the cluster under OpenTofu's own state), helm (a second new
 tool), random/tls (put passwords and private keys into the state), a Gitea provider (more to learn for little).
@@ -78,8 +79,10 @@ describes and shows locks and versions. **Where the values are:** setup writes o
 `learner`, mode 600), with `TF_HTTP_USERNAME`, `TF_HTTP_PASSWORD` (a Gitea token of the learner that may only read and
 write packages) and `TF_VAR_state_passphrase`, random at every setup; `versions.tf` already declares that variable as
 sensitive. The learner's shell loads the file, and so does the check, as the user `learner`, before each `tofu`. The
-READMEs name it as the only place for such values; whoever prefers `TF_ENCRYPTION` puts it there too. *Instead:* a local file (no lock, no team); the `kubernetes` backend: lost
-with the cluster, but it is the **fallback** if the spike finds Gitea's doesn't work.
+READMEs name it as the only place for such values; whoever prefers `TF_ENCRYPTION` puts it there too. **What this doesn't protect
+against:** somebody who logs in to Gitea with the learner's password, which everybody knows (D46, D51), can push code and
+run a workflow as the runner, and that is as good as root on this VM. 9.1's README says so. *Instead:* a local file (no
+lock, no team); the `kubernetes` backend: lost with the cluster. The spike showed that Gitea's works, so no fallback is needed.
 
 **D73 — The app is the real shop, built from source, offline.** `acme/shop` holds `shop-src.tar.gz` of
 `apps-v0.6.0` plus two small tests from the lab's `files/`; the pipeline runs Maven against a cached repository
@@ -96,10 +99,23 @@ than `deployer`, because whoever can start a pod can use any of them.
   Traefik's IngressRoutes and Middlewares, HTTPRoutes (read and write); pods, their logs, ReplicaSets and events (read).
   *Not:* the namespace itself, quotas, LimitRanges, Roles, RoleBindings, ServiceAccounts and their tokens,
   NetworkPolicies, `pods/exec`.
-- *What stays possible, and the README says so:* the login reads every Secret of `shop`, and it can give its pods the labels
+- *What stays possible, and the README says so:* the login reads every Secret of `shop`; because it may create Secrets, it
+  can make a token of any ServiceAccount there, its own too, that has no end date (a Secret of the type
+  `kubernetes.io/service-account-token`); it can publish Traefik's own read-only API (`api@internal`) with an IngressRoute
+  (tried on the VM: it answers 200 and shows the routes of all namespaces); and it can give its pods the labels
   that a NetworkPolicy lets through. It protects against mistakes, not against an attacker. The runner itself is as good as root on
   this VM (D46): the state's passphrase, the administrator's kubeconfig, the age keys and the CA's key are all readable
   for it. At work, the runner is another machine.
+
+**What the labs must take care of** (from the security review of step 2):
+- *9.1:* the passphrase has at least 128 random bits; `infra.env` is written as `learner` with `umask 077` from the start and
+  never shown; the check looks at **every stored version** of the state, because Gitea gives an old open one to everybody;
+  `tofu` runs as `learner` with `TF_CLI_CONFIG_FILE` set (`runuser` doesn't read `/etc/environment`), and its output, the
+  plan and `tofu show -json` go to a folder for root only. The quota also has `services.loadbalancers` and `services.nodeports`
+  at 0 (tried: k3s starts a pod with a port of the node for a LoadBalancer), and `baseline` is on `monitoring` too. The check doesn't claim that tokens are out of reach.
+- *9.2:* the pipeline gets a registry token of its own, not the learner's.
+- *9.3:* every Ingress names its host; pods can't reach Gitea; Traefik's API isn't published to the outside (above).
+- *9.4:* the text of a page comes from pods: a check never runs or prints it as it is.
 
 *Instead:* `tofu apply` in the pipeline: "GitOps", but it needs a cluster-admin login and the state's passphrase as CI secrets.
 
@@ -232,7 +248,8 @@ an API, and devlab's links are plain `http`.
 
 All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (5 minutes when solved, D80).
 
-**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2560 Mi, 10 pods; defaults for a
+**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2560 Mi, 10 pods, no
+Services of the types LoadBalancer and NodePort; defaults for a
 container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pods of 512 Mi for a moment (two, one more in a
 rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
 
@@ -289,7 +306,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   tutorial shows it. A pipeline that ignores its tests therefore passes 9.2; the README asks for it, the check doesn't see it.
 - **How (c) gets its hole.** An Alpine base under an Ubuntu-style Dockerfile wouldn't build, and the run would be red without
   any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
-  lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`, or `/lib/apk/db/installed`), as 8.5's
+  lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`; the README asks for an Ubuntu base, D75), as 8.5's
   third commit does. The package is `gpgv` (question g): on Ubuntu 22.04 and 24.04 its only HIGH is CVE-2025-68973, and it has no CRITICAL. First the
   check proves the finding: it puts that one line on top of the image that the learner's pipeline has pushed, and scans the result
   (it doesn't build the learner's Dockerfile itself: that needs the shop's jar). If that doesn't build or shows no such
@@ -299,7 +316,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   (a, d); one replica (only the line "two replicas": Kubernetes' default rollout has no gap with one either); the
   admin's kubeconfig as the secret (e).
 - Must pass: `rollout undo`, or applying the old commit again; one job or five; `kubectl set image` or a rendered
-  manifest; a Dockerfile that builds in a stage, as long as the tests ran; a newer clean base image; Kustomize.
+  manifest; a Dockerfile that builds in a stage, as long as the tests ran; a newer clean Ubuntu base image; Kustomize.
 - Clean-up: `hello-repo.sh`'s machinery (D78): main goes back while the workflows are off, then the Deployment's pod
   template as it was saved (`DEVLAB_HELLO_PUT_BACK=template`), then the check's images. Until all is back, the state stays on disk.
 - **What `hello-repo.sh` needs from this lab** (review of step 3): the settings are assigned after the **last** `source`, because sourcing
