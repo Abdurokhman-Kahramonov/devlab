@@ -50,29 +50,40 @@ Fixed are only the names above: `~/ca/ca.key`, `~/ca/ca.crt`, `shop-tls` and `k8
 names, the kind of key, Ingress or a route of Traefik: you decide.
 
 ## Done when
+**The shop**
 - The newest run on `main` of `acme/shop` is green, and two pods of the shop run its image.
+
+**Walls**
 - Only Traefik reaches the shop, and only the shop reaches the database. Also no other pod in the namespace `shop` does.
 - The shop gets only to its database and to the cluster's DNS: not to the internet, not to Gitea, not to the API of
   Kubernetes. The database and any other pod in `shop` get nowhere (DNS is fine).
 - Nobody gets into `monitoring`, and its pods get nowhere (DNS is fine).
 - A new pod of the shop gets ready behind the walls.
+
+**HTTPS**
 - `https://shop.test/api/products` answers for somebody who trusts only `~/ca/ca.crt`. The certificate has this name
   in its `subjectAltName` (browsers look only there), is good for at least 30 more days, and is not the certificate of the
   CA itself.
+- The server has a key of its own, not the one of the CA.
 - `~/ca/ca.key` belongs to `~/ca/ca.crt`, and only you can read it.
 - The certificate that the server shows is the one in `k8s/tls.yaml`. The file is encrypted, and the pipeline's key and
   Nodira's key both open it.
+
+**From outside**
 - Over plain HTTP, the shop gives out nothing. "Not found" is fine, and so is a redirect to HTTPS.
 - `/actuator`, `/chaos` and all other pages are closed from outside, also in disguise (`//chaos`, `/api/../chaos`).
   Under another name than `shop.test`, nothing answers.
 - No route of Traefik leads around the walls: none of yours opens Traefik's own pages (services that end in
   `@internal`), and no Middleware uses `forwardAuth`.
+
+**The code**
 - All walls are in the code: `tofu plan` in a fresh clone of `main` changes nothing, and when somebody deletes all
   NetworkPolicies in `shop` and `monitoring`, `tofu apply` brings them back.
-- No private key is in a commit of the two repositories or in a log of the pipeline, also not in base64.
+- No private key, also no age key, is in a commit of the two repositories or in a log of the pipeline, also not in base64.
 
 (The check takes **about two and a half minutes**. It starts small pods of its own, deletes one pod of the shop, and once deletes
-all NetworkPolicies in the two namespaces for some seconds. It puts everything back. Push before you click Check, and run no
+all NetworkPolicies in the two namespaces for some seconds. It puts everything back; if it is stopped in the middle, the
+policies come back by themselves after three minutes. Push before you click Check, and run no
 `tofu` and no push while it works.)
 
 ## Commands you'll use
@@ -84,11 +95,16 @@ In OpenTofu a policy is a `kubernetes_network_policy_v1`, or your YAML in a `kub
 
 ## Good to know: what this protects, and what not
 - **Walls limit the damage, they don't prevent the break-in.** Whoever takes over the shop still gets to the database: the
-  shop has to. But not to Gitea, not to the cluster, and the orders don't leave by a way of their own.
+  shop has to. But not to Gitea and not to the cluster. And sending the orders away gets much harder, not impossible: the DNS
+  of the cluster asks other servers for names it doesn't know, and small pieces of data can hide in such names.
 - **The node goes through every wall.** Kubernetes needs that for its probes. Who is root on the VM can reach each pod.
 - **Traefik stands outside the walls.** It has to reach the shop, and nothing limits where it may go. So who may write
-  routes can send Traefik to other places. That's why the last lines about routes are there.
-- **The certificate convinces only those who trust your CA**: here, you. A real shop takes its certificate from a CA that
+  routes can send Traefik to other places. The line about routes above is a test, not a wall: `deployer` can still make
+  such a route tomorrow, and nothing stops it.
+- **Never import `ca.crt` into your browser or your computer.** Your computer would then trust everything this CA signs, and
+  its key lies on a practice machine. Whoever gets the key could be your bank. In this lab, `curl --cacert ~/ca/ca.crt` trusts it for one
+  command only. If you want to look with a browser, let it warn you.
+- **The certificate convinces only those who trust your CA**: here, that one command. A real shop takes its certificate from a CA that
   browsers know already, for example Let's Encrypt, and a program renews it. This certificate ends one day, and nobody will
   remind you: write the date down.
 - **`deployer` reads the key of the certificate** in the cluster, as every Secret in `shop`. The key of your CA is not

@@ -3,7 +3,8 @@
 # The walls are judged by who reaches whom, not by what the policies say (devlab_cap_probes): from pods of
 # the check, and from the networks of the real pods. "Blocked" counts only when the node itself got an answer
 # at the same moment. Then the check deletes all NetworkPolicies and lets the learner's code bring them back:
-# they are kept in $KEEP until they are back, so the next check repairs a killed one.
+# they are kept in $KEEP until they are back. A unit of systemd puts them back after three minutes when the
+# check is killed, and so does the next check.
 # HTTPS is judged as a customer sees it, who knows nothing but ~/ca/ca.crt.
 #
 # Nothing here prints a private key or has one in a command line. What needs one reads it from a file that
@@ -42,34 +43,9 @@ print("".join(c if c.isprintable() else " " for c in text).strip()[:300])' "$PRI
 
 # --- Taking everything back ---
 
-# policies <namespace>: the learner's NetworkPolicies there, as a list in JSON. Non-zero: no answer.
-policies() { kube -n "$1" get networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" --show-managed-fields -o json 2>/dev/null; }
-
 put_back() {
-  local ns file name now
-  # Without "changed", nothing has been touched yet.
-  if [ ! -e "$KEEP/changed" ]; then
-    rm -rf "$KEEP"
-    return 0
-  fi
-  devlab_k8s_wait 60 >/dev/null 2>&1 || return 1
-  for ns in shop monitoring; do
-    [ -d "$KEEP/$ns" ] || continue
-    # Only an answer counts: without one, the next check must still find what is kept here.
-    now=$(kube get namespace "$ns" --ignore-not-found -o jsonpath='{.metadata.uid}{.status.phase}' 2>/dev/null) || return 1
-    [ "$now" = "$(cat "$KEEP/$ns/uid")Active" ] || continue
-    now=$(policies "$ns") || return 1
-    now=$(jq -r '.items[].metadata.name' <<<"$now") || return 1
-    # One that the check didn't save: the learner has built other walls since.
-    if [ -n "$(for name in $now; do [ -e "$KEEP/$ns/$name.json" ] || echo other; done)" ]; then continue; fi
-    for file in "$KEEP/$ns"/*.json; do
-      [ -e "$file" ] || continue
-      name=$(basename "$file" .json)
-      if grep -qxF -- "$name" <<<"$now"; then continue; fi
-      devlab_cap_put "$file" || return 1
-    done
-  done
-  rm -rf "$KEEP"
+  if [ -e "$KEEP/changed" ]; then devlab_k8s_wait 60 >/dev/null 2>&1 || return 1; fi
+  devlab_cap_policies_back "$KEEP"
 }
 cleanup() {
   local rc=0
@@ -150,7 +126,7 @@ SHOP=$(devlab_cap_pod shop shop)
 SHOP_FOUND=$?
 LISTED=yes COUNT=0
 for ns in shop monitoring; do
-  if LIST=$(policies "$ns"); then
+  if LIST=$(devlab_cap_policies "$ns"); then
     COUNT=$((COUNT + $(jq '.items | length' <<<"$LIST")))
   else
     LISTED=no
@@ -158,18 +134,18 @@ for ns in shop monitoring; do
 done
 PLACES=yes
 devlab_cap_outside on || PLACES="the check could not build its own \"internet\""
-REFUSED=""
+declare -A REFUSED=()
 place() { # place <namespace> <name> [label=value]: a pod of the check, or why not
   local why
   if ! why=$(devlab_cap_probe_pod "$@"); then
-    REFUSED="the cluster did not start the check's pod in $1: ${why:-no answer}"
+    REFUSED[$1/devlab-$2]="the cluster did not start the check's pod in $1: ${why:-no answer}"
   fi
 }
-devlab_cap_free_out shop || REFUSED="the check could not make its own NetworkPolicy in shop"
 place default probe
 place shop probe
 place shop free dev.devlab/free=1
 place monitoring probe
+devlab_cap_free_out shop || REFUSED[shop/devlab-free]="the check could not make its own NetworkPolicy in shop"
 
 # A line per probe: name (its first letter is the line of the check), from, to, port, expected, and in words.
 cat >"$PRIVATE/ways" <<WAYS
@@ -181,6 +157,7 @@ a-mon-shop|monitoring/devlab-probe|shop/$SHOP|8080|blocked|a pod in monitoring -
 b-data|shop/$SHOP|shop/postgres-0|5432|open|the shop -> the database, port 5432
 b-names|shop/$SHOP|dns|53|open|the shop -> the cluster's DNS, port 53
 b-out|shop/$SHOP|outside|443|blocked|the shop -> the internet, port 443
+b-dnsout|shop/$SHOP|outside|53|blocked|the shop -> the internet, port 53 (DNS is only the cluster's own)
 b-gitea|shop/$SHOP|gateway|3000|blocked|the shop -> Gitea on the VM, port 3000
 b-api|shop/$SHOP|api|443|blocked|the shop -> the API of Kubernetes (its Service)
 b-node|shop/$SHOP|api-node|6443|blocked|the shop -> the API of Kubernetes (the node, port 6443)
@@ -208,19 +185,45 @@ probe() {
 }
 # walls <letter> <name of the result>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE.
 walls() {
-  local name want text got why
+  local name from to want text got why
   TOO_OPEN="" TOO_CLOSED="" UNSURE="" UNSURE_WHY=""
-  while IFS='|' read -r name _ _ _ want text; do
+  while IFS='|' read -r name from to _ want text; do
     [ "${name%%-*}" = "$1" ] || continue
     read -r _ got why < <(grep "^$name " "$PRIVATE/$2")
     case ${got:-unknown} in
     "$want") ;;
     open) TOO_OPEN="$TOO_OPEN${TOO_OPEN:+; }$text" ;;
     blocked) TOO_CLOSED="$TOO_CLOSED${TOO_CLOSED:+; }$text" ;;
-    *) UNSURE="$UNSURE${UNSURE:+; }$text" UNSURE_WHY=${UNSURE_WHY:-$why} ;;
+    *)
+      # Why the check's own pod or its "internet" is missing says more than that it is.
+      if [ -n "${REFUSED[$from]:-}" ]; then
+        why=${REFUSED[$from]}
+      elif [ -n "${REFUSED[$to]:-}" ]; then
+        why=${REFUSED[$to]}
+      elif [ "$to" = outside ] && [ "$PLACES" != yes ]; then
+        why=$PLACES
+      fi
+      UNSURE="$UNSURE${UNSURE:+; }$text" UNSURE_WHY=${UNSURE_WHY:-$why}
+      ;;
     esac
   done <"$PRIVATE/ways"
   [ -z "$TOO_OPEN$TOO_CLOSED$UNSURE" ]
+}
+# again: is the second round right? Every way as it should be, or at least as it was in the first one: then it
+# has its FAIL already. No answer is never right. Sets DIFFERENT and UNSURE.
+again() {
+  local name want text first now
+  DIFFERENT="" UNSURE=""
+  while IFS='|' read -r name _ _ _ want text; do
+    read -r _ first _ < <(grep "^$name " "$PRIVATE/first")
+    read -r _ now _ < <(grep "^$name " "$PRIVATE/again")
+    case ${now:-unknown} in
+    unknown) UNSURE="$UNSURE${UNSURE:+; }$text" ;;
+    "$want" | "$first") ;;
+    *) DIFFERENT="$DIFFERENT${DIFFERENT:+; }$text (now $now)" ;;
+    esac
+  done <"$PRIVATE/ways"
+  [ -z "$DIFFERENT$UNSURE" ]
 }
 tell_walls() {
   if [ -n "$TOO_CLOSED" ]; then info "Closed, but the shop needs it: $TOO_CLOSED."; fi
@@ -230,10 +233,6 @@ tell_walls() {
       UNSURE_WHY="there is no ready pod of the shop"
     elif [ -z "$SHOP" ]; then
       UNSURE_WHY="the cluster didn't answer"
-    elif [ "$PLACES" != yes ]; then
-      UNSURE_WHY=$PLACES
-    elif [ -n "$REFUSED" ]; then
-      UNSURE_WHY=$REFUSED
     fi
     info "Could not be tested ($(printable <<<"${UNSURE_WHY:-the probe gave no answer; check again in a moment}")): $UNSURE."
   fi
@@ -282,7 +281,8 @@ else
     FRESH_WHY="The cluster didn't delete a pod of the shop for the check. Check again in a moment."
   else
     FRESH_WHY="The check deleted one pod of the shop, and within a minute no new one was ready. At its start, the shop looks up the name postgres and opens a new connection to the database: kubectl -n shop get pods, kubectl -n shop logs <the new pod>"
-    for _ in $(seq 60); do
+    UNTIL=$(($(passed) + 60))
+    while [ "$(passed)" -lt "$UNTIL" ]; do
       if NOW=$(shop_pods) && grep . <<<"$NOW" | grep -qvxFf <(printf '%s\n' "$OLD"); then
         FRESH=yes
         break
@@ -302,7 +302,7 @@ as_learner head -c 100000 /home/learner/ca/ca.crt >"$PRIVATE/ca.crt" 2>/dev/null
 
 # look: what the server shows, as JSON, to somebody who trusts only the CA in the file.
 look() {
-  timeout 40 python3 -I - "$SITE" "$PRIVATE/ca.crt" "$PRIVATE/server.pem" 9>&- <<'PY' 2>/dev/null
+  timeout 25 python3 -I - "$SITE" "$PRIVATE/ca.crt" "$PRIVATE/server.pem" 9>&- <<'PY' 2>/dev/null
 import http.client, json, re, socket, ssl, sys, time
 
 site, ca, server = sys.argv[1:]
@@ -353,17 +353,22 @@ print(json.dumps(said))
 PY
 }
 # A new route or certificate needs a moment at Traefik.
-for _ in $(seq 5); do
+UNTIL=$(($(passed) + 25))
+while :; do
   SAID=$(look)
-  if [ "$(jq -r '.trusted and .products' <<<"${SAID:-{\}}")" = true ]; then break; fi
+  if [ "$(jq -r '.trusted and .products' <<<"${SAID:-{\}}")" = true ] || [ "$(passed)" -ge "$UNTIL" ]; then break; fi
   sleep 1
 done
 # About a certificate that the check has in a file: only what everybody may see.
 about() { openssl x509 -in "$1" -noout "${@:2}" 2>/dev/null; }
 CA_DAYS=no
 if about "$PRIVATE/ca.crt" -checkend 2592000 >/dev/null; then CA_DAYS=yes; fi
+# The server's key lies in the cluster. When it is the CA's own, the CA's key does too.
+SAME_KEY=no
+if [ -n "$(about "$PRIVATE/server.pem" -pubkey)" ] &&
+  [ "$(about "$PRIVATE/server.pem" -pubkey)" = "$(about "$PRIVATE/ca.crt" -pubkey)" ]; then SAME_KEY=yes; fi
 export HTTPS=no
-if [ "$CA_DAYS" = yes ] && jq -e '.trusted and .products and .status == 200 and .days >= 30 and (.itself | not)' <<<"$SAID" >/dev/null 2>&1; then HTTPS=yes; fi
+if [ "$CA_DAYS" = yes ] && [ "$SAME_KEY" = no ] && jq -e '.trusted and .products and .status == 200 and .days >= 30 and (.itself | not)' <<<"$SAID" >/dev/null 2>&1; then HTTPS=yes; fi
 check "https://$SITE shows the products, with a certificate of your CA for this name that is good for 30 more days" 'test "$HTTPS" = yes'
 if [ "$HTTPS" != yes ]; then
   SHOWN=$(about "$PRIVATE/server.pem" -subject -issuer | paste -sd ',' - | sed 's/,/, /g' | printable)
@@ -383,6 +388,8 @@ if [ "$HTTPS" != yes ]; then
     fi
   elif [ "$(jq -r .itself <<<"$SAID")" = true ]; then
     info "The server shows the certificate ~/ca/ca.crt itself. Then the key of your CA would lie in the cluster. Make a second certificate for $SITE, and sign it with the CA."
+  elif [ "$SAME_KEY" = yes ]; then
+    info "The server's certificate is for the same key as the one of your CA. Then the key of your CA lies in the cluster. Make a key of its own for $SITE, and sign a certificate for that one."
   elif [ "$(jq -r .status <<<"$SAID")" != 200 ] || [ "$(jq -r .products <<<"$SAID")" != true ]; then
     info "The certificate is right, but /api/products doesn't give the products: status $(jq -r .status <<<"$SAID")."
   elif [ "$CA_DAYS" != yes ]; then
@@ -439,6 +446,8 @@ else
   GIT_PRINT=$(about "$PRIVATE/git.pem" -fingerprint -sha256)
   if [ -z "$GIT_PRINT" ]; then
     GIT_WHY="In $FILE, tls.crt is no certificate."
+  elif [ -z "$(about "$PRIVATE/server.pem" -fingerprint -sha256)" ]; then
+    GIT_WHY="The one in $FILE can't be compared: on port 443, the server shows no certificate at the moment."
   elif [ "$GIT_PRINT" != "$(about "$PRIVATE/server.pem" -fingerprint -sha256)" ]; then
     GIT_WHY="The server shows another certificate than the one in $FILE. Does the pipeline bring this file to the cluster, and does the route name the Secret shop-tls?"
   else
@@ -451,69 +460,96 @@ if [ -n "$GIT_WHY" ]; then info "$GIT_WHY"; fi
 
 # --- What is open to the outside ---
 
-# from_outside <http|https> <host> <path> [curl options...]: "<status> <kind>" of the answer: products, shop
-# (another answer that only the shop gives), or other. 000 when there is none. The path goes out as it is.
+# from_outside <http|https> <host> <path> [curl options...]: sets SEEN to "<status> <kind>" of the answer. Kind:
+# products, shop (another answer that only the shop gives), or other. Without an answer: "closed" when the
+# connection was refused, or the server ended it over the certificate (it has none for this name); else "unknown", for
+# example when time was up. After three of those, or at $UNTIL, nothing more is asked. The path goes out as it is.
+SLOW=0
 from_outside() {
-  local scheme=$1 host=$2 path=$3 port=443 code kind=other
+  local scheme=$1 host=$2 path=$3 port=443 code rc kind=other
   shift 3
   if [ "$scheme" = http ]; then port=80; fi
-  code=$(curl -sk -m 8 --path-as-is --max-filesize 5000000 -o "$PRIVATE/answer" -w '%{http_code}' \
+  SEEN="unknown"
+  if [ "$SLOW" -ge 3 ] || [ "$(passed)" -ge "$UNTIL" ]; then return; fi
+  code=$(curl -sk -m 5 --path-as-is -o "$PRIVATE/answer" -w '%{http_code}' \
     --resolve "$host:$port:127.0.0.1" "$@" "$scheme://$host$path" 2>/dev/null 9>&-)
-  if [ "$code" != 000 ]; then
+  rc=$?
+  if [ -n "$code" ] && [ "$code" != 000 ]; then
     if grep -q priceCents "$PRIVATE/answer" 2>/dev/null; then
       kind=products
     # The shop's own "not found" is JSON; Traefik's is a plain text.
     elif grep -qE '"status":[0-9]{3}|"(slowMs|errorPercent)"|^jvm_|^shop .* on ' "$PRIVATE/answer" 2>/dev/null; then
       kind=shop
     fi
+    SEEN="$code $kind"
+  elif [ "$rc" = 7 ] || [ "$rc" = 35 ]; then
+    SEEN="closed"
+  else
+    SLOW=$((SLOW + 1))
   fi
   rm -f "$PRIVATE/answer"
-  echo "${code:-000} $kind"
 }
 # Does the shop itself answer on these pages right now? Asked at the pod, past Traefik.
 INSIDE=no
 POD=$(devlab_cap_pod shop shop)
 if [ -n "$POD" ] && kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/actuator/health" >/dev/null 2>&1 &&
   kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/api/products" >/dev/null 2>&1; then INSIDE=yes; fi
+UNTIL=$(($(passed) + 60))
 
+# Plain HTTP. That it is closed counts only when the way through Traefik to the shop is there, over HTTPS.
+HTTP_OPEN="" HTTP_UNSURE=""
+for path in /api/products /; do
+  from_outside http "$SITE" "$path"
+  case $SEEN in
+  unknown) HTTP_UNSURE="$HTTP_UNSURE $path" ;;
+  2* | *" products" | *" shop") HTTP_OPEN="$HTTP_OPEN $path (${SEEN%% *})" ;;
+  esac
+done
+from_outside https "$SITE" /api/products
 export PLAIN=no
-HTTP=$(from_outside http "$SITE" /api/products)
-HTTP_PAGE=$(from_outside http "$SITE" /)
-if [ "$INSIDE" = yes ] && [[ "$HTTP $HTTP_PAGE" != 2* && "$HTTP" != *products && "$HTTP" != *shop && "$HTTP_PAGE" != 2* && "$HTTP_PAGE" != *shop ]]; then PLAIN=yes; fi
-check "over plain HTTP, the shop gives out nothing" 'test "$PLAIN" = yes'
-if [ "$PLAIN" != yes ]; then
-  if [ "$INSIDE" != yes ]; then
-    info "The shop's own pods don't answer at the moment, so a closed door proves nothing. Look at: kubectl -n shop get pods"
-  else
-    info "http://$SITE still answers (/api/products: ${HTTP%% *}, /: ${HTTP_PAGE%% *}). With tls in an Ingress, Traefik gets a second entrance, but the first one stays open. Which entrances (entryPoints) does your route have?"
+if [ -n "$HTTP_OPEN" ] || [ "$SEEN" = "200 products" ]; then
+  if [ -z "$HTTP_OPEN$HTTP_UNSURE" ]; then PLAIN=yes; fi
+  check "over plain HTTP, the shop gives out nothing" 'test "$PLAIN" = yes'
+  if [ -n "$HTTP_OPEN" ]; then
+    info "http://$SITE still answers:$HTTP_OPEN. With tls in an Ingress, Traefik gets a second entrance, but the first one stays open. Which entrances (entryPoints) does your route have?"
+  elif [ -n "$HTTP_UNSURE" ]; then
+    info "Could not be tested: on port 80, there was no answer in time to:$HTTP_UNSURE. Check again in a moment."
   fi
+else
+  later "whether the shop is closed over plain HTTP. For that, https://$SITE/api/products has to give the products: otherwise a closed door proves nothing."
 fi
 
 export ONLY=no
-OPEN="" MISSING="" STRANGE=""
+OPEN="" MISSING="" STRANGE="" UNSEEN=""
 if [ "$INSIDE" = yes ]; then
   for path in / /api/products; do
-    [[ "$(from_outside https "$SITE" "$path")" == 200* ]] || MISSING="$MISSING $path"
+    from_outside https "$SITE" "$path"
+    case $SEEN in 200*) ;; unknown) UNSEEN="$UNSEEN https://$SITE$path" ;; *) MISSING="$MISSING $path" ;; esac
   done
   # A page that doesn't exist: the shop has to say so, not Traefik.
-  [[ "$(from_outside https "$SITE" /api/devlab-check/nothing)" == *shop ]] || MISSING="$MISSING /api/<any other page>"
+  from_outside https "$SITE" /api/devlab-check/nothing
+  case $SEEN in *" shop") ;; unknown) UNSEEN="$UNSEEN https://$SITE/api/devlab-check/nothing" ;; *) MISSING="$MISSING /api/<any other page>" ;; esac
   for scheme in https http; do
     for path in /actuator /actuator/health /actuator/prometheus /chaos //actuator/prometheus //chaos \
       /api/../actuator/prometheus /api/../chaos /api/%2e%2e/actuator/prometheus /api/..%2factuator/prometheus \
       '/api/..;/actuator/prometheus' /%61ctuator/prometheus /%63haos /devlab-check-nothing; do
-      SEEN=$(from_outside "$scheme" "$SITE" "$path")
+      from_outside "$scheme" "$SITE" "$path"
       # Under /api, "not found" of the shop itself is fine.
-      if [[ "$SEEN" == 2* ]] || { [[ "$SEEN" == *shop ]] && [[ "$path" != /api/* ]]; }; then OPEN="$OPEN $scheme://$SITE$path"; fi
+      if [ "$SEEN" = unknown ]; then
+        UNSEEN="$UNSEEN $scheme://$SITE$path"
+      elif [[ "$SEEN" == 2* ]] || { [[ "$SEEN" == *" shop" ]] && [[ "$path" != /api/* ]]; }; then
+        OPEN="$OPEN $scheme://$SITE$path"
+      fi
     done
     # Harmless: it switches off what is off.
-    SEEN=$(from_outside "$scheme" "$SITE" /chaos/reset -X POST)
-    if [[ "$SEEN" == 2* ]]; then OPEN="$OPEN $scheme://$SITE/chaos/reset"; fi
+    from_outside "$scheme" "$SITE" /chaos/reset -X POST
+    case $SEEN in 2*) OPEN="$OPEN $scheme://$SITE/chaos/reset" ;; unknown) UNSEEN="$UNSEEN $scheme://$SITE/chaos/reset" ;; esac
     for path in / /api/products /actuator/prometheus /chaos /dashboard/ /api/rawdata; do
-      SEEN=$(from_outside "$scheme" devlab-check.test "$path")
-      if [[ "$SEEN" == 2* || "$SEEN" == *shop ]]; then STRANGE="$STRANGE $path"; fi
+      from_outside "$scheme" devlab-check.test "$path"
+      case $SEEN in 2* | *" shop") STRANGE="$STRANGE $path" ;; unknown) UNSEEN="$UNSEEN $scheme://devlab-check.test$path" ;; esac
     done
   done
-  if [ -z "$OPEN$MISSING$STRANGE" ]; then ONLY=yes; fi
+  if [ -z "$OPEN$MISSING$STRANGE$UNSEEN" ]; then ONLY=yes; fi
 fi
 check "from outside there is only the page / and what is under /api, and only for the name $SITE" 'test "$ONLY" = yes'
 if [ "$INSIDE" != yes ]; then
@@ -525,6 +561,9 @@ else
   fi
   if [ -n "$STRANGE" ]; then
     info "Asked for the name devlab-check.test, the VM answers too, on: $(tr ' ' '\n' <<<"$STRANGE" | grep . | sort -u | head -n 4 | paste -sd ' ' -). Every route has to name its host."
+  fi
+  if [ -n "$UNSEEN" ]; then
+    info "Could not be tested, because there was no answer in time: $(tr ' ' '\n' <<<"$UNSEEN" | grep . | head -n 4 | paste -sd ' ' -)$([ "$(wc -w <<<"$UNSEEN")" -le 4 ] || echo " and more"). Check again in a moment."
   fi
 fi
 
@@ -566,19 +605,24 @@ reason() {
   fi
   info "tofu says: ${titles:-nothing. It gave no answer in time, or was stopped.}"
 }
-# content <file with a list of policies>: what of them counts, to compare; without what the API server adds.
-content() { jq -cS '[.items[] | [.metadata.name, .spec]] | sort' "$1" 2>/dev/null; }
+# line: a policy per line, as [namespace, name, content]; what the API server adds is left out.
+line() { jq -cS '[.metadata.namespace, .metadata.name, .spec]'; }
+kept() { find "$KEEP" -name '*.json' -exec cat {} + | line | LC_ALL=C sort; }
+live() {
+  local list
+  list=$(devlab_cap_policies "$1") || return 1
+  jq -c '.items[]' <<<"$list" | line
+}
 
 export CODE=no
 CODE_WHY=""
-TRIED=no
 if ! run init 60 init -input=false -no-color -lockfile=readonly; then
   check "all walls are in the code on main of acme/infra: deleted by hand, tofu apply brings them back" 'false'
   info "tofu init didn't work in a fresh clone of main."
   reason init
 elif [ "$COUNT" = 0 ] && [ "$LISTED" = yes ]; then
   later "whether tofu apply brings the walls back. There are none yet."
-elif [ "$(passed)" -gt 330 ]; then
+elif [ "$(passed)" -gt 270 ]; then
   check "all walls are in the code on main of acme/infra: deleted by hand, tofu apply brings them back" 'false'
   info "The steps before took too long ($(passed) seconds), so the check didn't begin with this one. Is something hanging? Repair the lines above first, then check again."
 elif ! FOREIGN=$(devlab_cap_state_lock); then
@@ -597,60 +641,44 @@ else
     CODE_WHY=plan
   else
     # All is noted before anything goes.
-    rm -rf "$KEEP"
-    SAVED=yes
-    for ns in shop monitoring; do
-      install -d -m 700 "$KEEP/$ns"
-      kube get namespace "$ns" -o jsonpath='{.metadata.uid}' >"$KEEP/$ns/uid" 2>/dev/null && [ -s "$KEEP/$ns/uid" ] &&
-        policies "$ns" >"$PRIVATE/$ns-before" || SAVED=no
-      while read -r one; do
-        [ -n "$one" ] || continue
-        printf '%s\n' "$one" >"$KEEP/$ns/$(jq -r .metadata.name <<<"$one").json" || SAVED=no
-      done < <(jq -c '.items[] | .apiVersion = "networking.k8s.io/v1" | .kind = "NetworkPolicy"' "$PRIVATE/$ns-before" 2>/dev/null)
-      [ "$(find "$KEEP/$ns" -name '*.json' | wc -l)" = "$(jq '.items | length' "$PRIVATE/$ns-before" 2>/dev/null)" ] || SAVED=no
-    done
-    if [ "$SAVED" != yes ]; then
+    if ! devlab_cap_policies_keep "$KEEP" shop monitoring; then
       rm -rf "$KEEP"
       CODE_WHY="The cluster didn't give the NetworkPolicies, so the check has deleted nothing. Check again in a moment."
     else
-      touch "$KEEP/changed"
-      TRIED=yes
-      for ns in shop monitoring; do
-        kube -n "$ns" delete networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 || TRIED=no
-      done
+      kept >"$PRIVATE/before"
+      AWAY=yes
+      devlab_cap_policies_away "$KEEP" shop monitoring || AWAY=no
       # A state that is locked takes no new version.
       devlab_cap_state_unlock
-      if [ "$TRIED" != yes ]; then
-        CODE_WHY="The cluster didn't delete the NetworkPolicies. Check again in a moment."
+      if [ "$AWAY" != yes ]; then
+        CODE_WHY="The check could not delete all NetworkPolicies, or not make sure that they come back. Check again in a moment."
       elif ! run apply 90 apply -input=false -no-color -auto-approve -lock=false; then
         CODE_WHY=apply
+      elif ! live shop >"$PRIVATE/live" || ! live monitoring >>"$PRIVATE/live"; then
+        CODE_WHY="After tofu apply, the cluster didn't give the NetworkPolicies. Check again in a moment."
       else
-        GONE="" READ=yes
-        for ns in shop monitoring; do
-          if policies "$ns" >"$PRIVATE/$ns-after"; then
-            if [ "$(content "$PRIVATE/$ns-before")" != "$(content "$PRIVATE/$ns-after")" ]; then
-              GONE="$GONE $(comm -23 <(jq -c '.items[] | [.metadata.name, .spec]' -S "$PRIVATE/$ns-before" | LC_ALL=C sort) \
-                <(jq -c '.items[] | [.metadata.name, .spec]' -S "$PRIVATE/$ns-after" | LC_ALL=C sort) | jq -r .[0] | sed "s#^#$ns/#" | paste -sd ' ' -)"
-            fi
-          else
-            READ=no
-          fi
-        done
-        if [ "$READ" != yes ]; then
-          CODE_WHY="After tofu apply, the cluster didn't give the NetworkPolicies. Check again in a moment."
-        elif [ -n "${GONE// /}" ]; then
+        GONE=$(LC_ALL=C comm -23 "$PRIVATE/before" <(LC_ALL=C sort "$PRIVATE/live") | jq -r '"\(.[0])/\(.[1])"' | paste -sd ' ' -)
+        if [ -n "$GONE" ]; then
           CODE_WHY="The check deleted all NetworkPolicies, and tofu apply didn't bring back these as they were: $(printable <<<"$GONE"). What was made or changed with kubectl needs a resource in ~/infra."
+        fi
+      fi
+      # What is still missing comes back now, not only at the end.
+      put_back || CODE_WHY=${CODE_WHY:-"The cluster didn't say whether all NetworkPolicies are back. Check again in a moment."}
+      if [ -z "$CODE_WHY" ]; then
+        # The same walls again, asked in the same way.
+        SHOP_NOW=$(devlab_cap_pod shop shop)
+        if [ -z "$SHOP_NOW" ]; then
+          CODE_WHY="After tofu apply, there was no ready pod of the shop to test from. Check again in a moment."
+        elif [ "$(passed)" -gt 420 ]; then
+          CODE_WHY="The policies are back, but everything took too long ($(passed) seconds) to test the ways again. Is something hanging?"
         else
-          # The same walls again, asked in the same way.
-          SHOP_NOW=$(devlab_cap_pod shop shop)
-          probe 30 again "${SHOP_NOW:-$SHOP}"
-          if [ -z "$SHOP_NOW" ]; then
-            CODE_WHY="After tofu apply, there was no ready pod of the shop to test from. Check again in a moment."
-          elif cut -d' ' -f1,2 "$PRIVATE/first" | cmp -s - <(cut -d' ' -f1,2 "$PRIVATE/again"); then
+          probe 30 again "$SHOP_NOW"
+          if again; then
             CODE=yes
+          elif [ -n "$DIFFERENT" ]; then
+            CODE_WHY="The policies are back, but not every way is as before: $DIFFERENT. Check again in a moment."
           else
-            CODE_WHY="The policies are back, but not every way is as before. Different are: $(diff <(cut -d' ' -f1,2 "$PRIVATE/first") <(cut -d' ' -f1,2 "$PRIVATE/again") | awk '$1 == ">" { print $2 }' |
-              while read -r name; do awk -F'|' -v name="$name" '$1 == name { print $6 }' "$PRIVATE/ways"; done | head -n 4 | paste -sd ';' - | sed 's/;/; /g'). Check again in a moment."
+            CODE_WHY="The policies are back, but these ways could not be tested again: $UNSURE. Check again in a moment."
           fi
         fi
       fi
@@ -680,7 +708,7 @@ cat >"$PRIVATE/keys.py" <<'PY'
 import base64, os, re, subprocess, sys
 
 # After the white space is gone. Without some of the key behind it, it is only a text about keys.
-KEY = re.compile(rb"-----BEGIN[A-Z]*PRIVATEKEY-----(?:\\n|\\r)*(?:[A-Za-z0-9+/]{40}|Proc-Type:)")
+KEY = re.compile(rb"-----BEGIN[A-Z]*PRIVATEKEY-----(?:\\n|\\r)*(?:[A-Za-z0-9+/]{40}|Proc-Type:)|AGE-SECRET-KEY-1[0-9A-Z]{58}")
 MOST = 50_000_000
 
 
@@ -694,7 +722,8 @@ def forms(word, depth):
         yield from forms(code, depth - 1)
 
 
-WORDS = {form for kind in (b"", b"RSA ", b"EC ", b"ENCRYPTED ") for form in forms(b"-----BEGIN " + kind + b"PRIVATE KEY-----", 2)}
+KINDS = (b"", b"RSA ", b"EC ", b"ENCRYPTED ", b"OPENSSH ")
+WORDS = {form for word in [b"-----BEGIN " + kind + b"PRIVATE KEY-----" for kind in KINDS] + [b"AGE-SECRET-KEY-1"] for form in forms(word, 2)}
 
 
 def search(text, where):
@@ -732,36 +761,59 @@ for log in sorted(os.listdir(sys.argv[1])):
 PY
 export SEARCHED=yes FOUND=""
 install -d -m 700 "$PRIVATE/logs"
-LOGS_BEGIN=$(passed)
-for page in $(seq 10); do
-  RUNS=$(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs?limit=50&page=$page" 2>/dev/null) || SEARCHED=no
-  RUNS=$(jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1) \(.head_sha) \(.run_number)"' <<<"$RUNS" 2>/dev/null)
+# from_gitea <path> <file> [most bytes]: 1: no answer, or only a part of it. 2: there is no such thing any more.
+# 3: it is longer than that; the file has its beginning.
+from_gitea() {
+  local most=${3:-20000000} rc
+  devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/$1" 2>"$PRIVATE/why" | head -c $((most + 1)) >"$2"
+  rc=${PIPESTATUS[0]}
+  if [ "$(stat -c %s "$2")" -gt "$most" ]; then return 3; fi
+  if [ "$rc" = 0 ]; then return 0; fi
+  if grep -q 'error: 404' "$PRIVATE/why"; then return 2; fi
+  return 1
+}
+LOGS_BEGIN=$(passed) CUT=""
+for page in $(seq 11); do
+  if ! from_gitea "actions/runs?limit=50&page=$page" "$PRIVATE/runs" ||
+    ! RUNS=$(jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1) \(.head_sha) \(.run_number)"' "$PRIVATE/runs" 2>/dev/null); then
+    SEARCHED=no
+    break
+  fi
   [ -n "$RUNS" ] || break
+  # Ten pages are 500 runs. There are more.
+  if [ "$page" = 11 ]; then
+    SEARCHED=late
+    break
+  fi
   while read -r id attempts sha number; do
-    if [ $(($(passed) - LOGS_BEGIN)) -gt 60 ] || [ "$(passed)" -gt 500 ]; then
+    if [ $(($(passed) - LOGS_BEGIN)) -gt 60 ] || [ "$(passed)" -gt 480 ]; then
       SEARCHED=late
       break 2
     fi
     # After a force push, the old commits are in no branch, but the server still gives them to everybody.
-    if ! git -C "$PRIVATE/shop" cat-file -e "$sha" 2>/dev/null; then
-      devlab_gitea_git "$PRIVATE/shop" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_CAP_SHOP" "$sha:refs/devlab/$sha" 2>/dev/null ||
-        ! devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/git/commits/$sha" >/dev/null 2>&1 || SEARCHED=no
+    if ! git -C "$PRIVATE/shop" cat-file -e "$sha" 2>/dev/null &&
+      ! devlab_gitea_git "$PRIVATE/shop" fetch -q "$DEVLAB_GITEA_URL/$DEVLAB_CAP_SHOP" "$sha:refs/devlab/$sha" 2>/dev/null; then
+      from_gitea "git/commits/$sha" "$PRIVATE/commit"
+      [ $? = 2 ] || SEARCHED=no
     fi
     for attempt in $(seq "$attempts"); do
-      if ! JOBS=$(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs/$id/attempts/$attempt/jobs" 2>/dev/null); then
+      from_gitea "actions/runs/$id/attempts/$attempt/jobs" "$PRIVATE/jobs"
+      case $? in 0) ;; 2) continue ;; *)
         SEARCHED=no
         continue
-      fi
-      while read -r job result; do
-        [ -n "$job" ] || continue
+        ;;
+      esac
+      if ! JOBS=$(jq -r '.jobs[]? | .id' "$PRIVATE/jobs" 2>/dev/null); then SEARCHED=no; fi
+      for job in $JOBS; do
         # A job that was skipped, or stopped before it began, has no log.
-        devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/jobs/$job/logs" 2>/dev/null |
-          head -c 20000000 >"$PRIVATE/logs/run $number, job $job"
-        if [ "${PIPESTATUS[0]}" != 0 ] && [ ! -s "$PRIVATE/logs/run $number, job $job" ] && [[ "$result" = success || "$result" = failure ]]; then SEARCHED=no; fi
-      done < <(jq -r '.jobs[]? | "\(.id) \(.conclusion)"' <<<"$JOBS")
+        from_gitea "actions/jobs/$job/logs" "$PRIVATE/logs/run $number, job $job"
+        case $? in 1) SEARCHED=no ;; 3) CUT="$CUT $number" ;; esac
+      done
     done
   done <<<"$RUNS"
 done
+if [ -n "$CUT" ] && [ "$SEARCHED" = yes ]; then SEARCHED="cut"; fi
+if [ "$(passed)" -gt 500 ]; then SEARCHED=late; fi
 FOUND=$( (ulimit -v 2000000 && timeout 60 python3 -I "$PRIVATE/keys.py" "$PRIVATE/logs" "$PRIVATE/history" "$PRIVATE/shop" 2>/dev/null 9>&-)) || SEARCHED=no
 PARTLY=$(grep -cx partly <<<"$FOUND")
 FOUND=$(grep -vx partly <<<"$FOUND" | sort -u)
@@ -769,7 +821,9 @@ check "there is no private key in a commit of acme/infra or acme/shop, or in a l
 if [ -n "$FOUND" ]; then
   info "Everybody who may read the repository can read a private key: $(head -n 4 <<<"$FOUND" | paste -sd ';' - | sed 's/;/; /g' | printable). A new commit doesn't take it out of the history. In real life you would make new keys; here, click Reset and start again."
 elif [ "$SEARCHED" = late ]; then
-  info "There are too many runs for the time of the check, so not all logs were read. Delete old runs on the page Actions, and check again."
+  info "There are too many runs, or the check had no time left, so not all logs were read. If it stays like this, delete old runs on the page Actions."
+elif [ "$SEARCHED" = cut ]; then
+  info "The logs of these runs are longer than 20 MB, and the check read only their beginning:$CUT. Delete these runs on the page Actions, and check again."
 elif [ "$SEARCHED" != yes ]; then
   info "The check could not read all commits and logs. Check again in a moment."
 fi

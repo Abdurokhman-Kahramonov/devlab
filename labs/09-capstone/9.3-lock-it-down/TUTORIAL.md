@@ -80,13 +80,13 @@ cat way-dns.yaml
 kubectl apply -f way-dns.yaml && sleep 8; kubectl -n office exec deploy/desk -- wget -qO- -T 3 http://kitchen || echo "no tea"
 ```
 
-Another message: `timed out`. The name is known now, but the way is closed. So messages tell you where to look:
+Another message: `timed out` or `Connection refused`. The name is known now, but the way is closed. So messages tell you where to look:
 
 | Message | It means |
 |---|---|
 | `bad address`, `Name or service not known` | The program can't ask the DNS, or the name is wrong |
-| `timed out` | Nobody answers. That is how a wall looks |
-| `Connection refused` | Often: the way is open, but no program listens on this port. Some walls answer like this too |
+| `timed out` | Nobody answers. Many walls look like this |
+| `Connection refused` | No program listens on this port, or it is a wall that says no at once |
 
 Look once more at the part behind `to:`. There is **one** dash, before `namespaceSelector`, and `podSelector` belongs
 to it: the DNS pods **in** `kube-system`. With a dash before each of them, it is a list of two: every pod in
@@ -141,14 +141,18 @@ Now the front door. HTTPS does two things: nobody on the way can read along, and
 second one needs a certificate. In it stands: "this key belongs to this name", and somebody has signed it. If you trust the one
 who signed, you believe the sentence.
 
-Whoever signs is a **CA**. Your browser knows about a hundred of them. Yours becomes number one hundred and one, only for you. It takes three
-commands. First the CA itself, a key and a certificate that it signs for itself:
+Whoever signs is a **CA**. Your browser knows about a hundred of them, and yours will **not** be one more. Never import the certificate of
+a practice CA into a browser or a computer: it would then believe everything that is signed with a key that lies around on a practice
+machine, also "this is your bank". You will name the CA for one command at a time.
+
+It takes three commands. First the CA itself, a key and a certificate that it signs for itself:
 
 ```run
-mkdir -p ca && cd ca && umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 30 -keyout ca.key -out ca.crt -subj "/CN=Office CA"; ls -l
+mkdir -p ca && cd ca && umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 30 -addext 'nameConstraints=critical,permitted;DNS:test' -keyout ca.key -out ca.crt -subj "/CN=Office CA"; ls -l
 ```
 
-`umask 077` means: only you may read the new files. Second, a key for the server, and a **request** (CSR): "please sign that this key
+`umask 077` means: only you may read the new files. `nameConstraints` is a second lock: this CA counts only for names that end in
+`.test`. Second, a key for the server, and a **request** (CSR): "please sign that this key
 belongs to office.test":
 
 ```run

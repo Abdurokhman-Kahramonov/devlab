@@ -198,6 +198,7 @@ devlab_cap_reset() {
   devlab_cap_unit_stop devlab-cap-errors-off
   devlab_cap_unit_stop devlab-cap-shop-back
   devlab_cap_unit_stop devlab-cap-free-end
+  devlab_cap_unit_stop devlab-cap-walls-back
   devlab_cap_outside off
   # A learner may have stopped it, and nothing below works without it.
   systemctl start docker || return 1
@@ -1185,7 +1186,9 @@ fi
   mkdir -p ~/ca
   cd ~/ca
   if [ ! -e ca.crt ]; then
+    # Good for names under .test only: if the key gets lost, nobody can be a bank with it.
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+      -addext 'nameConstraints=critical,permitted;DNS:test' \
       -keyout ca.key -out ca.crt -subj "/CN=Acme Tea Co. CA" 2>/dev/null
   fi
   if [ ! -e shop.crt ]; then
@@ -1200,9 +1203,11 @@ cd ~/shop
 git switch -q main
 git pull -q
 if ! grep -qs '^sops:' k8s/tls.yaml; then
-  kubectl create secret tls shop-tls --cert="$HOME/ca/shop.crt" --key="$HOME/ca/shop.key" \
-    --dry-run=client -o yaml >k8s/tls.yaml
-  sops encrypt -i k8s/tls.yaml
+  # Open, the key never lies in the repository, not even for a moment.
+  (umask 077 && kubectl create secret tls shop-tls --cert="$HOME/ca/shop.crt" --key="$HOME/ca/shop.key" \
+    --dry-run=client -o yaml >~/ca/tls.yaml)
+  sops encrypt --filename-override k8s/tls.yaml ~/ca/tls.yaml >k8s/tls.yaml
+  rm ~/ca/tls.yaml
 fi
 # The Ingress is the last part of the file, from this line on.
 line=$(grep -n '^apiVersion: networking.k8s.io/v1$' k8s/shop.yaml | cut -d: -f1)
@@ -1643,6 +1648,80 @@ devlab_cap_shop_back() {
   devlab_cap_unit_stop devlab-cap-shop-back
   rm -f "$state"
 } 9>&-
+
+# --- The learner's walls, taken away for a moment ---
+
+# devlab_cap_policies <namespace>: the learner's NetworkPolicies there, as a list in JSON. Non-zero: no answer.
+devlab_cap_policies() {
+  timeout 20 kubectl --request-timeout=15s -n "$1" get networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" --show-managed-fields -o json 2>/dev/null
+} 9>&-
+
+# devlab_cap_policies_keep <folder> <namespace>...: writes them there, before a check deletes them. For each
+# namespace a folder with its uid and a file per policy. Non-zero: not all are there, so nothing may be deleted.
+devlab_cap_policies_keep() {
+  local folder=$1 ns list one
+  shift
+  rm -rf "$folder"
+  for ns in "$@"; do
+    install -d -m 700 "$folder" "$folder/$ns" || return 1
+    timeout 20 kubectl get namespace "$ns" -o jsonpath='{.metadata.uid}' >"$folder/$ns/uid" 2>/dev/null || return 1
+    [ -s "$folder/$ns/uid" ] || return 1
+    list=$(devlab_cap_policies "$ns") && list=$(jq -c '.items[] | .apiVersion = "networking.k8s.io/v1" | .kind = "NetworkPolicy"' <<<"$list") || return 1
+    while read -r one; do
+      [ -n "$one" ] || continue
+      printf '%s\n' "$one" >"$folder/$ns/$(jq -r .metadata.name <<<"$one").json" || return 1
+    done <<<"$list"
+  done
+} 9>&-
+
+# devlab_cap_policies_away <folder> <namespace>...: deletes them. They come back with devlab_cap_policies_back, or by
+# themselves after three minutes: also when the check is killed, the walls aren't down for long.
+devlab_cap_policies_away() {
+  local folder=$1 ns
+  shift
+  touch "$folder/changed" || return 1
+  # shellcheck disable=SC2016 # expands in the unit
+  devlab_cap_later devlab-cap-walls-back 180 \
+    bash -c '. /opt/devlab/lib/capstone.sh && devlab_cap_policies_put "$1"' back "$folder" || return 1
+  for ns in "$@"; do
+    timeout 30 kubectl -n "$ns" delete networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 || return 1
+  done
+} 9>&-
+
+# devlab_cap_policies_back <folder>: those that are missing are made again. Non-zero: the cluster doesn't
+# answer; then the unit tries again in a minute, and so does the next check.
+devlab_cap_policies_back() {
+  devlab_cap_unit_stop devlab-cap-walls-back
+  devlab_cap_policies_put "$1" && return 0
+  # shellcheck disable=SC2016 # expands in the unit
+  devlab_cap_later devlab-cap-walls-back 60 \
+    bash -c '. /opt/devlab/lib/capstone.sh && devlab_cap_policies_put "$1"' back "$1"
+  return 1
+} 9>&-
+
+# The work itself, for the check and for the unit.
+devlab_cap_policies_put() {
+  local folder=$1 place ns file name now
+  # Without "changed", nothing has been touched yet.
+  if [ -e "$folder/changed" ]; then
+    for place in "$folder"/*/; do
+      ns=$(basename "$place")
+      # Only an answer counts: without one, the next try must still find what is kept here.
+      now=$(timeout 20 kubectl get namespace "$ns" --ignore-not-found -o jsonpath='{.metadata.uid}{.status.phase}' 2>/dev/null) || return 1
+      [ "$now" = "$(cat "$place/uid")Active" ] || continue
+      now=$(devlab_cap_policies "$ns") && now=$(jq -r '.items[].metadata.name' <<<"$now") || return 1
+      # One that the check didn't save: the learner has built other walls since.
+      if [ -n "$(for name in $now; do [ -e "$place/$name.json" ] || echo other; done)" ]; then continue; fi
+      for file in "$place"/*.json; do
+        [ -e "$file" ] || continue
+        name=$(basename "$file" .json)
+        if grep -qxF -- "$name" <<<"$now"; then continue; fi
+        devlab_cap_put "$file" || return 1
+      done
+    done
+  fi
+  rm -rf "$folder"
+}
 
 # --- Who reaches whom ---
 

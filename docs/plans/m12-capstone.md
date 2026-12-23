@@ -776,13 +776,13 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    run); logins of the cluster are searched only as they are, not in base64.
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Written, but nothing of it has run in a VM yet:** no setup, solve,
    check or tutorial; no time is measured, and D80's 140 s is still only the plan. Tried on this computer, with made-up data: the search for
-   private keys (39 cases), the check's look at HTTPS against a small TLS server (12 cases; it showed that a name only in the CN was
+   private keys (57 cases), the check's look at HTTPS against a small TLS server (16 cases; it showed that a name only in the CN was
    accepted, now it isn't), the reference pipeline and Ingress as YAML, and the edits of the test scripts on the reference policies.
 
    Decided while writing (on the owner's behalf 2026-12-23, for review):
    - *Names:* fixed are only `~/ca/ca.key`, `~/ca/ca.crt`, `shop-tls` and `k8s/tls.yaml` (D77). `devlab_cap_with_walls` is the end of 9.3; its
      parts `devlab_cap_walls_code`, `_walls_ingress`, `_walls_pipeline` are there for 9.4 and 9.5. `solve.sh` uses the same code.
-   - *Who reaches whom* is asked by `devlab_cap_probes` in 23 ways at once, and never read from the policies. A result "unknown" fails with
+   - *Who reaches whom* is asked by `devlab_cap_probes` in 24 ways at once, and never read from the policies. A result "unknown" fails with
      the reason: the check doesn't pass what it could not test. DNS is open for every pod as far as the check cares; all of `kube-system`
      may be the source or the DNS target.
    - *A `podSelector: {}` as the source* is found by a pod in `shop` with a free way out (`devlab_cap_free_out`), on the shop and the database.
@@ -800,16 +800,27 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      IngressRoute may name a service `…@internal`, and no Middleware may use `forwardAuth`; the README says both and why. It stays open that
      `deployer` *could* make such a route: this line sees it only at the next check. Closing it for good needs an admission policy: a candidate for 9.5.
    - *(7):* the check saves all policies, takes the state's lock, plans, deletes, applies from a fresh clone, compares names and content, and asks all
-     23 ways again. What doesn't come back is put back by the check, also by the next one after a kill. For some seconds, everything is open.
-   - *Private keys (8):* every object of both repositories, commits of old runs, and all logs; as text, or in base64 once or twice. A match says where, never what.
+     24 ways again. What doesn't come back is put back by the check at once, by a systemd unit three minutes after a kill, or by the
+     next check. Until then everything is open. The helpers `devlab_cap_policies_keep`, `_away` and `_back` are there for 9.4 and 9.5 too.
+   - *Private keys (8):* PEM and age keys in every object of both repositories, commits of old runs, and all logs; as text, or in base64 once or
+     twice. A match says where, never what. A log that was not read to its end fails the line; only "404" means that it is gone.
+   - *After the early reviews:* the server's key must not be the CA's. The reference CA is good for `.test` only, and README and tutorial say never
+     to import it. A closed door counts when the connection is refused or TLS is ended, or for another HTTP status; no answer in time is
+     "could not be tested". Plain HTTP passes only while HTTPS brings the products. Each block has a time limit of its own, and the part
+     with the policies doesn't begin after 270 s.
+   - *The server's key* is encrypted from `~/ca` straight into `k8s/tls.yaml`; open, it never lies in the repository.
    - Lines that need walls print "Not tested yet" (INFO) while there are none (D80).
 
-   Accepted gaps: a DNS rule without a target (port 53 to everywhere); ports other than those asked; two `from` blocks instead of one, if the
+   Accepted gaps: a DNS rule without a target that opens only UDP (TCP is asked); ports other than those asked; data hidden in names that the
+   cluster's DNS passes on; the CA's key encrypted in a file of its own in Git; two `from` blocks instead of one, if the
    first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
-   of `acme/infra` that a force push has taken away (that repository has no runs that name it); a Gateway of the learner's own.
+   of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: HTTPRoute, with a Gateway of the learner's own.
 
    To be run first: `full.sh`, then every must-fail and must-pass case, kills at 12 moments in 2 ways, broken setups, the tutorial, a
    push, a bad version, the database's new pod and the pager's helpers behind the walls, and the points of the review of PR 107. The scripts are ready.
+   Questions for the first run: is a closed way refused or timed out; does an unknown page under `/api` answer with `"status":404`; does
+   `/api/..;/actuator/prometheus` stay closed with an IngressRoute too; does Traefik send to Services of the type ExternalName, or to a Service whose
+   endpoints somebody wrote by hand (then the check refuses them); does the API server's proxy follow a redirect of the pod, for GET and POST.
    Most unsure: does Alpine's `nc -lk -e` of the tutorial's kitchen serve many requests; how a mistake in the DNS rule looks in the shop's log (hint 2).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
