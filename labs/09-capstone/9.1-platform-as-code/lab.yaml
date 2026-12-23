@@ -1,0 +1,27 @@
+id: 9.1-platform-as-code
+module: 9
+order: 1
+title:
+  en: The platform as code
+  uz: Platforma kod ko'rinishida
+difficulty: medium
+minutes: 75
+requires: [4.3-rolling-update, 5.1-first-pipeline]
+profile: lite
+vms: [cap]
+# On a VM that a lab has used, setup makes a new cluster (about a minute).
+setup:
+  on: cap
+  script: setup.sh
+  timeoutSeconds: 900
+check:
+  on: cap
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links:
+  - label: "Open Gitea"
+    vm: cap
+    port: 3000
+    path: /
+tags: [opentofu, terraform, infrastructure-as-code, state, import, drift, kubernetes, rbac, quota]
