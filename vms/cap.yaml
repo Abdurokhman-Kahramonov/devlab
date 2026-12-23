@@ -1,0 +1,6 @@
+name: cap
+image: "24.04"
+# Fixed on both profiles (D69): Gitea with pipelines, a cluster with the shop, PostgreSQL, Prometheus and
+# Alertmanager in it, Maven and image builds.
+size: { cpus: 4, memory: 4G, disk: 25G }
+cloudInit: [base-cloud-init.yaml, cap-cloud-init.yaml]

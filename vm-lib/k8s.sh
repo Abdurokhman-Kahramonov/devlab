@@ -46,6 +46,10 @@ DEVLAB_K8S_LIBRARY_IMAGES=("alpine:3.25" "nginx:1.30-alpine" "postgres:17-alpine
 DEVLAB_K8S_AGENTS=2
 DEVLAB_K8S_LAB_IMAGES=yes
 DEVLAB_K8S_VM_REGISTRY=""
+# And for the VM `cap` (capstone.sh, D69): `yes` also publishes port 443 of the cluster (Traefik's
+# HTTPS) on the VM, and leaves the Java base image in Docker, for pipelines that build with it.
+DEVLAB_K8S_HTTPS=no
+DEVLAB_K8S_KEEP_JAVA=no
 
 DEVLAB_K8S_CLUSTER=devlab
 DEVLAB_K8S_NETWORK=k3d-devlab
@@ -257,7 +261,9 @@ devlab_k8s_images() {
     devlab_k8s_push "$DEVLAB_K6_IMAGE" || return 1
     devlab_k8s_app_images || return 1
   fi
-  docker image rm eclipse-temurin:21-jre-noble >/dev/null || return 1
+  if [ "$DEVLAB_K8S_KEEP_JAVA" != yes ]; then
+    docker image rm eclipse-temurin:21-jre-noble >/dev/null || return 1
+  fi
   docker builder prune -a -f >/dev/null 2>&1
   devlab_k8s_registry readonly
 }
@@ -336,6 +342,8 @@ devlab_k8s_pin_addresses() {
 
 # devlab_k8s_create: deletes the cluster if there is one, creates it again and waits for it.
 devlab_k8s_create() {
+  local -a https=()
+  if [ "$DEVLAB_K8S_HTTPS" = yes ]; then https=(--port 443:443@loadbalancer); fi
   k3d cluster delete "$DEVLAB_K8S_CLUSTER" >/dev/null 2>&1
   devlab_k8s_registry readonly || return 1
   # k3d pulls what is missing by tag, for example after `docker image prune -a`; so make sure that
@@ -344,7 +352,7 @@ devlab_k8s_create() {
   devlab_k8s_config || return 1
   k3d cluster create "$DEVLAB_K8S_CLUSTER" \
     --image "$DEVLAB_K3S_IMAGE" --servers 1 --agents "$DEVLAB_K8S_AGENTS" \
-    --network "$DEVLAB_K8S_NETWORK" --api-port 127.0.0.1:6443 --port 80:80@loadbalancer \
+    --network "$DEVLAB_K8S_NETWORK" --api-port 127.0.0.1:6443 --port 80:80@loadbalancer "${https[@]}" \
     --registry-config "$DEVLAB_K8S_ETC/registries.yaml" \
     --volume "$DEVLAB_K8S_ETC/traefik.yaml:/var/lib/rancher/k3s/server/manifests/devlab-traefik.yaml@server:0" \
     --kubeconfig-update-default=false --wait --timeout 300s >/dev/null || return 1
@@ -395,10 +403,9 @@ devlab_k8s_provision() {
   echo "devlab: cluster $DEVLAB_K8S_CLUSTER ready"
 }
 
-# devlab_k8s_reset: for setup scripts. The untouched cluster from `clean` is used as it is; after
-# a lab has used it, it is created again (D36). Also empties the learner's ~/k8s and ~/answers, and
-# removes ~/practice (the files for a tutorial).
-devlab_k8s_reset() {
+# devlab_k8s_fresh: the untouched cluster from `clean` as it is; after a lab has used it, it is
+# created again (D36).
+devlab_k8s_fresh() {
   if [ -e "$DEVLAB_K8S_PRISTINE" ]; then
     rm -f "$DEVLAB_K8S_PRISTINE" || return 1
     echo "Waiting for the cluster..."
@@ -410,6 +417,12 @@ devlab_k8s_reset() {
     echo "Creating a clean cluster (about a minute)..."
     devlab_k8s_create || return 1
   fi
+}
+
+# devlab_k8s_reset: for setup scripts: devlab_k8s_fresh. Also empties the learner's ~/k8s and
+# ~/answers, and removes ~/practice (the files for a tutorial).
+devlab_k8s_reset() {
+  devlab_k8s_fresh || return 1
   rm -rf /home/learner/k8s /home/learner/answers /home/learner/practice
   install -d -o learner -g learner -m 755 /home/learner/k8s /home/learner/answers
 }

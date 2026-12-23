@@ -1,0 +1,14 @@
+#cloud-config
+# Capstone VM (cap, D69): what `ci` has but Go and Jenkins (Gitea with its runner, Docker Engine, a
+# one-node cluster, Trivy with its pinned database, gitleaks, SOPS, age), and Java 21 with Maven and the
+# shop's dependencies (D73), OpenTofu with its provider (D71), the images of PostgreSQL, Prometheus and
+# Alertmanager (D76): all part of the `clean` snapshot. Merged after base-cloud-init.yaml; runcmd runs
+# after the base packages, and Start waits for it. Any failed step fails cloud-init, so a VM never
+# silently lacks a part. HOME: cloud-init's runcmd may not set it (docker, k3d, kubectl, Maven).
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/capstone.sh &&
+      devlab_cap_provision

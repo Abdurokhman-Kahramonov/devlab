@@ -145,7 +145,7 @@ UNIT
 devlab_mon_services() {
   # shellcheck disable=SC2016 # systemd replaces $MAINPID
   local name reload='ExecReload=/bin/kill -HUP $MAINPID'
-  for name in prometheus alertmanager loki pager customers; do devlab_mon_user "$name" || return 1; done
+  for name in prometheus alertmanager loki customers; do devlab_mon_user "$name" || return 1; done
   devlab_mon_user alloy adm systemd-journal || return 1
   # Prometheus lets every website read its API unless told otherwise: '^$' matches no website.
   devlab_mon_unit prometheus "Prometheus, collects metrics" \
@@ -158,14 +158,21 @@ devlab_mon_services() {
   devlab_mon_unit alloy "Grafana Alloy, ships logs" \
     "/usr/local/bin/alloy run --disable-reporting --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy /etc/alloy/config.alloy" \
     "$reload" || return 1
-  devlab_mon_unit pager "The pager: writes down every alert message it gets" \
-    "/usr/bin/python3 /usr/local/lib/devlab/pager.py" || return 1
+  devlab_mon_pager_service || return 1
   devlab_mon_unit customers "Customers who visit the shop all the time" \
     "/usr/bin/python3 /usr/local/lib/devlab/customers.py" "EnvironmentFile=-/etc/default/customers" || return 1
-  install -d -m 755 /usr/local/lib/devlab || return 1
-  devlab_mon_pager >/usr/local/lib/devlab/pager.py || return 1
   devlab_mon_customers >/usr/local/lib/devlab/customers.py || return 1
   systemctl daemon-reload
+}
+
+# devlab_mon_pager_service: the pager as a service with a user of its own; not started. It listens on
+# 127.0.0.1:9095, or on the address in the service's environment variable PAGER_ADDRESS (capstone.sh).
+devlab_mon_pager_service() {
+  devlab_mon_user pager || return 1
+  install -d -m 755 /usr/local/lib/devlab || return 1
+  devlab_mon_pager >/usr/local/lib/devlab/pager.py || return 1
+  devlab_mon_unit pager "The pager: writes down every alert message it gets" \
+    "/usr/bin/python3 /usr/local/lib/devlab/pager.py"
 }
 
 # The pager (7.6, 7.7): Alertmanager's webhook. One JSON line per message in /var/lib/pager/messages.
@@ -173,6 +180,7 @@ devlab_mon_pager() {
   cat <<'PY'
 """The pager of Acme Tea Co.: takes messages from Alertmanager and writes each one down as a line."""
 import json
+import os
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -208,7 +216,7 @@ class Pager(BaseHTTPRequestHandler):
 
 
 open(FILE, "a", encoding="utf-8").close()  # So that there is a file to read before the first message.
-HTTPServer(("127.0.0.1", 9095), Pager).serve_forever()
+HTTPServer((os.environ.get("PAGER_ADDRESS", "127.0.0.1"), 9095), Pager).serve_forever()
 PY
 }
 
