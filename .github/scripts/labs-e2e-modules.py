@@ -26,18 +26,23 @@ SHARED = ("vms/", "vm-lib/", "devlab-core/src/main/", "labs/course.yaml",
 # Exceptions: helpers and VMs that only these modules use. The self-test checks that no lab of another
 # module names them. The nightly run tests everything anyway.
 OWNED = {
-    "vm-lib/k8s.sh": ("4", "5", "7", "8"),
-    "vm-lib/guard.sh": ("5", "7", "8"),
-    "vm-lib/gitea.sh": ("5", "8"),
-    "vm-lib/hello-repo.sh": ("5", "8"),
+    "vm-lib/k8s.sh": ("4", "5", "7", "8", "9"),
+    "vm-lib/guard.sh": ("5", "7", "8", "9"),
+    "vm-lib/gitea.sh": ("5", "8", "9"),
+    "vm-lib/hello-repo.sh": ("5", "8", "9"),
     "vm-lib/jenkins.sh": ("5", "8"),
     "vm-lib/gitlab.sh": ("5",),
-    "vm-lib/mon.sh": ("7",),
-    "vm-lib/sec.sh": ("8",),
+    "vm-lib/mon.sh": ("7", "9"),
+    "vm-lib/sec.sh": ("8", "9"),
     # Module 8: refuses to send attack traffic to a stale /etc/hosts address (D63).
     "vm-lib/peer.sh": ("8",),
     # Module 8's tools on ci (Module 2's VMs get their packages straight from apt, D60).
-    "vm-lib/sectools.sh": ("5", "8"),
+    "vm-lib/sectools.sh": ("5", "8", "9"),
+    # The Capstone (module 9; its labs follow).
+    "vm-lib/tofu.sh": ("9",),
+    "vm-lib/capstone.sh": ("9",),
+    "vms/cap.yaml": ("9",),
+    "vms/cap-cloud-init.yaml": ("9",),
     "vms/k8s.yaml": ("4", "7"),
     "vms/k8s-cloud-init.yaml": ("4", "7"),
     "vms/ci.yaml": ("5", "8"),

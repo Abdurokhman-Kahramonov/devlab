@@ -40,6 +40,12 @@ DEVLAB_NODE_SHA256_arm64=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d
 DEVLAB_CHECKOUT_COMMIT=3d3c42e5aac5ba805825da76410c181273ba90b1
 DEVLAB_CHECKOUT_TAG=v7
 
+# Settings of another VM with the same parts (capstone.sh, D69): Go in /usr/local or not, and what a
+# reset does with the cluster: `namespaces` deletes the namespaces of the last lab, `fresh` creates the
+# cluster again once a lab has used it (devlab_k8s_fresh).
+DEVLAB_CI_GO=yes
+DEVLAB_CI_CLUSTER=namespaces
+
 DEVLAB_GITEA_URL=http://ci:3000
 # Where Gitea itself listens, behind devlab_guard.
 DEVLAB_GITEA_BEHIND=13000
@@ -85,7 +91,7 @@ devlab_go_install() {
   rm -rf "$dir"
 }
 
-# devlab_ci_tools: Gitea, its runner, Go and Node.js in /usr/local.
+# devlab_ci_tools: Gitea, its runner, Node.js and (DEVLAB_CI_GO) Go in /usr/local.
 devlab_ci_tools() {
   local arch node_arch dir gitea_sha runner_sha node_sha
   arch=$(dpkg --print-architecture) || return 1
@@ -117,6 +123,7 @@ devlab_ci_tools() {
   tar -C /usr/local/lib/nodejs --no-same-owner --strip-components=1 -xJf "$dir/node.tar.xz" || return 1
   ln -sf /usr/local/lib/nodejs/bin/node /usr/local/bin/ || return 1
   rm -rf "$dir"
+  [ "$DEVLAB_CI_GO" = yes ] || return 0
   devlab_go_install
 }
 
@@ -346,11 +353,23 @@ devlab_ci_provision() {
   devlab_k8s_provision
 }
 
+# devlab_ci_reset_namespaces: the same cluster, without the namespaces of the last lab.
+devlab_ci_reset_namespaces() {
+  local ns
+  echo "Waiting for the cluster..."
+  if ! devlab_k8s_wait 240; then
+    echo "Creating the cluster again (about a minute)..."
+    devlab_k8s_create || return 1
+  fi
+  for ns in $(kubectl get namespaces -o name | grep -vE '/(default|kube-.*)$'); do
+    kubectl delete "$ns" --timeout=120s >/dev/null || return 1
+  done
+}
+
 # devlab_ci_reset: for setup scripts. Gitea, its registry and the runner as they were in `clean`, no
 # namespace left from another lab, and the learner's folders empty. The runner's home comes back as it
 # was before Module 8's tools: 8.5-8.7 call devlab_sectools_ci (sectools.sh) after it.
 devlab_ci_reset() {
-  local ns
   # Only lab 5.5 runs Jenkins, and starts it itself (jenkins.sh).
   systemctl disable --now jenkins >/dev/null 2>&1 || true
   # What lab 5.3 adds and takes away: the learner's own runner goes, the module's comes back.
@@ -377,14 +396,11 @@ devlab_ci_reset() {
   devlab_gitea_wait 60 || return 1
   devlab_guard_test "$DEVLAB_GITEA_URL/" || true
   systemctl enable --now gitea-runner >/dev/null 2>&1 || return 1
-  echo "Waiting for the cluster..."
-  if ! devlab_k8s_wait 240; then
-    echo "Creating the cluster again (about a minute)..."
-    devlab_k8s_create || return 1
+  if [ "$DEVLAB_CI_CLUSTER" = fresh ]; then
+    devlab_k8s_fresh || return 1
+  else
+    devlab_ci_reset_namespaces || return 1
   fi
-  for ns in $(kubectl get namespaces -o name | grep -vE '/(default|kube-.*)$'); do
-    kubectl delete "$ns" --timeout=120s >/dev/null || return 1
-  done
   docker image ls -q 'ci:3000/*/*' | sort -u | xargs -r docker image rm -f >/dev/null 2>&1
   rm -rf /home/learner/hello /home/learner/answers /home/learner/practice /home/learner/.git-credentials
   install -d -o learner -g learner -m 755 /home/learner/answers

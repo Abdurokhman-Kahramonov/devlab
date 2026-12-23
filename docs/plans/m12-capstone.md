@@ -67,7 +67,8 @@ tutorial says so and names both (`tofu` / `terraform`). It also can encrypt its 
 **D71 — One provider, pinned and offline.** Only `hashicorp/kubernetes`, in OpenTofu's own build. OpenTofu
 1.13.13 and the provider 3.6.0 are pinned by SHA-256 in `vm-lib/tofu.sh`, downloaded once into `clean`; the
 provider sits in a filesystem mirror, and `/etc/tofu.rc` (`TF_CLI_CONFIG_FILE`) names only that mirror, so
-`tofu init` never goes to the internet. The lock file is committed. No third-party modules. *Instead:* k3d or
+`tofu init` never goes to the internet. The lock file is committed; setup's copy has the checksums (`h1:`) of both CPU
+types, because `init` from a mirror writes only its own. No third-party modules. *Instead:* k3d or
 docker providers (community, and they would manage the cluster under OpenTofu's own state), helm (a second new
 tool), random/tls (put passwords and private keys into the state), a Gitea provider (more to learn for little).
 
@@ -106,11 +107,18 @@ than `deployer`, because whoever can start a pod can use any of them.
 has a jar, and Trivy's Java database (1.5 GB) isn't there (D61); with this option Trivy 0.77.0 switches off its
 language analyzers (read in its source). The README says that the libraries in the jar are **not** scanned and how
 one would do it at work. *Instead:* 1.5 GB more in every first boot.
+**The base image is `eclipse-temurin:21-jre-jammy`** (Ubuntu 22.04), pinned by index digest in `capstone.sh`, not D28's
+`21-jre-noble`: the spike found 5 HIGH findings with a fix in noble's pin and still 2 in the newest noble, so a correct pipeline
+would always be red. Jammy has none, and the Dockerfile stays an Ubuntu one. Ubuntu supports 22.04 until April 2027; at
+every bump of the database or the image, `devlab_cap_selftest` says whether the premise still holds. *Instead:* an ignore
+list (teaches the wrong habit first), or noble with `apt upgrade` (no pin, and no internet in the pipeline).
 
 **D76 — Monitoring inside the cluster.** Prometheus 3.13.7 and Alertmanager 0.35.1 (the versions of `mon.sh`) as
 containers, pinned by index digest, from Docker Hub, then `mirror.gcr.io` (as D67). The pager of 7.6 runs on the
 VM; here it listens only on the gateway of the cluster's Docker network, `172.28.0.1:9095`, and starts after Docker (today
-it is fixed to `127.0.0.1`, which no pod can reach). Gitea has the same address, so the NetworkPolicy names address **and** port.
+it is fixed to `127.0.0.1`, which no pod can reach). Docker would give the gateway the address `172.28.1.0`; the setting
+`DEVLAB_K8S_GATEWAY` makes it `172.28.0.1` on `cap` only. systemd lets only that network talk to the pager
+(not the VM itself: Docker gives such a request the `eth0` address; the pager is read through its file). Gitea has the same address, so the NetworkPolicy names address **and** port.
 No Grafana or Loki (391 MB more to download, ~0.5 GB of memory; 7.3 and 7.5 teach them). No web page for
 Prometheus: it has no login, and a hole for the browser would weaken the lab's own walls; learners use
 `kubectl port-forward` with `curl`. *Instead:* `mon.sh`'s services on the VM: they can't reach pods, and there would be no
@@ -132,39 +140,45 @@ again for that PR.
 **D79 — CI and release.** One Module 9 job, split only above 60 minutes (D42). v0.8.0 is the Capstone, v0.9
 Module 6 (simulated and free), v1.0 polish and signing.
 
-**D80 — Limits of time.** No Java change is planned. Two may turn out to be needed, and only the spike decides:
+**D80 — Limits of time.** No Java change is needed: the spike's first boots took 10 to 18 minutes, and answers after 5 and 8
+minutes arrive (step 2, e and j). What had been planned if not:
 (a) if the first boot takes more than 20 minutes on a good connection after the cuts named in step 2, raise
 `MultipassProvider.LAUNCH` (30 → 45 minutes), `JobController.SSE_TIMEOUT` (45 → 60, or the log on the page ends before
 the job) and both waits of `LabCycleVmTest` (start and reset, 40 → 55), one small PR for `senior-developer`; (b) a check
 is one web request that answers at the end. The longest today is 4.6's, "two to five minutes" (4.4: two to three, 7.7:
 two, 8.8: one to three). So a **solved** lab's check takes at most **5 minutes**, and its waits add up to less than
 **8 minutes** when everything is as slow as the README allows; the script's limit stays 600 s. The spike's question j
-must confirm both numbers. When one step fails, the steps that need it are skipped with an INFO, so a failing check is shorter. A
+confirmed both numbers. When one step fails, the steps that need it are skipped with an INFO, so a failing check is shorter. A
 check as a Job would lift the limit, but changes the engine, the page and the CLI.
 
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
 | 9.1 | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
-| 9.2 | state of things 10, commit (a) live 90, commit (c) red 45, commit (d) red and back 110, main back 20 | 275 | 460 |
+| 9.2 | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
+
+Measured in the spike for single steps: (a) live 40 s, (c) red 31 s, (d) red and back 92 s, page 30 s, resolved 30 s,
+"shop is gone" 30 s and 20 s back. So the budgets have room; the table stays until the real checks are timed.
 
 ## The VM `cap`
 | Part | Pin | Download, amd64 |
 |---|---|---|
 | Docker, k3d, k3s, Gitea, runner, Node.js, tools, base packages | as `ci` | part of `ci`'s measured 1.33 GB |
-| **left out:** Go, Jenkins | — | about −0.2 GB (estimate) |
+| **left out:** Go, Jenkins, D28's noble Java image | — | — |
 | Trivy with its database, gitleaks, SOPS, age | D60, D61 | in the 1.33 GB |
-| Java 21 JDK, Maven (Ubuntu); shop's Maven files with JUnit | Ubuntu; built once | ~250 MB (estimate from `sec`) |
-| `eclipse-temurin:21-jre-noble`, `postgres:17-alpine` | D28's digests | ~100 MB (estimate) + 120 MB |
+| Java 21 JDK, Maven (Ubuntu); shop's Maven files with JUnit | Ubuntu; built once | 148 + 316 MB (measured) |
+| `eclipse-temurin:21-jre-jammy` | `c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f` (index; amd64 and arm64) | 103 MB |
+| `postgres:17-alpine` | D28's digest | 120 MB |
 | Prometheus, Alertmanager images | below | 106 + 44 MB |
 | OpenTofu, kubernetes provider | below | 35 + 20 MB |
 
-About **1.8 GB** once (estimate). `clean` holds the cluster (one node), Gitea and all images in the cluster's registry. The
-Temurin image must **also** stay in Docker itself, for `docker build` in the pipeline: `devlab_k8s_images` removes it
-today, so `k8s.sh` gets a setting to keep it. No second Java image is downloaded for the "old image" of 9.2: the check plants
-an old package version (below). `promtool` is in the Prometheus image; checks use it there.
+**1.8 to 2.0 GB** once (measured, three first boots). `clean` holds the cluster (one node), Gitea and all images in the cluster's registry. The
+Temurin image stays in Docker itself, for `docker build` in the pipeline; `k8s.sh`'s setting `DEVLAB_K8S_JAVA=no` leaves
+out the noble one, which `devlab_k8s_images` pulls and removes elsewhere. No second Java image is downloaded for the "old image" of 9.2: the check plants
+an old package version (below). `promtool` and `amtool` are copied out of the pinned images onto the VM
+(no extra download), so a check can test rules also when no Prometheus pod runs.
 
 | Pin | amd64 | arm64 |
 |---|---|---|
@@ -173,8 +187,8 @@ an old package version (below). `promtool` is in the Prometheus image; checks us
 | `prom/prometheus:v3.13.7` (index) | `51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9` | same |
 | `prom/alertmanager:v0.35.1` (index) | `4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36` | same |
 
-OpenTofu 1.13.13 also fixes GHSA-3mc8-9hxh-qf8w (1.13.11 fixed GHSA-fcgm-g35j-h6rw). The PR of step 2 checks the
-cosign signature of its `SHA256SUMS` (identity `…/opentofu/.github/workflows/release.yml@refs/heads/v1.13`), as D60 does
+OpenTofu 1.13.13 also fixes GHSA-3mc8-9hxh-qf8w (1.13.11 fixed GHSA-fcgm-g35j-h6rw). The cosign
+signature of its `SHA256SUMS` was checked in step 2 with cosign 3.1.7 inside the VM: "Verified OK" (identity `…/opentofu/.github/workflows/release.yml@refs/heads/v1.13`), as D60 does
 for Trivy.
 
 **Memory** (4 GB, about 3.9 usable):
@@ -186,13 +200,13 @@ for Trivy.
 | PostgreSQL | 0.06 | m10 |
 | Prometheus, Alertmanager | 0.13 | m10, without containers |
 | pipeline: Maven, docker build, Trivy | 0.3 | m11; Maven is an estimate |
-| **sum** | **~2.9** | leaves about 1 GB |
+| **sum** | **~2.9** | leaves about 1 GB: the spike measured 1043 MB available at the lowest moment |
 
 - **16 GB computer:** no problem.
 - **8 GB computer:** the same 4 GB as Modules 4, 5 and 7, so it runs with a browser and little else. Not tried on
   real hardware (D25); the README says so.
 
-**Disk:** `ci` uses 7.0 GB; `cap` about 9 of 25 GB (estimate).
+**Disk:** `ci` uses 7.0 GB; `cap` 7.8 of 25 GB (measured) in `clean`.
 
 ## The two repositories
 ```
@@ -213,18 +227,21 @@ an API, and devlab's links are plain `http`.
 | 9.1-platform-as-code | medium / 75 | 4.3, 5.1 | `acme/infra` with `versions.tf`, the lock file and a README. The cluster has a namespace `shop` that "the old admin" made by hand; in it a ConfigMap `price-list` with a random value that is in no repository | Set up the encrypted state in Gitea. **Import** the namespace; add the namespace `monitoring`, the pod-security label, a ResourceQuota and default limits in `shop` (numbers below), and `deployer` with its Role. Everything on `main`, `tofu plan` says "No changes" |
 | 9.2-ship-the-shop | hard / 90 | 9.1, 5.4, 8.5, 8.7 | 9.1's end. `acme/shop` has source, tests, Dockerfile, manifests and a workflow that only tests. The database password is in `~/secrets/db.env`; the age keys (pipeline, teammate) are there | After the tests: build, scan (stop on fixable HIGH/CRITICAL), push, deploy as `deployer`. The password encrypted with SOPS in the repository. If the new version isn't ready after **60 seconds**, the pipeline goes back to the old one and is red. A push is live within **3 minutes** |
 | 9.3-lock-it-down | hard / 75 | 9.2, 4.7, 8.1 | 9.2's end, plain HTTP, every pod reaches every pod, `/actuator` and `/chaos` are open to everybody | NetworkPolicies in `acme/infra`: default deny in both namespaces, then only the ways of the README's drawing. A CA in `~/ca`, HTTPS for `shop.test` with its certificate, the server's key encrypted in `acme/shop`; from outside only the page `/` itself and everything under `/api` |
-| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors in the last 30 seconds", each true for 15 seconds first, with 7.6's group times; at the pager within 90 seconds, resolved within 90 seconds, no page for a hiccup; the network ways this needs, and no more |
+| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors in the last 30 seconds", each true for 15 seconds first, with 7.6's group times; at the pager within 90 seconds, resolved within 90 seconds, nobody is woken when the shop is away for 10 seconds, or for a share of errors below 5 %; the network ways this needs, and no more |
 | 9.5-rebuild-from-git (B) | boss / 90 | 9.1–9.4 | "The cluster is gone": a new, empty cluster. Left are both repositories, the state, last night's database backup, and on this VM what is never in Git: `~/.config/infra.env`, the age key, `~/ca`. Four joints are broken (below) | Bring everything back, from the backup too; make sure that next time Git is enough; write `~/runbook.md` |
 
 All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (5 minutes when solved, D80).
 
-**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2 Gi, 10 pods; defaults for a
+**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2560 Mi, 10 pods; defaults for a
 container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pods of 512 Mi for a moment (two, one more in a
 rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
 
 **How a check asks "from the shop".** It never starts a pod with the shop's labels: the Service would send customers to it.
 It takes the network of a real pod from the VM (`devlab_k8s_pod_pid`, then `nsenter -n` with `curl` or `dig`). Names don't
 resolve there, so it uses addresses, and asks the cluster's DNS server directly.
+
+**A new pod is open for about a second** before the walls reach it (question c), so a probe from a pod of the check waits 3 s
+after "Ready" and tries again before it says "open".
 
 **"The internet" without internet.** The labs must work offline, so the check brings its own "outside": a network namespace
 on the VM with the address 203.0.113.1 (reserved for documentation) and a small listener on 443. Not just an extra address of the VM:
@@ -244,14 +261,16 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   too); (7) **everything is in the code**: the namespaces, the quota, the LimitRange, the ServiceAccount, Role and
   RoleBinding are in the state (`tofu show -json`, by kind and name, so `kubernetes_manifest` counts too); then **drift**:
   the check changes the quota and deletes the LimitRange and the RoleBinding, `plan` says 2, `apply` from the clone brings
-  all back; (8) no value of `~/.config/infra.env` is in a commit.
+  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be).
 - An empty plan (1) alone proves little: it is also empty for code that knows nothing of the quota. Hence (7). The
   ServiceAccount is only looked up, never deleted: its tokens would die with it.
 - The change of the quota must not end in a conflict: `kubernetes_manifest` applies on the server's side and refuses
-  fields that somebody else owns. So the check patches with the field manager it finds on the object. If question b
-  shows that this doesn't work, the check deletes the quota instead, and `ignore_changes` leaves the list below.
+  fields that somebody else owns. `kubectl patch` conflicts even under the object's own manager's name (question b), because
+  Kubernetes counts "Apply" and "Update" of one name as two owners. So the check looks into `managedFields`: if a manager
+  made the quota with "Apply", the check changes it with `kubectl apply --server-side --field-manager=<that name>`; if not, with a
+  plain patch. Both were repaired by `apply` without a conflict.
 - Must fail: namespace deleted and made again (2); something made with `kubectl` and not in code (7); state in a local
-  file (3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
+  file (1, 3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
   (6); code not pushed (1); a passphrase written into the code (8).
 - Must pass: one file or many, a module of their own, `for_each`, an `import` block or `tofu import`, variables with
   defaults, `kubernetes_manifest`, more resources than asked, `key_provider` in code or in `TF_ENCRYPTION`.
@@ -271,9 +290,10 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 - **How (c) gets its hole.** An Alpine base under an Ubuntu-style Dockerfile wouldn't build, and the run would be red without
   any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
   lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`, or `/lib/apk/db/installed`), as 8.5's
-  third commit does. The package is chosen so that its worst fixable finding is HIGH, not CRITICAL (question g). First the
-  check itself builds this Dockerfile and scans the image: if it doesn't build or shows no such finding, the line fails with
-  an INFO that says so, and nothing is pushed.
+  third commit does. The package is `gpgv` (question g): on Ubuntu 22.04 and 24.04 its only HIGH is CVE-2025-68973, and it has no CRITICAL. First the
+  check proves the finding: it puts that one line on top of the image that the learner's pipeline has pushed, and scans the result
+  (it doesn't build the learner's Dockerfile itself: that needs the shop's jar). If that doesn't build or shows no such
+  finding, the line fails with an INFO that says so, and nothing is pushed.
 - Must fail: `rollout status || true` (d); a scan after the push, without `--exit-code`, or CRITICAL only (c); a
   tag `latest` with `imagePullPolicy: IfNotPresent` (a); applied by hand (a); `sops decrypt` into the log; `Recreate`
   (a, d); one replica (only the line "two replicas": Kubernetes' default rollout has no gap with one either); the
@@ -304,7 +324,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 
 **9.4**
 - Verifies: (1) Prometheus has every shop pod as a target, asked through the API server; after (4), the new pods too;
-  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: silent for a 10-second hiccup;
+  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: the shop away for 10 seconds wakes nobody, and neither does a share of errors below 5 %;
   (3) **real errors**: the check switches on 50 % errors in one pod and sends requests: a page within 90 s, then "resolved"
   within 90 s after it stops; (4) **the shop scaled to 0**: a page within 90 s; (5) 9.3's walls still stand (a short version of its
   probes), and monitoring has **no more ways than it needs**: from the network of the Prometheus pod only the shop's port,
@@ -350,12 +370,12 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 | 9.5 | Short: order of a rebuild; what is not in Git (keys, data, backups); a stale lock; reading a plan against an empty cluster; a runbook |
 
 ## Files
-- create: `labs/09-capstone/module.yaml`, `9.1-platform-as-code/` … `9.5-rebuild-from-git/`
+- create: `labs/09-capstone/9.1-platform-as-code/` … `9.5-rebuild-from-git/` (no `module.yaml`: the title is in `course.yaml`)
 - create: `vms/cap.yaml`, `vms/cap-cloud-init.yaml`
 - create: `vm-lib/tofu.sh` — OpenTofu, provider mirror, `tofu.rc`, self-test; its own file, so Module 6 can use it
 - create: `vm-lib/capstone.sh` — provision and reset of `cap`; the end state of each lab (`devlab_cap_with_infra`,
   `…_pipeline`, `…_walls`, `…_alerts`); check helpers
-- change: `vm-lib/hello-repo.sh` (settings, D78), `vm-lib/k8s.sh` (`DEVLAB_K8S_HTTPS`; keep the Temurin image in Docker), `vm-lib/gitea.sh` (Go only where
+- change: `vm-lib/hello-repo.sh` (settings, D78), `vm-lib/k8s.sh` (`DEVLAB_K8S_HTTPS`; `DEVLAB_K8S_GATEWAY`, `DEVLAB_K8S_JAVA`), `vm-lib/gitea.sh` (Go only where
   wanted), `vm-lib/sec.sh` (Maven cache with tests, if asked for), `vm-lib/mon.sh` (the pager's address); each default
   is today's behaviour
 - change: `labs/course.yaml` (`id: 9`, `dir: 09-capstone`, `{ en: "Capstone", uz: "Yakuniy loyiha" }`; in step 5),
@@ -386,6 +406,37 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | j | A test check that sleeps 5 and 8 minutes, started in Chrome, Edge and Firefox and with the CLI: does the answer arrive? | not after 8 → waits cut to what arrives; not after 5 → 9.2 loses (c), 9.5 its errors part, 9.4 its scaling to 0 (`promtool` tests that rule), and 4.6 has the same problem today: written down as a bug; a check as a Job only as a written proposal |
    | k | The arm64 images of Prometheus and Alertmanager exist under the pinned digests (that `mirror.gcr.io` serves both digests, and the SHA-256 of OpenTofu and the provider, were checked in the review of this plan) | — |
    | l | Restart of the VM, restore of `clean`, a reset on a used VM: all back, also with a new address; guard 200/403 | — |
+
+   **Results** (2026-12-23, Windows 11, HCS, VMs `spike-cap` and `spike-cap2`, 4 CPU / 4 GB / 25 GB, cloud-init merged as devlab
+   does; scripts as root over SSH; a throwaway `acme/infra` and `acme/shop`, not the labs' own code):
+
+   | Question | Result |
+   |---|---|
+   | (a) state registry | Works. OpenTofu 1.13.13: `init` 0.9 s, `apply` 1.5 s. The stored state has `encrypted_data` and no readable resource name; wrong passphrase: "decryption failed". A second lock: 423, and `plan` ends with 1 and shows who holds it; `force-unlock -force <ID>` works, also after `kill -9` of an `apply`. Older versions can be read by number. An account in a team with only packages, token `write:package`: state and lock yes; user, repository and organization API 403. **But** it can push container images to `acme` too: Gitea has no narrower scope. **In a public organization anybody can read the (encrypted) state without a login** (locking and writing: 401); in a private one reading is 401 too |
+   | (b) offline, drift, import | With the internet cut, `init`, `plan`, `apply` work; `strace` shows connections only to Gitea and the API server. Another provider fails at once and names the mirror; a registry *module* tries registry.opentofu.org and fails after 10 s. `-lockfile=readonly` accepts the lock file; `init` writes `h1:` only for its own CPU, so setup's copy holds both. `TF_VAR_state_passphrase` works. **`kubectl patch --field-manager=<the object's own>` does conflict** for `kubernetes_manifest` (Apply and Update count as two owners); `kubectl apply --server-side --field-manager=<that name>` doesn't: `plan` 2, `apply` ok, `plan` 0, and a plain patch is repaired for the typed resource. An `import` block left in works with the old state, but with an **empty state and no namespace** `apply` fails |
+   | (c) walls | Enforced both ways, also pod to pod on the one node. Without policies, a probe reached the shop, PostgreSQL, the API server (Service and node address), Gitea, the pager and 203.0.113.1:443; with default-deny in `shop` and `monitoring`, the shop pod reached only PostgreSQL and DNS, and a pod in `default` still reached Gitea and "outside" (the control). A rule for the gateway's port 9095 opened the pager and not Gitea on the same address. Traefik kept answering 200, new shop pods behind the walls were ready in 14 s. **A fresh pod could still reach outside for about 1 s.** `nc` of Alpine's busybox: 0 for open, 1 for closed |
+   | (d) memory | Shop (2), PostgreSQL, Prometheus, Alertmanager and one pipeline with rollout, sampled every second: lowest 1163 and 1043 MB available, no OOM kill. The quota is wide enough (1280 of 2560 Mi of limits used after the rollout; its peak was not read) |
+   | (e) first boot | `multipass launch` 591, 716 and 1056 s; 1.96, 1.81 and 1.81 GB received; disk 8.0, 7.8 and 7.8 GB (the first from this step's first files). The third did the same as the second, only slower (the cause was not looked into; most of the steps are downloads). Of the 716 s: Gitea and cluster 269 s, images 48 s, Java and Maven 25 s, Maven files 186 s, OpenTofu 12 s, Module 8's tools 124 s, the rest boot and base packages. Not over 20 minutes, so nothing in parallel and no longer launch limit; the third is close, so step 5 looks at CI's time too |
+   | (f) pipeline | Offline: `mvn verify` with tests 13–14 s (Spring context, no database), package 3 s, `docker build` 3–4 s, scan 3–4 s, push 1 s, rollout 13–18 s. Push → live **40 s**; with a VM that can't resolve its own name 81 s, because each checkout waited 20 s, so `cap` is in `/etc/hosts`. A version that never gets ready: red and back on the old image after 92 s; old package: red after 69 s (with those waits) and 31 s, nothing in the registry. In the four runs where a loop asked the shop all the time (268 to 837 requests), every answer was 200 |
+   | (g) scan | `--pkg-types os`: 3–4 s, no Java database wanted (without it, the scan stops). HIGH with a fix, no CRITICAL, in the pinned database: D28's noble pin 5, newest noble 2, resolute 6, alpine 16, **jammy 0** → base image is jammy (D75). `gpgv` set to an older version: 1 HIGH, 0 CRITICAL, and the image still builds; the pipeline's scan stopped it. No old image needed |
+   | (h) pager | Pods reach `172.28.0.1:9095`; after a restart of the VM it runs, with no failed start. Not reachable: from the computer; from another network with a route to it (there Gitea answered 200, and without systemd's filter the pager answered too, so the filter is what stops it); nor from the VM itself. "Too many errors": page 30 s, resolved 30 s, twice; "shop is gone": page 30 s, resolved 20 s |
+   | pod security | `baseline` on `shop`: shop and PostgreSQL run without a warning; a privileged pod, `hostPath` and `hostNetwork` are refused. `deployer` can still *create* a Deployment with such a pod (only a warning), but no pod starts, and it can't create pods directly: **9.1's check does its dry run with a Pod, as administrator**; a Deployment would prove nothing. `restricted`: PostgreSQL 17-alpine as user 70 doesn't start on a fresh local-path volume, whose folder belongs to root ("could not change permissions"); the shop itself was not tried with a working database there. So `baseline` stays |
+   | (i) cluster, HTTPS, token | A new cluster with its network 62 s. HTTPS on port 443 with an own CA works (`curl` without the CA: exit 60); Ingress for `/` (Exact) and `/api` only: `/actuator` and `/chaos` 404, also with `//`, `..`, `%2e%2e` and `..;`. Port 80 still answers 200 until the learner closes it. The API server gives a token of 720 h exactly 30 days, and also 730 days |
+   | (j) long requests | A local test server, answers after 4, 5, 6 and 8 minutes: arrived in Chrome and Edge (headless, devlab's own htmx) and `curl`; Java's `HttpClient` with the CLI's settings 5 and 8 minutes. **Not tested:** Firefox (not installed), devlab's own Tomcat |
+   | (k) arm64 | Both indexes list arm64, and `mirror.gcr.io` serves both under the pinned digests (97 and 40 MB). Not run on an arm64 computer |
+   | (l) restart, `clean`, reset | After a restart: cluster ready in 23 s, shop, Gitea, runner and pager back. After restoring `clean`: 19–29 s, new address, guard 200 and 403. Reset: 9 s (internet cut) and 17 s on `clean`, 66–72 s on a used VM (67 s with the internet cut) |
+   | shared helpers | With the default settings, old and new `k8s.sh`, `gitea.sh`, `sec.sh` and `mon.sh` issue the same commands and write the same files (a trace with stubs in the VM). Not run: the labs of Modules 4, 5, 7 and 8; their CI jobs run for the PR |
+   | OpenTofu's signature | cosign 3.1.7 in the VM: "Verified OK" for the v1.13 identity, refused for `refs/heads/main`. For the provider only its SHA-256 was compared (its GPG signature was not checked) |
+
+   Changes against the plan (on the owner's behalf 2026-12-23, for review): (1) **base image jammy**, not noble (D75);
+   (2) the gateway needs a setting to be `172.28.0.1` (D76); (3) 9.1's check changes a server-side applied quota with
+   `kubectl apply --server-side` (below, 9.1); (4) the package for 9.2 (c) is `gpgv`; (5) `cap` and `shop.test` are in
+   `/etc/hosts`; (6) **the reference code has no `import` block left**, and 9.1's README says to take it out after the import,
+   because 9.5 starts with an empty cluster; (7) `acme` stays public, although everybody who reaches Gitea can then
+   download the encrypted state: the passphrase is long and random, and a private organization would need a login for the cluster's
+   image pulls too (not tried). 9.1's README says so, and that a real team would make it private; (8) 9.1 (6) uses a Pod,
+   not a Deployment; (9) the clock of a new VM can jump during the first boot, so
+   `capstone.sh` counts seconds with `/proc/uptime`; the waits in the older helpers use `SECONDS` and have the same weakness.
 
 3. **`hello-repo.sh` with settings** (lab-author; security-reviewer looks at the clean-up; code-reviewer). No change for
    `acme/hello`. *Done when:* Module 5 and Module 8 jobs are green, and their killed-check tests were repeated on 5.7 and 8.7.
@@ -430,7 +481,7 @@ Close to D42's 60 minutes, so step 10 is likely; far from the job limit of 120. 
 - Learner's work after a killed check (new commits on top) isn't lost.
 - `tofu.sh`: wrong SHA-256 of the binary and of the zip refused; a second install does nothing; self-test without internet.
 - Defaults: a `k8s`, `ci`, `sec` and `mon` made from this branch behave as before (`k8s` publishes no 443).
-- `labs-e2e-modules.py --self-test`; a change of `vm-lib/tofu.sh` selects module 9 only.
+- `labs-e2e-modules.py self-test`; a change of `vm-lib/tofu.sh` selects module 9 only.
 - No outside account: `grep` the module for hosts other than the lab's; run a lab with the internet cut.
 
 ## What Module 6 can reuse
@@ -440,7 +491,8 @@ encryption, 9.1's tutorial as the base of "Terraform basics" (so 6.4 can go stra
 itself isn't planned here; that it is simulated locally and free is the owner's decision.
 
 ## Risks
-1. **First boot and memory** are estimates; question d and e of the spike decide. `ci`'s first boot was 1198 s.
+1. **First boot and memory** were measured on one computer (step 2, d and e): 10 to 18 minutes on the same day. `ci`'s first boot was 1198 s
+   on another day; on a slow connection `cap` (about 2 GB) can come near the 30 minutes, or over it. Then D80 (a).
 2. **Long checks** in one web request (D80, question j).
 3. **Gitea's state registry** is young (merged 2026-04-06 for 1.26). Fallback in D72.
 4. **NetworkPolicy timing**: a new pod may have no network for a moment, or a new policy may count late, so checks wait

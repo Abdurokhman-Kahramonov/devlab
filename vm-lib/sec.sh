@@ -59,6 +59,9 @@ DEVLAB_SEC_MAVEN_LOG=/var/log/devlab-sec-maven.log
 # VM (seen once: one dead connection to Maven Central). After this many milliseconds it is an error,
 # and the build is tried again.
 DEVLAB_SEC_MAVEN_TIMEOUT=60000
+# `yes` (capstone.sh, D73): the downloading build also runs a small test, so the cache has what Maven
+# needs to run tests (JUnit's provider); the source of 8.4 has none.
+DEVLAB_SEC_MAVEN_TESTS=no
 
 # ---------------------------------------------------------------------------------------------
 # Juice Shop
@@ -349,7 +352,8 @@ devlab_sec_maven_cache() {
   local dir attempt rc=1
   dir=$(mktemp -d) || return 1
   : >"$DEVLAB_SEC_MAVEN_LOG" || return 1
-  if devlab_sec_shop_src "$dir"; then
+  if devlab_sec_shop_src "$dir" &&
+    { [ "$DEVLAB_SEC_MAVEN_TESTS" != yes ] || devlab_sec_maven_test "$dir"; }; then
     for attempt in 1 2 3; do
       echo "== devlab: attempt $attempt of 3: mvn clean install" >>"$DEVLAB_SEC_MAVEN_LOG"
       if (cd "$dir" && mvn -B -ntp -C -Dmaven.wagon.rto="$DEVLAB_SEC_MAVEN_TIMEOUT" \
@@ -379,6 +383,23 @@ devlab_sec_maven_cache() {
   rm -rf "${dir:?}" "${DEVLAB_SEC_M2:?}/dev/devlab"
   [ "$rc" = 0 ] || return 1
   chmod -R a+rX "$DEVLAB_SEC_M2" && echo "devlab: the shop's Maven dependencies are ready"
+}
+
+# devlab_sec_maven_test <dir>: a test in the shop's source that starts the whole shop (with H2) once.
+devlab_sec_maven_test() {
+  local dir=$1/src/test/java/dev/devlab/shop
+  install -d "$dir" && cat >"$dir/StartsTest.java" <<'JAVA'
+package dev.devlab.shop;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest
+class StartsTest {
+  @Test
+  void starts() {}
+}
+JAVA
 }
 
 # devlab_sec_maven_repo <user>: a fresh copy of the cached Maven repository in ~<user>/.m2, and a
