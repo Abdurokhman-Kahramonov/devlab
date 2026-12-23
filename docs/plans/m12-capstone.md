@@ -577,7 +577,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | What | Result |
    |---|---|
    | setup | 11 and 14 s on `clean` (14 s with the internet cut), 70 to 83 s on a used VM (new cluster) |
-   | check | solved 13 to 18 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster |
+   | check | solved 13 to 18 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster. At worst: Gitea stopped 60 s, cluster stopped 142 s (budget 150), each with one line that says so |
    | solve | 5 to 6 s |
    | full cycle, internet cut | start: 6 lines fail, 3 are "not tested yet"; solved: 12 of 12, twice; setup on the solved VM: fails again |
    | tutorial | all 45 `run` commands in one terminal of `learner` after a fresh setup; afterwards the task is untouched |
