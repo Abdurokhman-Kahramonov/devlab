@@ -47,9 +47,12 @@ DEVLAB_K8S_AGENTS=2
 DEVLAB_K8S_LAB_IMAGES=yes
 DEVLAB_K8S_VM_REGISTRY=""
 # And for the VM `cap` (capstone.sh, D69): `yes` also publishes port 443 of the cluster (Traefik's
-# HTTPS) on the VM, and leaves the Java base image in Docker, for pipelines that build with it.
+# HTTPS) on the VM; DEVLAB_K8S_JAVA=no leaves out the Java base image of the shop image (D38), which only
+# DEVLAB_K8S_LAB_IMAGES builds with.
+# DEVLAB_K8S_GATEWAY: this VM's address on the nodes' network; empty: Docker takes the first of its pool.
 DEVLAB_K8S_HTTPS=no
-DEVLAB_K8S_KEEP_JAVA=no
+DEVLAB_K8S_GATEWAY=""
+DEVLAB_K8S_JAVA=yes
 
 DEVLAB_K8S_CLUSTER=devlab
 DEVLAB_K8S_NETWORK=k3d-devlab
@@ -140,7 +143,7 @@ devlab_k8s_registry() {
   if [ "$1" = writable ]; then readonly=false; fi
   if ! docker network inspect "$DEVLAB_K8S_NETWORK" >/dev/null 2>&1; then
     docker network create --subnet "$DEVLAB_K8S_SUBNET" --ip-range "$DEVLAB_K8S_DYNAMIC" \
-      "$DEVLAB_K8S_NETWORK" >/dev/null || return 1
+      ${DEVLAB_K8S_GATEWAY:+--gateway "$DEVLAB_K8S_GATEWAY"} "$DEVLAB_K8S_NETWORK" >/dev/null || return 1
   fi
   docker rm -f registry >/dev/null 2>&1
   docker run -d --pull=never --name registry --restart unless-stopped \
@@ -221,13 +224,15 @@ devlab_k8s_pull_other() {
 # and the registry run from.
 devlab_k8s_images() {
   local arch sha ref archive loaded
+  local -a java=()
+  if [ "$DEVLAB_K8S_JAVA" = yes ]; then java=(eclipse-temurin:21-jre-noble); fi
   arch=$(dpkg --print-architecture) || return 1
   case "$arch" in
   amd64) sha=$DEVLAB_K3S_AIRGAP_SHA256_amd64 ;;
   arm64) sha=$DEVLAB_K3S_AIRGAP_SHA256_arm64 ;;
   *) return 1 ;;
   esac
-  devlab_docker_pull_all registry:3 eclipse-temurin:21-jre-noble "${DEVLAB_K8S_LIBRARY_IMAGES[@]}" ||
+  devlab_docker_pull_all registry:3 "${java[@]}" "${DEVLAB_K8S_LIBRARY_IMAGES[@]}" ||
     return 1
   if [ "$DEVLAB_K8S_LAB_IMAGES" = yes ]; then
     devlab_k8s_pull_other || return 1
@@ -261,9 +266,9 @@ devlab_k8s_images() {
     devlab_k8s_push "$DEVLAB_K6_IMAGE" || return 1
     devlab_k8s_app_images || return 1
   fi
-  if [ "$DEVLAB_K8S_KEEP_JAVA" != yes ]; then
-    docker image rm eclipse-temurin:21-jre-noble >/dev/null || return 1
-  fi
+  for ref in "${java[@]}"; do
+    docker image rm "$ref" >/dev/null || return 1
+  done
   docker builder prune -a -f >/dev/null 2>&1
   devlab_k8s_registry readonly
 }
