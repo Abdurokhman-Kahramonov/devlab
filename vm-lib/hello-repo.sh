@@ -430,11 +430,22 @@ devlab_hello_dispatch() {
   jq -r 'if .status == "completed" then .conclusion else "running" end' <<<"${run:-{\}}"
 }
 
+# devlab_registry_list [more of the query]: acme's packages in the registry, as JSON arrays. Gitea gives
+# 50 at most per answer, and one push of an image makes three or four. Non-zero when it doesn't answer.
+devlab_registry_list() {
+  local page list
+  for ((page = 1; page <= 40; page++)); do
+    list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50&page=$page${1:-}" 2>/dev/null) || return 1
+    printf '%s\n' "$list"
+    [ "$(jq length <<<"$list")" = 50 ] || return 0
+  done
+}
+
 # devlab_hello_images: the versions of the repository's image in the registry, one per line. Non-zero
 # when the server doesn't answer, so that nobody takes that for an empty registry.
 devlab_hello_images() {
   local list
-  list=$(devlab_gitea_api GET "/packages/acme?type=container&q=${DEVLAB_HELLO#*/}&limit=50" 2>/dev/null) || return 1
+  list=$(devlab_registry_list "&q=${DEVLAB_HELLO#*/}") || return 1
   jq -r --arg name "${DEVLAB_HELLO#*/}" '.[]? | select(.name == $name) | .version' <<<"$list" | sort
 }
 
@@ -443,7 +454,7 @@ devlab_hello_images() {
 # when the image is the same as before. Non-zero when the server doesn't answer.
 devlab_registry_pushes() {
   local list
-  list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50" 2>/dev/null) || return 1
+  list=$(devlab_registry_list) || return 1
   jq -r '.[]? | "\(.name) \(.version) \(.id) \(.creator.login)"' <<<"$list" | sort
 }
 
