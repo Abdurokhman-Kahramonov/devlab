@@ -276,7 +276,7 @@ case $(tail -n 1 <<<"$STORED") in
   elif [ -z "$OPEN" ]; then
     info "Gitea didn't give the list of the stored versions. Check again in a moment."
   elif [ "$SAME" = unread ]; then
-    info "The state is there, but tofu state pull couldn't read it with the code on main. Check again in a moment."
+    info "The state is there, but tofu state pull couldn't read it with the code on main. If a line above names a reason, begin there; else check again in a moment."
   elif [ "$SAME" = no ] && [ "$HTTP" = yes ]; then
     info "At $DEVLAB_CAP_STATE_URL there is a state, but it isn't the one of the code on main. The address in your backend is: $(printable <<<"$ADDRESS")"
   elif [ "$SAME" = no ]; then
@@ -490,7 +490,7 @@ dry_pod() {
 taken() { jq -e .spec "$PRIVATE/$1" >/dev/null 2>&1; }
 # why <name>: the reason of the refusal, in the words of the cluster.
 why() {
-  if [ -s "$PRIVATE/$1-no" ]; then sed 's/.*forbidden: //' "$PRIVATE/$1-no" | printable; else echo "the cluster gave no answer in time; check again"; fi
+  if [ -s "$PRIVATE/$1-no" ]; then devlab_cap_refusal "$PRIVATE/$1-no" | printable; else echo "the cluster gave no answer in time; check again"; fi
 }
 container() { printf '{"name":"%s","image":"alpine:3.25","resources":%s}' "$1" "$2"; }
 memory() { printf '{"requests":{"memory":"%s"},"limits":{"memory":"%s"}}' "$1" "$2"; }
@@ -755,7 +755,7 @@ elif [ "$OPENS" = yes ]; then
   info "The check gave tofu a wrong passphrase, and it could still open the state: so the real one is written in the code on main."
 fi
 if grep -qx partly "$PRIVATE/zips"; then
-  info "The history has packed files that are too large, or too many, for the check to look into all of them. Provider packages don't belong into the repository: .terraform/ in .gitignore keeps them out."
+  info "The check could not look into every packed file of the history: they are too large or too many. Provider packages don't belong into the repository: .terraform/ in .gitignore keeps them out."
 fi
 
 if grep -rqE '^[[:space:]]*import[[:space:]]*\{' --include='*.tf' --include='*.tofu' "$DEVLAB_CAP_DIR/infra" 2>/dev/null; then
