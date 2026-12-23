@@ -189,12 +189,13 @@ red_step() {
     | "\(.name), step: \([.steps[]? | select(.conclusion == "failure") | .name][0] // "?")"' | head -n 1 | printable)
   [ -z "$where" ] || printf ' It was red in the job %s.' "$where"
 }
-# refused_login <commit>: the login that the check's rule has refused, from the logs of its jobs.
+# refused_login <commit>: the login that the check's rule has refused, from the logs of its jobs. A job can
+# print anything, so a log never proves that it was deployer.
 refused_login() {
   local job
   for job in $(jobs_of "$1" | jq -r .id); do
     devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs" 2>/dev/null
-  done | grep -aoE 'devlab-check-login: [A-Za-z0-9:._@-]+' | head -n 1 | cut -d' ' -f2 | cut -c1-100
+  done | grep -aoE 'devlab-check-login: [A-Za-z0-9:._@-]+' | cut -d' ' -f2 | grep -vE '(^|:)deployer$' | head -n 1 | cut -c1-100
 }
 # run_info <what> <run> <commit>: why a run that should be green isn't.
 run_info() {
