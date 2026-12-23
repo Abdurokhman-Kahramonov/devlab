@@ -58,7 +58,7 @@ secret_back() {
 PRODUCT=""
 goods_back() {
   kube exec -i postgres-0 -- sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}"' \
-    >/dev/null 2>&1 <<SQL && return
+    >/dev/null 2>&1 <<SQL && return 0
 DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE name LIKE '$GOODS%');
 DELETE FROM products WHERE name LIKE '$GOODS%';
 SQL

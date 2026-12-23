@@ -923,9 +923,9 @@ creation_rules:
 YAML
 fi
 if ! grep -qs '^sops:' k8s/secret.yaml; then
+  # The open text goes through the pipe only: never a file in the repository's folder.
   kubectl -n shop create secret generic shop-db --from-env-file="$HOME/secrets/db.env" \
-    --dry-run=client -o yaml >k8s/secret.yaml
-  sops encrypt -i k8s/secret.yaml
+    --dry-run=client -o yaml | sops encrypt --filename-override k8s/secret.yaml >k8s/secret.yaml
 fi
 cat "$1" >.github/workflows/ci.yml
 git add .sops.yaml k8s .github
@@ -1076,7 +1076,8 @@ devlab_cap_put() {
     .metadata.creationTimestamp, .metadata.generation)' "$1") || return 1
   if [ "$how" = Apply ]; then
     kubectl apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
-    return
+    # Not a bare `return`: in an EXIT trap, that gives the status from before the trap.
+    return $?
   fi
   if kubectl get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
   kubectl "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1

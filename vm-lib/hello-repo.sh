@@ -865,7 +865,9 @@ devlab_hello_check_versions() {
   new=$(comm -13 "$DEVLAB_CHECK_STATE/images" - <<<"$all")
   if [ -n "$DEVLAB_CHECK_OWN" ]; then
     printf '%s\n' "$new"
-    return
+    # With a number: a bare `return` in an EXIT trap gives the status from before the trap, so 1 after a
+    # check that has failed.
+    return 0
   fi
   for version in $new; do
     case "$version" in sha256:*) continue ;; esac
