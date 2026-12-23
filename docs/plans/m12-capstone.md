@@ -84,7 +84,7 @@ run a workflow as the runner, and that is as good as root on this VM. 9.1's READ
 lock, no team); the `kubernetes` backend: lost with the cluster. The spike showed that Gitea's works, so no fallback is needed.
 
 **D73 — The app is the real shop, built from source, offline.** `acme/shop` holds `shop-src.tar.gz` of
-`apps-v0.6.0` plus two small tests from the lab's `files/`; the pipeline runs Maven against a cached repository
+`apps-v0.6.0` plus two small tests (from `capstone.sh`); the pipeline runs Maven against a cached repository
 (8.4's way). PostgreSQL runs in the cluster (4.5). *Instead:* packaging the released `shop.jar` is lighter, but
 then a commit changes nothing one can see, and there is nothing to test.
 
@@ -672,7 +672,39 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Not tested: arm64; the lab in devlab's own pages and with the CLI; the whole `labs-e2e` job. The changes for the review of
    step 2 were tested by resets of a used VM, not by a new first boot (only the reset, the messages and the order in
    `devlab_tofu_install` changed).
-6. **Lab 9.2** (security-reviewer: the login, the secrets).
+6. **Lab 9.2** (security-reviewer: the login, the secrets). **Written, but nothing of it has run in a VM yet:** no setup, solve,
+   check or tutorial, and no time is measured. Tried on a computer with Java and Maven only: the shop's two tests and both Java
+   classes of the check build with `mvn verify` (tests and Spotless); the class for (d) answers 503 to everything but
+   `/actuator/health/liveness` when its condition is true, and the tests stay green with it. The search for secrets was tried with
+   made-up images, commits and logs.
+
+   Decided while writing (on the owner's behalf, for review):
+   - *Start:* `REGISTRY_TOKEN` is there already. It belongs to an account `pipeline` of its own, in a team of `acme` that may only
+     write packages; so whoever reads it can't push code. It can still delete the state of 9.1, which is a package too; the README says so.
+   - *Files:* the manifests are complete, and the image has the word `VERSION` for the commit. The two tests are in `capstone.sh`, not
+     in the lab's `files/`: the setups of 9.3 to 9.5 need them too. The first run is green before the learner starts.
+   - *Names for 9.3 to 9.5:* `devlab_cap_with_pipeline` is the end of 9.2; `devlab_cap_shop_settings` points `hello-repo.sh` at
+     `acme/shop`; `$DEVLAB_CAP_SHOP_STATE` (root only) keeps the password and both age keys for the checks. `.sops.yaml` covers all of
+     `k8s/` (D77).
+   - *Order of the pipeline:* Secret, database, wait, shop. Without its database the shop ends at the start, and the restarts may cost
+     more than the 60 seconds. The first deploy ever has no old version to go back to; hint 2 says so.
+   - *(e), whose login it is:* only the API server knows. For the time of the check, a ValidatingAdmissionPolicy refuses the image of
+     commit (a) from everybody but `deployer` and Kubernetes' own controllers, and says who it was; the check reads that name in the
+     job's log. It counts only after it has refused the administrator in a dry run. It names one commit's image, so one that a killed
+     check leaves hinders nobody, and the next check deletes it by its label. *Instead:* a webhook of the check's own (a server and a
+     certificate more), or reading Gitea's stored secret (says nothing about what the pipeline uses).
+   - *(d)'s version* has a filter that answers 503 to all but the liveness probe when the database is PostgreSQL. So any HTTP probe on
+     the shop sees it, and the tests, which use H2, don't.
+   - *(a) also carries one more key* in the encrypted `k8s/secret.yaml`: only a pipeline that decrypts and applies the file brings it into
+     the cluster. The clean-up takes it out again.
+   - *(c)'s line* is preceded by `USER 0`, or it couldn't write if the last stage starts from one with another user.
+   - *A login without an end date* in `shop` (a Secret of the type `service-account-token`) fails a line of its own; the README says
+     so. That the token itself has an end date can't be seen.
+   - *The database's new pod:* the check deletes it only if it has a PersistentVolumeClaim, with an order and a product of its own that
+     it removes with `psql` afterwards. Meanwhile it searches the image and proves (c)'s finding, to save time.
+   - *The search for secrets* also looks for logins of the cluster (tokens of ServiceAccounts, the administrator's key), and into every
+     layer of the newest image. Accepted gaps: older images, layers in zstd (an INFO), and a token of the registry.
+   - (d) isn't begun when 340 seconds are over, so the check ends before its limit; that is a FAIL with its reason.
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
