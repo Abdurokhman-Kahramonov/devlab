@@ -300,8 +300,8 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   admin's kubeconfig as the secret (e).
 - Must pass: `rollout undo`, or applying the old commit again; one job or five; `kubectl set image` or a rendered
   manifest; a Dockerfile that builds in a stage, as long as the tests ran; a newer clean base image; Kustomize.
-- Clean-up: `hello-repo.sh`'s machinery (D78): main goes back while the workflows are off, then the Deployment as it was
-  saved, then the check's images. Until all is back, the state stays on disk.
+- Clean-up: `hello-repo.sh`'s machinery (D78): main goes back while the workflows are off, then the Deployment's pod
+  template as it was saved (`DEVLAB_HELLO_PUT_BACK=template`), then the check's images. Until all is back, the state stays on disk.
 
 **9.3**
 - Verifies: (1) from the check's own pods in `default` and in `shop` (without the shop's label): no answer from shop or
@@ -440,6 +440,73 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
 3. **`hello-repo.sh` with settings** (lab-author; security-reviewer looks at the clean-up; code-reviewer). No change for
    `acme/hello`. *Done when:* Module 5 and Module 8 jobs are green, and their killed-check tests were repeated on 5.7 and 8.7.
+
+   **Settings** (assigned after `source`, before any function is called; nothing is computed from them while sourcing, so
+   `capstone.sh` can source the file first and set them in its own block):
+
+   | Setting | Default | For the Capstone |
+   |---|---|---|
+   | `DEVLAB_HELLO` | `acme/hello` | `acme/shop` |
+   | `DEVLAB_HELLO_FIRST_COMMIT` | `The greeting app` | the message of `acme/shop`'s first commit |
+   | `DEVLAB_HELLO_NAMESPACES` | `(staging production)` | `(shop)` |
+   | `DEVLAB_HELLO_PUT_BACK` | `image` | `template` |
+
+   Decided here (on the owner's behalf 2026-12-23, for review):
+   - **The repository's name is the only name.** Image and package, Deployment and its container, the clones and the state of
+     a killed check (`/var/lib/devlab/check-<name>`) follow from it. Settings of their own could be forgotten, and then a check
+     would delete another repository's images or put nothing back. So the Deployment of 9.2 has to be called `shop`.
+   - **No setting for workflows:** the restore switches off all that are on, and on again; which run a check
+     waits for is already an argument of `devlab_hello_run`. Organization `acme`, account `learner` and the lock (one check at a time
+     on the VM, for all repositories) stay fixed.
+   - **`template`** puts the whole pod template back, not only the image: the pipeline of 9.2 applies manifests, and the
+     spike's "never ready" commit changes the readiness probe, which would stay in the cluster after a kill. Not put back:
+     replicas, Services, Secrets and what else a manifest holds; a lab that changes them saves them itself, as 8.7 does.
+   - **`devlab_hello_publish` works for a second repository:** it makes the organization only if it isn't there.
+   - `devlab_ci_reset` removes the state of every repository. A check cleans up only its own repository's.
+   - The restore runs as root and touches nothing in the learner's folders, so no link there can lead it astray.
+
+   **Results** (2026-12-23, VM `spike-ci`, seconds; every cycle: setup, check fails, solve, check passes, solve again, check
+   passes):
+
+   | Lab | setup | check at the start | solve | check, solved, twice |
+   |---|---|---|---|---|
+   | 5.2 | 15 | 16 | 0 | 27, 25 |
+   | 5.4 | 28 | 3 | 18 | 34, 36 |
+   | 5.5 | 33 | 0 | 25 | 12, 12 |
+   | 5.7 | 18 | 17 | 36 | 28, 26 |
+   | 8.5 | 39 | 28 | 1 | 38, 33 |
+   | 8.6 | 27 | 21 | 8 | 33, 27 |
+   | 8.7 | 42 | 2 | 0 | 39, 25 |
+
+   Checks killed with `kill -KILL` while `main` held their commit; "next check" is the whole check after it, with the repair:
+
+   | Killed | 5.7: after, next check | 8.7: after, next check |
+   |---|---|---|
+   | right after the push | 3, passes in 35 | 3, passes in 32 |
+   | production runs the check's image | 12, passes in 40 | 10, passes in 30 |
+   | 5.7: second commit on `main`; 8.7: its run is over | 15, passes in 32 | 14, passes in 28 |
+   | in the clean-up, workflows switched off | 21, passes in 36 | 16, passes in 29 |
+   | right after the push, then the learner pulls, commits and pushes | 3, passes in 27 | 3, passes in 24 |
+
+   After the first four, `main`, the pod templates, the registry (with its numbers), 8.7's Secret, branches and workflows were
+   as before, and no state was left. In the last, the learner's commit stayed on `main` and in production, and an INFO named the check's
+   commit to revert.
+
+   **Old against new code:** publish, environments, push, pull request and take-back with both versions, every
+   call of `kubectl`, `docker`, `curl`, `git` and `sudo` written down: the same, but for one question more (does the organization
+   exist?) and the repository's name as an argument of the learner's shell.
+
+   **`acme/shop`** next to `acme/hello`, with real runs (hello's Go app under the name `shop`, a manifest applied by the pipeline, a moving
+   tag `newest`, `rollout undo`): with `image` and with `template`, not killed, killed after the push, when live and in the clean-up, and with
+   the learner's commit on top; with `template` also killed with the never-ready commit on `main` and with its probe in the
+   cluster. The next check always passed (14 to 28 s with `image`, 52 to 64 s with `template`, which has one commit more), and `main`, image, registry,
+   branches and workflows were as before; the whole pod template only with `template` (an annotation with the commit stays otherwise).
+   `acme/hello` didn't change meanwhile, nor did the state of a killed 5.7 check that waited on the disk; 5.7's next check then
+   repaired it.
+
+   **Not tested:** the real shop and the VM `cap` (steps 5 and 6); two replicas that need longer than 60 s to come back (the restore
+   then goes on, as today); 5.6 and 8.1 to 8.4 and 8.8, which don't push through this code; CI.
+   (5.1 and 5.3, which publish through it, passed one cycle each. 5.1's second solve ends with an error, with the old code too.)
 4. **Pager, chaos and policy probes for checks** in `capstone.sh` (lab-author), with a killed-check test for each.
 5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
 6. **Lab 9.2** (security-reviewer: the login, the secrets).
