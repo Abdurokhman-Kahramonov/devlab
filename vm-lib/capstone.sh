@@ -139,7 +139,8 @@ StartLimitIntervalSec=0
 
 [Service]
 Environment=PAGER_ADDRESS=$DEVLAB_K8S_GATEWAY
-# Only for the cluster and this VM, also if another machine finds a route to that address.
+# Only for the cluster, also if another machine finds a route to that address. Not from the VM itself:
+# Docker gives such a request the VM's eth0 address, which changes. Read /var/lib/pager/messages.
 IPAddressDeny=any
 IPAddressAllow=localhost $DEVLAB_K8S_SUBNET
 UNIT
