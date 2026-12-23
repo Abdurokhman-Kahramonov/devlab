@@ -40,7 +40,9 @@ is part of the attack surface.
 ## The outside view: nmap
 
 The inside view needs a login on the machine. An attacker only has the outside view: they knock on
-every port and see which ones answer. That is what **nmap** does. On **lb**, try three ports of web1:
+every port and see which ones answer. That is what **nmap** does. On **lb**, try three ports of web1.
+After a restart of a machine or of your computer, click **Start machines** before you scan: until
+then `web1` can lead to a machine that isn't yours.
 
 ```run
 nmap -Pn -p 22,80,8080 web1

@@ -2,8 +2,8 @@
 # devlab helpers for the `sec` VM (Module 8, labs 8.3 and 8.4), installed at /opt/devlab/lib/sec.sh:
 # OWASP Juice Shop (D59) as a container with no way out, behind the guard of D51, and the shop's
 # source with every Maven dependency its build needs (D62). vms/sec-cloud-init.yaml runs
-# devlab_sec_provision once; everything is pinned by digest or SHA-256 and part of `clean`, installed
-# but stopped. Lab setups call devlab_sec_reset and then start what the lab needs. Every step returns
+# devlab_sec_provision once; everything is part of `clean`, installed but stopped, and pinned by digest
+# or SHA-256, except Ubuntu's packages (signed by Ubuntu) and Maven's (Maven Central's own checksums). Lab setups call devlab_sec_reset and then start what the lab needs. Every step returns
 # on failure by itself, so the helpers are safe in `if` / `||`.
 
 # shellcheck source=/dev/null
@@ -343,7 +343,8 @@ devlab_sec_shop_src() {
 # has everything. `clean install`: people also type `mvn clean …`, `mvn verify` (which runs the
 # format check, Spotless) and `mvn install`, and each needs plugins that `package` doesn't. The shop's
 # own jar that `install` puts into the repository is taken out again. Maven's output goes to
-# DEVLAB_SEC_MAVEN_LOG; its end is shown when a build fails.
+# DEVLAB_SEC_MAVEN_LOG; its end is shown when a build fails. -C: a file that doesn't match Maven
+# Central's checksum is an error, not a warning.
 devlab_sec_maven_cache() {
   local dir attempt rc=1
   dir=$(mktemp -d) || return 1
@@ -351,7 +352,7 @@ devlab_sec_maven_cache() {
   if devlab_sec_shop_src "$dir"; then
     for attempt in 1 2 3; do
       echo "== devlab: attempt $attempt of 3: mvn clean install" >>"$DEVLAB_SEC_MAVEN_LOG"
-      if (cd "$dir" && mvn -B -ntp -Dmaven.wagon.rto="$DEVLAB_SEC_MAVEN_TIMEOUT" \
+      if (cd "$dir" && mvn -B -ntp -C -Dmaven.wagon.rto="$DEVLAB_SEC_MAVEN_TIMEOUT" \
         -Dmaven.repo.local="$DEVLAB_SEC_M2" clean install \
         >>"$DEVLAB_SEC_MAVEN_LOG" 2>&1); then
         rc=0

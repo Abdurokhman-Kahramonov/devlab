@@ -110,7 +110,11 @@ if [ "$HEAD_RUN" = success ]; then
     info "The check's Dockerfile is based on $DEVLAB_SECTOOLS_CLEAN, which has no HIGH or CRITICAL finding with a fix, and copies the program hello that the pipeline builds first. Does your scan fail on other findings too?"
   fi
 
-  BEFORE=$(devlab_registry_pushes)
+  if ! BEFORE=$(devlab_registry_pushes); then
+    check "the registry answers" 'false'
+    info "Gitea didn't give the list of images. Check again in a moment."
+    finish
+  fi
   dockerfile "${DEVLAB_SECTOOLS_IMAGES[1]%% *}"
   devlab_hello_main_push "old base image" 120
   export BAD_RUN=$MAIN_RUN

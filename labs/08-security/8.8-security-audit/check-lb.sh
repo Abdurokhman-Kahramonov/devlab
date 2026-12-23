@@ -35,6 +35,14 @@ if [ "$SAFE" = 0 ]; then
   fi
 fi
 
+# web1 asks lb's running sshd from its own address. A Match block may allow passwords for others only.
+NO_PASSWORDS=0
+[ "$SAFE" = 1 ] && [ "$AUDIT_PASSWORDS" = no ] && NO_PASSWORDS=1
+check "lb: from your computer's address, nobody logs in with a password either" "[ $NO_PASSWORDS = 1 ]"
+if [ "$SAFE" = 1 ] && [ "$NO_PASSWORDS" = 0 ]; then
+  info "lb's sshd takes passwords from there: sudo sshd -T. (If it says no, a Match block allows it for some addresses.)"
+fi
+
 # --- nginx ----------------------------------------------------------------------------------------
 NGINX=0
 if nginx -t >/dev/null 2>&1 && systemctl is-active --quiet nginx; then

@@ -71,8 +71,9 @@ else
   [ "$FRONT" = 1 ] || info "http://lb/api/products answers web1 with HTTP $(curl -s -m 15 -o /dev/null -w '%{http_code}' "http://$LB/api/products")"
 
   if [ "$FRONT" = 1 ]; then
-    # Settings and memory are judged by what comes back, the other pages by the status code. The same page has many addresses: a part of
-    # it, a doubled slash, an encoded letter, and ;x=1, which Java throws away and nginx doesn't.
+    # Settings and memory are judged by what comes back, the other pages by the status code. The same
+    # page has many addresses: a part of it, a doubled slash, an encoded letter, and ;x=1, which Java
+    # throws away and nginx doesn't.
     OPEN=
     for path in /actuator/env /actuator/env/DB_PASSWORD //actuator/env /actuator/%65nv '/actuator;x=1/env'; do
       curl -s -m 20 --path-as-is "http://$LB$path" >"$WORK/page" 2>/dev/null

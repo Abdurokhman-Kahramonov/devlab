@@ -27,7 +27,9 @@ audit_root_key_login() {
     # Only port 22: the trial below would open another one too.
     grep -qx 'listenaddress 0\.0\.0\.0:22' <<<"$t" || return 1
     ! grep '^listenaddress ' <<<"$t" | grep -qv ':22$' || return 1
-    ! grep -qxE '(password|kbdinteractive)authentication yes' <<<"$t" || AUDIT_PASSWORDS=yes
+    # With AuthenticationMethods publickey, sshd offers only keys, whatever the other two lines say.
+    grep -qx 'authenticationmethods publickey' <<<"$t" ||
+      ! grep -qxE '(password|kbdinteractive)authentication yes' <<<"$t" || AUDIT_PASSWORDS=yes
     grep -qE '^authorizedkeysfile (.* )?(%h/)?\.ssh/authorized_keys( |$)' <<<"$t" || return 1
     ! grep '^authenticationmethods ' <<<"$t" | grep -qvxE 'authenticationmethods (any|publickey)' || return 1
     # A login that opens no shell is no login.
