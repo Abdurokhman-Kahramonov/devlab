@@ -1768,17 +1768,20 @@ devlab_cap_probe_pod() {
   return "$rc"
 } 9>&-
 
-# devlab_cap_free_out <namespace>: the check's pods with the label dev.devlab/free=1 may go everywhere out of
-# this namespace, whatever the learner's policies say. Without it, a default deny stops the probe at its own
+# devlab_cap_free_out <namespace>...: the check's pods with the label dev.devlab/free=1 may go everywhere out of
+# these namespaces, whatever the learner's policies say. Without it, a default deny stops the probe at its own
 # door, and a target that lets every pod of the namespace in looks closed. It ends with
 # devlab_cap_check_back, or by itself after ten minutes.
 devlab_cap_free_out() {
+  local ns
   devlab_cap_later devlab-cap-free-end 600 \
-    kubectl -n "$1" delete networkpolicy devlab-free --ignore-not-found || return 1
-  jq -n --arg check "$DEVLAB_K8S_CHECK_LABEL" '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
-    metadata: {name: "devlab-free", labels: {($check): "1"}},
-    spec: {podSelector: {matchLabels: {($check): "1", "dev.devlab/free": "1"}}, policyTypes: ["Egress"], egress: [{}]}}' |
-    timeout 15 kubectl -n "$1" create -f - >/dev/null 2>&1
+    kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" || return 1
+  for ns in "$@"; do
+    jq -n --arg check "$DEVLAB_K8S_CHECK_LABEL" '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
+      metadata: {name: "devlab-free", labels: {($check): "1"}},
+      spec: {podSelector: {matchLabels: {($check): "1", "dev.devlab/free": "1"}}, policyTypes: ["Egress"], egress: [{}]}}' |
+      timeout 15 kubectl -n "$ns" create -f - >/dev/null 2>&1 || return 1
+  done
 } 9>&-
 
 # devlab_cap_probes <seconds> <<<"<name> <from> <to> <port> <open|blocked>" (a line for each probe): tries

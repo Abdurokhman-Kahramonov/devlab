@@ -627,7 +627,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - Only messages to the pager's address `/page` count; a ticket wakes nobody. An error inside the reader is "can't be read", not "none".
    - A half-built "outside" is taken down again, and the probe asks first whether the way to it is there: it never leaves the VM.
    - A probe that can't enter a pod's network is "unknown"; before, some of these errors counted as "blocked".
-   - The extra policy of `devlab_cap_free_out` ends by itself after 10 minutes. All timers try up to six times.
+   - The extra policies of `devlab_cap_free_out` (one or several namespaces) end by themselves after 10 minutes. All timers try up to six times.
    - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
    - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
      until the next check, whose first step brings it back.
@@ -782,7 +782,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Decided while writing (on the owner's behalf 2026-12-23, for review):
    - *Names:* fixed are only `~/ca/ca.key`, `~/ca/ca.crt`, `shop-tls` and `k8s/tls.yaml` (D77). `devlab_cap_with_walls` is the end of 9.3; its
      parts `devlab_cap_walls_code`, `_walls_ingress`, `_walls_pipeline` are there for 9.4 and 9.5. `solve.sh` uses the same code.
-   - *Who reaches whom* is asked by `devlab_cap_probes` in 24 ways at once, and never read from the policies. A result "unknown" fails with
+   - *Who reaches whom* is asked by `devlab_cap_probes` in 25 ways at once, and never read from the policies. A result "unknown" fails with
      the reason: the check doesn't pass what it could not test. DNS is open for every pod as far as the check cares; all of `kube-system`
      may be the source or the DNS target.
    - *A `podSelector: {}` as the source* is found by a pod in `shop` with a free way out (`devlab_cap_free_out`), on the shop and the database.
@@ -800,7 +800,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      IngressRoute may name a service `…@internal`, and no Middleware may use `forwardAuth`; the README says both and why. It stays open that
      `deployer` *could* make such a route: this line sees it only at the next check. Closing it for good needs an admission policy: a candidate for 9.5.
    - *(7):* the check saves all policies, takes the state's lock, plans, deletes, applies from a fresh clone, compares names and content, and asks all
-     24 ways again. What doesn't come back is put back by the check at once, by a systemd unit three minutes after a kill, or by the
+     25 ways again. What doesn't come back is put back by the check at once, by a systemd unit three minutes after a kill, or by the
      next check. Until then everything is open. The helpers `devlab_cap_policies_keep`, `_away` and `_back` are there for 9.4 and 9.5 too.
    - *Private keys (8):* PEM and age keys in every object of both repositories, commits of old runs, and all logs; as text, or in base64 once or
      twice. A match says where, never what. A log that was not read to its end fails the line; only "404" means that it is gone.

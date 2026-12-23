@@ -158,6 +158,7 @@ b-data|shop/$SHOP|shop/postgres-0|5432|open|the shop -> the database, port 5432
 b-names|shop/$SHOP|dns|53|open|the shop -> the cluster's DNS, port 53
 b-out|shop/$SHOP|outside|443|blocked|the shop -> the internet, port 443
 b-dnsout|shop/$SHOP|outside|53|blocked|the shop -> the internet, port 53 (DNS is only the cluster's own)
+b-dataport|shop/$SHOP|outside|5432|blocked|the shop -> the internet, port 5432 (the way to the database needs a target, not only a port)
 b-gitea|shop/$SHOP|gateway|3000|blocked|the shop -> Gitea on the VM, port 3000
 b-api|shop/$SHOP|api|443|blocked|the shop -> the API of Kubernetes (its Service)
 b-node|shop/$SHOP|api-node|6443|blocked|the shop -> the API of Kubernetes (the node, port 6443)
