@@ -1,0 +1,78 @@
+# For the tutorial: a small office. In the kitchen there is tea on port 8080, and somebody sits at the desk.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: office
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kitchen
+  namespace: office
+spec:
+  selector:
+    matchLabels:
+      app: kitchen
+  template:
+    metadata:
+      labels:
+        app: kitchen
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: kitchen
+          image: alpine:3.25
+          # A very small web server: it reads the question up to the empty line, and then says the same to everybody.
+          command:
+            - nc
+            - -lk
+            - -p
+            - "8080"
+            - -e
+            - sh
+            - -c
+            - |
+              while read -r line && [ "${#line}" -gt 1 ]; do :; done
+              printf 'HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ngreen tea!\n'
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 2
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits: { memory: 32Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kitchen
+  namespace: office
+spec:
+  selector:
+    app: kitchen
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: desk
+  namespace: office
+spec:
+  selector:
+    matchLabels:
+      app: desk
+  template:
+    metadata:
+      labels:
+        app: desk
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: desk
+          image: alpine:3.25
+          command: [sleep, infinity]
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits: { memory: 32Mi }

@@ -995,6 +995,247 @@ devlab_cap_with_pipeline() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The end of 9.3 ("walls"): NetworkPolicies in acme/infra, HTTPS with the learner's own CA in acme/shop.
+# 9.4 and 9.5 build on it.
+
+# devlab_cap_walls_code: the reference NetworkPolicies of 9.3 for acme/infra, on stdout.
+devlab_cap_walls_code() {
+  cat <<'TF'
+# Who may talk to whom. First nobody, then one way at a time. A way needs two doors: out of the pod that
+# asks, and into the pod that answers.
+
+resource "kubernetes_network_policy_v1" "default_deny" {
+  for_each = toset([
+    kubernetes_namespace_v1.shop.metadata[0].name,
+    kubernetes_namespace_v1.monitoring.metadata[0].name,
+  ])
+  metadata {
+    name      = "default-deny"
+    namespace = each.value
+  }
+  spec {
+    pod_selector {}
+    policy_types = ["Ingress", "Egress"]
+  }
+}
+
+# Traefik -> shop -> database, and the shop asks the cluster's DNS for names.
+resource "kubernetes_network_policy_v1" "shop" {
+  metadata {
+    name      = "shop"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "shop" }
+    }
+    policy_types = ["Ingress", "Egress"]
+
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { "app.kubernetes.io/name" = "traefik" }
+        }
+      }
+      ports {
+        port     = "8080"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        pod_selector {
+          match_labels = { app = "postgres" }
+        }
+      }
+      ports {
+        port     = "5432"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { "k8s-app" = "kube-dns" }
+        }
+      }
+      ports {
+        port     = "53"
+        protocol = "UDP"
+      }
+      ports {
+        port     = "53"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+
+resource "kubernetes_network_policy_v1" "postgres" {
+  metadata {
+    name      = "postgres"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "postgres" }
+    }
+    policy_types = ["Ingress"]
+
+    ingress {
+      from {
+        pod_selector {
+          match_labels = { app = "shop" }
+        }
+      }
+      ports {
+        port     = "5432"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+TF
+}
+
+# devlab_cap_walls_ingress: the reference Ingress of 9.3, on stdout. The annotation is needed: with `tls`
+# alone, Traefik goes on answering on port 80 (seen in the spike).
+devlab_cap_walls_ingress() {
+  cat <<YAML
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  annotations:
+    # Only the entrance for HTTPS, not port 80.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  tls:
+    - hosts: [$DEVLAB_CAP_SHOP_NAME]
+      secretName: shop-tls
+  rules:
+    - host: $DEVLAB_CAP_SHOP_NAME
+      http:
+        paths:
+          # Exact: this page only. As a Prefix, "/" would be everything, also /actuator and /chaos.
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: shop
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: shop
+                port:
+                  number: 80
+YAML
+}
+
+# devlab_cap_walls_pipeline: the pipeline of 9.2, which now brings the certificate too, on stdout.
+devlab_cap_walls_pipeline() {
+  local file code rc=0
+  file=$(mktemp) || return 1
+  devlab_cap_pipeline_code "$file" || rc=1
+  code=$(sed 's#^      - run: \(sops decrypt k8s/\)secret\.yaml\( | kubectl .*\)$#      - run: |\n          \1secret.yaml\2\n          \1tls.yaml\2#' "$file") || rc=1
+  rm -f "$file"
+  if [ "$rc" != 0 ] || ! grep -q 'k8s/tls\.yaml' <<<"$code"; then return 1; fi
+  printf '%s\n' "$code"
+}
+
+# devlab_cap_walls_finish: from the start to the end of 9.3, as the learner: the NetworkPolicies applied
+# and pushed; the CA in ~/ca, the shop's certificate, its key encrypted in acme/shop, the Ingress for
+# HTTPS; pushed, and the pipeline has brought it. No key is printed or in a command line.
+devlab_cap_walls_finish() {
+  local dir rc=0 sha
+  devlab_cap_shop_settings
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_walls_code >"$dir/network.tf" && devlab_cap_walls_ingress >"$dir/ingress.yaml" &&
+    devlab_cap_walls_pipeline >"$dir/ci.yml"; } || rc=1
+  if [ "$rc" = 0 ]; then
+    sudo -iu learner bash -s "$dir" "$DEVLAB_CAP_SHOP_NAME" <<'LEARNER' || rc=1
+set -euo pipefail
+. ~/.config/infra.env
+export TF_CLI_CONFIG_FILE=/etc/tofu.rc
+cd ~/infra
+git switch -q main
+git pull -q
+cat "$1/network.tf" >network.tf
+tofu init -input=false -no-color >/dev/null
+tofu apply -input=false -auto-approve -no-color | grep -E '^Apply complete'
+git add network.tf
+if ! git diff --cached --quiet; then
+  git commit -q -m "Walls: nobody talks to anybody, but for the ways the shop needs"
+  git push -q
+fi
+
+(
+  umask 077
+  mkdir -p ~/ca
+  cd ~/ca
+  if [ ! -e ca.crt ]; then
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+      -keyout ca.key -out ca.crt -subj "/CN=Acme Tea Co. CA" 2>/dev/null
+  fi
+  if [ ! -e shop.crt ]; then
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
+      -keyout shop.key -out shop.csr -subj "/CN=$2" 2>/dev/null
+    openssl x509 -req -in shop.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \
+      -extfile <(printf 'subjectAltName=DNS:%s\nbasicConstraints=critical,CA:FALSE\n' "$2") -out shop.crt 2>/dev/null
+  fi
+)
+
+cd ~/shop
+git switch -q main
+git pull -q
+if ! grep -qs '^sops:' k8s/tls.yaml; then
+  kubectl create secret tls shop-tls --cert="$HOME/ca/shop.crt" --key="$HOME/ca/shop.key" \
+    --dry-run=client -o yaml >k8s/tls.yaml
+  sops encrypt -i k8s/tls.yaml
+fi
+# The Ingress is the last part of the file, from this line on.
+line=$(grep -n '^apiVersion: networking.k8s.io/v1$' k8s/shop.yaml | cut -d: -f1)
+rest=$(head -n "$((line - 1))" k8s/shop.yaml)
+{ printf '%s\n' "$rest"; cat "$1/ingress.yaml"; } >k8s/shop.yaml
+cat "$1/ci.yml" >.github/workflows/ci.yml
+git add k8s .github
+if ! git diff --cached --quiet; then
+  git commit -q -m "HTTPS with our own CA; only / and /api from outside"
+  git push -q
+fi
+LEARNER
+  fi
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "The walls or the certificate could not be made." >&2
+    return 1
+  fi
+  sha=$(devlab_hello_head main)
+  [ -n "$sha" ] || return 1
+  echo "Waiting for the pipeline to bring HTTPS to the cluster..."
+  if [ "$(devlab_hello_run "$sha" 300 push)" != success ]; then
+    echo "The pipeline of $DEVLAB_CAP_SHOP did not bring HTTPS to the cluster." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_with_walls: for the setups of 9.4 and 9.5, after devlab_cap_reset: the end of 9.3.
+devlab_cap_with_walls() {
+  devlab_cap_with_pipeline && devlab_cap_walls_finish
+}
+
+# ---------------------------------------------------------------------------------------------
 # Check helpers for acme/infra. The learner's code runs as the learner, never as root (D78).
 
 # The check's fresh clone. A fixed place, so the next check finds what a killed one has left there; not

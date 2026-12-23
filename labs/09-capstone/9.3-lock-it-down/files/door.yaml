@@ -1,0 +1,42 @@
+# For the tutorial: guests come to the kitchen too, through Traefik, with HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guests-in
+  namespace: office
+spec:
+  podSelector:
+    matchLabels:
+      app: kitchen
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - { port: 8080, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kitchen
+  namespace: office
+spec:
+  tls:
+    - hosts: [office.test]
+      secretName: office-tls
+  rules:
+    - host: office.test
+      http:
+        paths:
+          - path: /menu
+            pathType: Prefix
+            backend:
+              service:
+                name: kitchen
+                port:
+                  number: 80

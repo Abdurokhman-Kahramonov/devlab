@@ -774,7 +774,43 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    pipeline takes its logins off the runner; the images of a killed check under another name go too.
    *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
    run); logins of the cluster are searched only as they are, not in base64.
-7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
+7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Written, but nothing of it has run in a VM yet:** no setup, solve,
+   check or tutorial; no time is measured, and D80's 140 s is still only the plan. Tried on this computer, with made-up data: the search for
+   private keys (39 cases), the check's look at HTTPS against a small TLS server (12 cases; it showed that a name only in the CN was
+   accepted, now it isn't), the reference pipeline and Ingress as YAML, and the edits of the test scripts on the reference policies.
+
+   Decided while writing (on the owner's behalf 2026-12-23, for review):
+   - *Names:* fixed are only `~/ca/ca.key`, `~/ca/ca.crt`, `shop-tls` and `k8s/tls.yaml` (D77). `devlab_cap_with_walls` is the end of 9.3; its
+     parts `devlab_cap_walls_code`, `_walls_ingress`, `_walls_pipeline` are there for 9.4 and 9.5. `solve.sh` uses the same code.
+   - *Who reaches whom* is asked by `devlab_cap_probes` in 23 ways at once, and never read from the policies. A result "unknown" fails with
+     the reason: the check doesn't pass what it could not test. DNS is open for every pod as far as the check cares; all of `kube-system`
+     may be the source or the DNS target.
+   - *A `podSelector: {}` as the source* is found by a pod in `shop` with a free way out (`devlab_cap_free_out`), on the shop and the database.
+   - *(3)*: the check deletes **one** pod of the shop instead of starting the Deployment anew: nothing has to be taken back, and the
+     other pod goes on serving. It needs two ready pods, else the line says so.
+   - *HTTPS* is asked with Python and `~/ca/ca.crt` as the only CA: `curl --cacert` may also use what the VM trusts. The name has to be in
+     `subjectAltName`, as browsers want it. The CA itself needs 30 days too.
+   - *The CA's key:* only you may read it, and it belongs to `ca.crt`. With a passphrase it passes, without the comparison.
+   - *`k8s/tls.yaml`* opens with the pipeline's and Nodira's key, and its certificate is the one that the server shows.
+   - *Plain HTTP:* 404 or a redirect; no answer that only the shop gives. A closed door counts only while the shop's pod itself answers
+     (asked through the API server).
+   - *Paths:* 14 spellings of `/actuator`, `/chaos` and an unknown page, over HTTP and HTTPS. `POST /chaos/reset` is the only one that
+     does something, and it only switches off. For another host name nothing may answer.
+   - *`api@internal` and `forwardAuth`:* tested, not closed. `k8s.sh` is shared with Module 4, and `deployer` needs routes for its work. So no
+     IngressRoute may name a service `…@internal`, and no Middleware may use `forwardAuth`; the README says both and why. It stays open that
+     `deployer` *could* make such a route: this line sees it only at the next check. Closing it for good needs an admission policy: a candidate for 9.5.
+   - *(7):* the check saves all policies, takes the state's lock, plans, deletes, applies from a fresh clone, compares names and content, and asks all
+     23 ways again. What doesn't come back is put back by the check, also by the next one after a kill. For some seconds, everything is open.
+   - *Private keys (8):* every object of both repositories, commits of old runs, and all logs; as text, or in base64 once or twice. A match says where, never what.
+   - Lines that need walls print "Not tested yet" (INFO) while there are none (D80).
+
+   Accepted gaps: a DNS rule without a target (port 53 to everywhere); ports other than those asked; two `from` blocks instead of one, if the
+   first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
+   of `acme/infra` that a force push has taken away (that repository has no runs that name it); a Gateway of the learner's own.
+
+   To be run first: `full.sh`, then every must-fail and must-pass case, kills at 12 moments in 2 ways, broken setups, the tutorial, a
+   push, a bad version, the database's new pod and the pager's helpers behind the walls, and the points of the review of PR 107. The scripts are ready.
+   Most unsure: does Alpine's `nc -lk -e` of the tutorial's kitchen serve many requests; how a mistake in the DNS rule looks in the shop's log (hint 2).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
