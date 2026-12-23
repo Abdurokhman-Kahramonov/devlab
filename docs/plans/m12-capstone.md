@@ -213,12 +213,12 @@ an API, and devlab's links are plain `http`.
 | 9.1-platform-as-code | medium / 75 | 4.3, 5.1 | `acme/infra` with `versions.tf`, the lock file and a README. The cluster has a namespace `shop` that "the old admin" made by hand; in it a ConfigMap `price-list` with a random value that is in no repository | Set up the encrypted state in Gitea. **Import** the namespace; add the namespace `monitoring`, the pod-security label, a ResourceQuota and default limits in `shop` (numbers below), and `deployer` with its Role. Everything on `main`, `tofu plan` says "No changes" |
 | 9.2-ship-the-shop | hard / 90 | 9.1, 5.4, 8.5, 8.7 | 9.1's end. `acme/shop` has source, tests, Dockerfile, manifests and a workflow that only tests. The database password is in `~/secrets/db.env`; the age keys (pipeline, teammate) are there | After the tests: build, scan (stop on fixable HIGH/CRITICAL), push, deploy as `deployer`. The password encrypted with SOPS in the repository. If the new version isn't ready after **60 seconds**, the pipeline goes back to the old one and is red. A push is live within **3 minutes** |
 | 9.3-lock-it-down | hard / 75 | 9.2, 4.7, 8.1 | 9.2's end, plain HTTP, every pod reaches every pod, `/actuator` and `/chaos` are open to everybody | NetworkPolicies in `acme/infra`: default deny in both namespaces, then only the ways of the README's drawing. A CA in `~/ca`, HTTPS for `shop.test` with its certificate, the server's key encrypted in `acme/shop`; from outside only the page `/` itself and everything under `/api` |
-| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors in the last 30 seconds", each true for 15 seconds first, with 7.6's group times; at the pager within 90 seconds, resolved within 90 seconds, no page for a hiccup; the network ways this needs, and no more |
+| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors in the last 30 seconds", each true for 15 seconds first, with 7.6's group times; at the pager within 90 seconds, resolved within 90 seconds, nobody is woken when the shop is away for 10 seconds, or for a share of errors below 5 %; the network ways this needs, and no more |
 | 9.5-rebuild-from-git (B) | boss / 90 | 9.1–9.4 | "The cluster is gone": a new, empty cluster. Left are both repositories, the state, last night's database backup, and on this VM what is never in Git: `~/.config/infra.env`, the age key, `~/ca`. Four joints are broken (below) | Bring everything back, from the backup too; make sure that next time Git is enough; write `~/runbook.md` |
 
 All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (5 minutes when solved, D80).
 
-**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2 Gi, 10 pods; defaults for a
+**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2560 Mi, 10 pods; defaults for a
 container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pods of 512 Mi for a moment (two, one more in a
 rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
 
@@ -244,14 +244,14 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   too); (7) **everything is in the code**: the namespaces, the quota, the LimitRange, the ServiceAccount, Role and
   RoleBinding are in the state (`tofu show -json`, by kind and name, so `kubernetes_manifest` counts too); then **drift**:
   the check changes the quota and deletes the LimitRange and the RoleBinding, `plan` says 2, `apply` from the clone brings
-  all back; (8) no value of `~/.config/infra.env` is in a commit.
+  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be).
 - An empty plan (1) alone proves little: it is also empty for code that knows nothing of the quota. Hence (7). The
   ServiceAccount is only looked up, never deleted: its tokens would die with it.
 - The change of the quota must not end in a conflict: `kubernetes_manifest` applies on the server's side and refuses
   fields that somebody else owns. So the check patches with the field manager it finds on the object. If question b
   shows that this doesn't work, the check deletes the quota instead, and `ignore_changes` leaves the list below.
 - Must fail: namespace deleted and made again (2); something made with `kubectl` and not in code (7); state in a local
-  file (3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
+  file (1, 3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
   (6); code not pushed (1); a passphrase written into the code (8).
 - Must pass: one file or many, a module of their own, `for_each`, an `import` block or `tofu import`, variables with
   defaults, `kubernetes_manifest`, more resources than asked, `key_provider` in code or in `TF_ENCRYPTION`.
@@ -272,8 +272,9 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
   lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`, or `/lib/apk/db/installed`), as 8.5's
   third commit does. The package is chosen so that its worst fixable finding is HIGH, not CRITICAL (question g). First the
-  check itself builds this Dockerfile and scans the image: if it doesn't build or shows no such finding, the line fails with
-  an INFO that says so, and nothing is pushed.
+  check proves the finding: it puts that one line on top of the image that the learner's pipeline has pushed, and scans the result
+  (it doesn't build the learner's Dockerfile itself: that needs the shop's jar). If that doesn't build or shows no such
+  finding, the line fails with an INFO that says so, and nothing is pushed.
 - Must fail: `rollout status || true` (d); a scan after the push, without `--exit-code`, or CRITICAL only (c); a
   tag `latest` with `imagePullPolicy: IfNotPresent` (a); applied by hand (a); `sops decrypt` into the log; `Recreate`
   (a, d); one replica (only the line "two replicas": Kubernetes' default rollout has no gap with one either); the
@@ -304,7 +305,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 
 **9.4**
 - Verifies: (1) Prometheus has every shop pod as a target, asked through the API server; after (4), the new pods too;
-  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: silent for a 10-second hiccup;
+  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: the shop away for 10 seconds wakes nobody, and neither does a share of errors below 5 %;
   (3) **real errors**: the check switches on 50 % errors in one pod and sends requests: a page within 90 s, then "resolved"
   within 90 s after it stops; (4) **the shop scaled to 0**: a page within 90 s; (5) 9.3's walls still stand (a short version of its
   probes), and monitoring has **no more ways than it needs**: from the network of the Prometheus pod only the shop's port,
@@ -350,7 +351,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 | 9.5 | Short: order of a rebuild; what is not in Git (keys, data, backups); a stale lock; reading a plan against an empty cluster; a runbook |
 
 ## Files
-- create: `labs/09-capstone/module.yaml`, `9.1-platform-as-code/` … `9.5-rebuild-from-git/`
+- create: `labs/09-capstone/9.1-platform-as-code/` … `9.5-rebuild-from-git/` (no `module.yaml`: the title is in `course.yaml`)
 - create: `vms/cap.yaml`, `vms/cap-cloud-init.yaml`
 - create: `vm-lib/tofu.sh` — OpenTofu, provider mirror, `tofu.rc`, self-test; its own file, so Module 6 can use it
 - create: `vm-lib/capstone.sh` — provision and reset of `cap`; the end state of each lab (`devlab_cap_with_infra`,
@@ -430,7 +431,7 @@ Close to D42's 60 minutes, so step 10 is likely; far from the job limit of 120. 
 - Learner's work after a killed check (new commits on top) isn't lost.
 - `tofu.sh`: wrong SHA-256 of the binary and of the zip refused; a second install does nothing; self-test without internet.
 - Defaults: a `k8s`, `ci`, `sec` and `mon` made from this branch behave as before (`k8s` publishes no 443).
-- `labs-e2e-modules.py --self-test`; a change of `vm-lib/tofu.sh` selects module 9 only.
+- `labs-e2e-modules.py self-test`; a change of `vm-lib/tofu.sh` selects module 9 only.
 - No outside account: `grep` the module for hosts other than the lab's; run a lab with the internet cut.
 
 ## What Module 6 can reuse

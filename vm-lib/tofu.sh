@@ -10,8 +10,13 @@
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/sectools.sh"
 
-# Pinned versions (2026-12-23). Bump by PR, and check again what is written here.
-# The SHA-256 are those of the releases' own SHA256SUMS files and of GitHub's digest of each file.
+# Pinned versions (2026-12-23). Bump by PR, and repeat these checks. The SHA-256 equal the releases' own
+# SHA256SUMS files and GitHub's digest of each file. OpenTofu's checksum file is signed (2026-12-22 15:02
+# UTC), checked with cosign 3.1.7 inside a lab VM ("Verified OK"; another branch as identity is refused):
+#   cosign verify-blob --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     --certificate-identity https://github.com/opentofu/opentofu/.github/workflows/release.yml@refs/heads/v1.13 \
+#     --signature tofu_1.13.13_SHA256SUMS.sig --certificate tofu_1.13.13_SHA256SUMS.pem tofu_1.13.13_SHA256SUMS
+# The provider's release has a GPG signature by OpenTofu's own key; only its checksums were compared.
 DEVLAB_TOFU_VERSION=1.13.13
 DEVLAB_TOFU_SHA256_amd64=a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f
 DEVLAB_TOFU_SHA256_arm64=379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e

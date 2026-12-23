@@ -46,18 +46,23 @@ DEVLAB_CAP_GATEWAY=${DEVLAB_K8S_SUBNET%.0.0/16}.0.1
 # ---------------------------------------------------------------------------------------------
 # Provision and reset
 
+# devlab_cap_uptime: seconds since the boot. Not $SECONDS: that follows the clock, which jumps (by
+# hours, seen in the spike) when a new VM first asks a time server.
+devlab_cap_uptime() { cut -d. -f1 /proc/uptime; }
+
 # devlab_cap_step <what> <command...>: runs it and says how long it took and how much came in.
 devlab_cap_step() {
-  local what=$1 start=$SECONDS dev before now
+  local what=$1 start dev before now
+  start=$(devlab_cap_uptime)
   shift
   dev=$(devlab_default_dev)
   before=$(cat "/sys/class/net/$dev/statistics/rx_bytes" 2>/dev/null || echo 0)
   if ! "$@"; then
-    echo "devlab: $what: failed after $((SECONDS - start)) s" >&2
+    echo "devlab: $what: failed after $(($(devlab_cap_uptime) - start)) s" >&2
     return 1
   fi
   now=$(cat "/sys/class/net/$dev/statistics/rx_bytes" 2>/dev/null || echo 0)
-  echo "devlab: $what: $((SECONDS - start)) s, $(((now - before) / 1000000)) MB"
+  echo "devlab: $what: $(($(devlab_cap_uptime) - start)) s, $(((now - before) / 1000000)) MB"
 }
 
 # devlab_cap_images: Prometheus and Alertmanager into the cluster's registry, and their test programs
