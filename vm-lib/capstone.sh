@@ -201,6 +201,9 @@ devlab_cap_reset() {
   # A learner may have stopped it, and nothing below works without it.
   systemctl start docker || return 1
   devlab_ci_reset || return 1
+  # Nothing else removes it, and it grows with every push of every lab here. Each push has a new jar, so an
+  # old cache saves nothing.
+  docker builder prune -a -f >/dev/null 2>&1 || true
   devlab_sectools_ci || return 1
   # No download while the image is there; a learner may have removed it.
   devlab_docker_pull "$DEVLAB_CAP_JAVA" "$DEVLAB_CAP_JAVA_DIGEST" || return 1
@@ -541,6 +544,30 @@ devlab_cap_shop_settings() {
   # The pipeline applies whole manifests, so more than the image can change.
   DEVLAB_HELLO_PUT_BACK=template
 }
+
+# devlab_cap_shop_room: makes room when the VM's disk is more than 80 percent full, for a check. Every push
+# leaves about 130 MB: the build cache, the runner's copy of the image and the one in the registry. At about
+# 90 percent, k3s stops pods. Only what can be had again goes: the build cache, and the runner's copies of
+# images that the registry has under the same tag. Says what it did, with info() of check.sh.
+devlab_cap_shop_room() {
+  local used tag images
+  used=$(devlab_cap_disk_used)
+  if [ "$used" -gt 80 ]; then
+    docker builder prune -a -f >/dev/null 2>&1
+    if images=$(devlab_hello_images); then
+      while read -r tag; do
+        if grep -qxF -- "$tag" <<<"$images"; then docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$tag" >/dev/null 2>&1; fi
+      done < <(docker image ls --format '{{.Tag}}' "ci:3000/$DEVLAB_CAP_SHOP" | grep -xE '[0-9a-f]{40}')
+    fi
+    info "The VM's disk was $used percent full, so the check has removed Docker's build cache and old copies of the shop's images; the registry still has them. Now it is $(devlab_cap_disk_used) percent."
+  fi
+  if kubectl --request-timeout=10s get nodes -o json 2>/dev/null |
+    jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null; then
+    info "k3s says that the disk is too full (DiskPressure), and has stopped pods. A few minutes after there is room again, it starts them by itself. What takes the room: df -h / and docker system df"
+  fi
+  return 0
+}
+devlab_cap_disk_used() { df --output=pcent / | tail -n 1 | tr -dc 0-9; }
 
 # devlab_cap_shop_secret <name>: a secret of acme/shop for its pipeline; the value comes from stdin, so it
 # is in no command line.
