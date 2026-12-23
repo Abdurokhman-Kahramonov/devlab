@@ -489,9 +489,9 @@ into `OWNED` with module 8; `ci`'s files get module 8 next to 5.
    address could be scanned (sync the addresses at every Check, or compare host keys); 8.1's database password is
    the same everywhere (throwaway data, only lab VMs reach it); no list of our own checksums for the Maven files.
 
-   *Released (2026-12-23):* tag `v0.7.0` on f8dce65 → `release.yml` built, smoke-tested and published all eight
-   packages and `SHA256SUMS`; the downloaded files all match it, and the Windows zip starts, says 0.7.0 and lists
-   60 labs.
+   *Released (2026-12-23):* tag `v0.7.0` on f8dce65 → `release.yml` built all eight packages, smoke-tested the app
+   on each of the four systems, and published them with `SHA256SUMS`; the downloaded files all match it, and the
+   Windows zip starts, says 0.7.0 and lists 60 labs.
 
 Each lab step ends as in Module 7: solved twice, every tutorial command run as `learner`, likely wrong solutions
 tried (each fails only its own lines), the check killed half way and run again, setup on a solved VM;
