@@ -103,7 +103,7 @@ than `deployer`, because whoever can start a pod can use any of them.
   can make a token of any ServiceAccount there, its own too, that has no end date (a Secret of the type
   `kubernetes.io/service-account-token`); it can publish Traefik's own read-only API (`api@internal`) with an IngressRoute
   (tried on the VM: it answers 200 and shows the routes of all namespaces); and it can give its pods the labels
-  that a NetworkPolicy lets through. It protects against mistakes, not against an attacker. The runner itself is as good as root on
+  that a NetworkPolicy lets through; it can publish any other route on port 80, and fill the node's disk with volumes. It protects against mistakes, not against an attacker. The runner itself is as good as root on
   this VM (D46): the state's passphrase, the administrator's kubeconfig, the age keys and the CA's key are all readable
   for it. At work, the runner is another machine.
 
@@ -114,7 +114,8 @@ than `deployer`, because whoever can start a pod can use any of them.
   plan and `tofu show -json` go to a folder for root only. The quota also has `services.loadbalancers` and `services.nodeports`
   at 0 (tried: k3s starts a pod with a port of the node for a LoadBalancer), and `baseline` is on `monitoring` too. The check doesn't claim that tokens are out of reach.
 - *9.2:* the pipeline gets a registry token of its own, not the learner's.
-- *9.3:* every Ingress names its host; pods can't reach Gitea; Traefik's API isn't published to the outside (above).
+- *9.3:* every Ingress names its host; pods can't reach Gitea; Traefik's API isn't published to the outside (above): close
+  `api@internal` or test it. A Middleware `forwardAuth` makes Traefik call any address, so around the NetworkPolicies of `shop`.
 - *9.4:* the text of a page comes from pods: a check never runs or prints it as it is.
 
 *Instead:* `tofu apply` in the pipeline: "GitOps", but it needs a cluster-admin login and the state's passphrase as CI secrets.
@@ -169,7 +170,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
-| 9.1 (measured: 18 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
+| 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
@@ -271,14 +272,16 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 - Verifies: (1) from a **fresh clone** of `main` in an empty folder, `init -lockfile=readonly` works and `plan
   -detailed-exitcode` says 0; (2) the namespace `shop` has the same UID as in setup and `price-list` its random value
   (imported, not made again); (3) the state is in Gitea, and every stored version of it is encrypted (`encrypted_data`, no `resources`);
-  (4) while the check holds the state's lock, a plan is refused; (5) `deployer` can change Deployments in `shop`, and
-  can't in `kube-system`, can't change or delete the namespace, roles, quotas, NetworkPolicies or ServiceAccounts, can't use
-  `exec`; no other ServiceAccount in `shop` can do more; (6) by server dry run: a pod without limits gets them, one over the
+  it is the state that the code on `main` uses (lineage, serial and, if the address is another one, the encrypted text);
+  (4) while the check holds the state's lock, a plan is refused, and the refusal names the check's own lock; (5) `deployer` can do
+  all of the README's table in `shop` (SubjectAccessReviews), and nothing else in **any** namespace: the API server's complete list
+  of its rights (SelfSubjectRulesReview, as `deployer`, for each namespace) minus the table and what every login may; the same
+  list for every other ServiceAccount in `shop`; (6) by server dry run: a pod without limits gets them, one over the
   quota is refused, and so are a privileged pod and one with a `hostPath` (pod security counts for every user, so for `deployer`
   too); (7) **everything is in the code**: the namespaces, the quota, the LimitRange, the ServiceAccount, Role and
   RoleBinding are in the state (`tofu show -json`, by kind and name, so `kubernetes_manifest` counts too); then **drift**:
   the check changes the quota and deletes the LimitRange and the RoleBinding, `plan` says 2, `apply` from the clone brings
-  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be), and with a
+  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be), also not in a zip, which a saved plan is; and with a
   wrong passphrase the code can't open the state (else another one is written in the code).
 - An empty plan (1) alone proves little: it is also empty for code that knows nothing of the quota. Hence (7). The
   ServiceAccount is only looked up, never deleted: its tokens would die with it.
@@ -288,9 +291,12 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   made the quota with "Apply", the check changes it with `kubectl apply --server-side --field-manager=<that name>`; if not, with a
   plain patch. Both were repaired by `apply` without a conflict.
 - Must fail: namespace deleted and made again (2); something made with `kubectl` and not in code (7); state in a local
-  file (1, 3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
-  (6); code not pushed (1); a passphrase written into the code (8).
-- Must pass: one file or many, a module of their own, `for_each`, an `import` block or `tofu import`, variables with
+  file (1, 3); `ignore_changes` on the quota (7); `cluster-admin`, `edit`, or `view` in the whole cluster, for `deployer` or
+  `default` (5); one right more than the table: CronJobs, `deployments/scale`, `deletecollection`, `impersonate`, `bind`, a
+  ConfigMap of `monitoring`, `/metrics` (5); a `lock_method` that Gitea doesn't know (4); a state at another address (3, 4); no pod-security label
+  (6); code not pushed (1); a passphrase written into the code, or in a saved plan (8).
+- Must pass: two Roles, one rule for all API groups, a RoleBinding for `deployer` as a `User`, `warn = restricted` next to
+  `enforce`, a LimitRange with `min` or `max` that the shop fits in; one file or many, a module of their own, `for_each`, an `import` block or `tofu import`, variables with
   defaults, `kubernetes_manifest`, more resources than asked, `key_provider` in code or in `TF_ENCRYPTION`.
 - Clean-up: quota, LimitRange and RoleBinding are saved on disk before the change and put back (`trap`, and the next check first); the
   check's lock has its own ID, and the next check removes a lock with that ID only.
@@ -576,15 +582,18 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
    | What | Result |
    |---|---|
-   | setup | 11 and 14 s on `clean` (14 s with the internet cut), 70 to 83 s on a used VM (new cluster) |
-   | check | solved 13 to 18 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster. At worst: Gitea stopped 60 s, cluster stopped 142 s (budget 150), each with one line that says so |
+   | setup | 11 to 21 s on `clean`, also with the internet cut, 67 to 83 s on a used VM (new cluster) |
+   | check | solved 16 to 24 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster, also when the VM was cut off in the middle of a check. At worst: Gitea stopped 60 s, cluster stopped 142 s (budget 150), each with one line that says so |
    | solve | 5 to 6 s |
-   | full cycle, internet cut | start: 6 lines fail, 3 are "not tested yet"; solved: 12 of 12, twice; setup on the solved VM: fails again |
+   | full cycle, internet cut | start: 7 lines fail, 2 are "not tested yet"; solved: 12 of 12, twice; setup on the solved VM: fails again |
    | tutorial | all 45 `run` commands in one terminal of `learner` after a fresh setup; afterwards the task is untouched |
    | hint 3 | followed by a script, with the numbers of the README: passes |
    | must fail | namespace made again, `kubectl` only, `ignore_changes`, `cluster-admin`, no pod-security label, code not pushed, passphrase or token in a commit (also an old one): 1 line each; local state 2; `edit` 2 (it also lacks Traefik's kinds) |
    | also tried | another passphrase only in the code, open first versions of the state (pass again once deleted), no `lock_address`, a lock left by a killed `apply`, wrong numbers, rights for the ServiceAccount `default`, a second RoleBinding by hand, another provider version, a variable without a value, a wrong token: each fails, with its reason |
    | must pass | a module of their own with `for_each`, an `import` block and defaults; `tofu import`; `kubernetes_manifest` with other names, more resources and the block still there (an INFO says so); `TF_ENCRYPTION`; a ClusterRole bound in `shop`; `acme` private; `2.5Gi`; the user name in the code |
+   | after the review of PR 105 | 20 cases of too many rights: 1 line each, with the kind and the namespace; two Roles, one rule for all groups, a `User` as the subject, `warn = restricted`, `min`, `max`, `memory` as the quota's name pass; `lock_method` that Gitea doesn't know 1, state copied to another address 2, `backend "local"` with an old state in Gitea 2, saved plan 1 (also only in the history). Applied before the encryption: hint 2's way out works |
+   | half-broken VM | setup with Gitea stopped, Docker stopped (now started again), cluster deleted, state locked, check killed in the middle, folder in the place of `infra.env`, no `.bashrc`: a good start each time, 67 to 72 s |
+   | only `tofu` killed | at each of the check's runs: a line with a true reason, the next check passes |
    | killed (`kill -KILL`) | with the lock, with the quota changed, with the objects deleted, during `apply` (whole group, and only the script): the next check passes, objects and `main` as before. When the learner has renamed the objects since, his stay. SIGTERM: all back at once |
    | Traefik | `deployer` can publish `api@internal` (200), and a LoadBalancer gets a port of the node: hence the two zeros in the quota (D74) |
 
@@ -598,7 +607,19 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - An `import` block left in the code is an INFO, not a FAIL: it works today, and the README asks to take it out.
    - `solve.sh` uses the reference code of `capstone.sh`, so the check also tests what 9.2 to 9.5 start from.
    - Traefik's own API stays reachable for `deployer`: it is read-only, and closing it means changing `k8s.sh` for this VM; 9.3 looks at it.
-   - Each check adds one version of the state in Gitea, with the same content.
+   - Each check adds one version of the state in Gitea, with the same content. With about 100 versions, it takes 22 s.
+   - The review of PR 105 (two reviewers, one tester) changed the check: `deployer`'s rights are the API server's complete list, not
+     samples; the refused plan must name the check's own lock; the state must be the one of the code; saved plans count as commits
+     of the passphrase; dry runs use values that a LimitRange with `min` or `max` allows, and the reason comes from the API's
+     answer; the learner's commands don't inherit the check's lock file, and what a killed one leaves is stopped (seen: a provider
+     lives on after its `tofu` is killed); saved objects are thrown away only when the API says that the namespace is another one.
+   - A right to a kind that this cluster doesn't have is not counted: with one rule for all API groups, there are many. Counted is every
+     verb the table doesn't name, so also `*` on a kind of the table. Reading `pods` in `metrics.k8s.io` and `events` in
+     `events.k8s.io` is allowed, because the table says only "Pods" and "Events".
+   - `deployer`'s rights through a group fail in the drift line, with their own INFO: then every pod in `shop` has them.
+     An unencrypted `fallback` left in the code, or a state file on `main`, is an INFO.
+   - Accepted gaps: a quota whose `scopes` leave out pods with a deadline (`NotTerminating`); a token or passphrase in base64, or in an
+     archive that is no zip; a ServiceAccount of another namespace with rights in `shop`.
 
    Not tested: arm64; the lab in devlab's own pages and with the CLI; the whole `labs-e2e` job. The changes for the review of
    step 2 were tested by resets of a used VM, not by a new first boot (only the reset, the messages and the order in
@@ -655,7 +676,8 @@ itself isn't planned here; that it is simulated locally and free is the owner's 
 1. **First boot and memory** were measured on one computer (step 2, d and e): 10 to 18 minutes on the same day. `ci`'s first boot was 1198 s
    on another day; on a slow connection `cap` (about 2 GB) can come near the 30 minutes, or over it. Then D80 (a).
 2. **Long checks** in one web request (D80, question j).
-3. **Gitea's state registry** is young (merged 2026-04-06 for 1.26). Fallback in D72.
+3. **Gitea's state registry** is young (merged 2026-04-06 for 1.26). The spike and 9.1 showed no fault that needs a
+   fallback; D72 names the other ways.
 4. **NetworkPolicy timing**: a new pod may have no network for a moment, or a new policy may count late, so checks wait
    and try again instead of judging the first answer.
 5. **`tofu apply` in a check runs the learner's code.** It runs as `learner`, never as root, in the throwaway VM.

@@ -303,6 +303,9 @@ curl -s -u "$TF_HTTP_USERNAME:$TF_HTTP_PASSWORD" http://ci:3000/api/packages/lea
 Gitea keeps **every** version of a state. One that was saved open stays readable. So the encryption comes
 first, and then the first `apply`.
 
+One more file can give everything away: a **saved plan** (`tofu plan -out=my-plan`) has the state and the
+passphrase in it, readable. Never put one into Git.
+
 ```quiz
 You lose the passphrase. What now?
 - [ ] Gitea can open the state

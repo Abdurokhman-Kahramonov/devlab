@@ -51,14 +51,15 @@ You decide about the files, the names of the Role, the quota and so on, and the 
 - The namespace `shop` is still the old one, with the ConfigMap `price-list` in it.
 - The state is in Gitea, and every stored version of it is encrypted.
 - While somebody else holds the lock, `tofu plan` is refused.
-- `deployer` may do what the table says. It can't change its own rights, the quota, the limits, the
-  namespace or NetworkPolicies, can't open a shell in a pod, and can do nothing in other namespaces.
-  No other ServiceAccount in `shop` may do more either.
+- `deployer` may do what the table says, and nothing else: it can't change its own rights, the quota, the
+  limits, the namespace or NetworkPolicies, can't open a shell in a pod, and in other namespaces it can't even
+  read. No other ServiceAccount in `shop` may do more either.
 - A container without values gets the defaults, a pod over the quota is refused, and so are a privileged
   pod and one that uses a folder of the node.
 - All of this is in your code. The check changes the quota and deletes the LimitRange and the
   RoleBinding of `deployer`; `tofu plan` must see it and `tofu apply` must repair it.
-- The token and the passphrase of `infra.env` are in no commit.
+- The token and the passphrase of `infra.env` are in no commit, also not inside a saved plan
+  (`tofu plan -out`).
 
 (The check works in a clone of its own and takes everything back. Push before you click Check, and
 don't run `tofu` while it works.)
@@ -69,7 +70,8 @@ don't run `tofu` while it works.)
 examples: [the provider's documentation](https://search.opentofu.org/provider/hashicorp/kubernetes/latest).
 
 Write everything with the provider `kubernetes`, which is on this VM. Other providers and ready-made
-modules from the internet are not needed here.
+modules from the internet are not needed here: `tofu init` would have to download them, and in this lab it
+gets everything from the VM.
 
 ## Good to know: what this protects, and what not
 - **The state can be downloaded by anybody** who reaches this Gitea, without a login, because the
@@ -78,9 +80,11 @@ modules from the internet are not needed here.
 - The token in `infra.env` can only read and write packages (the state is one; images are too). It can't
   push code. But everybody who knows the password of `learner` can do all that you can, and could even
   start a pipeline on this VM. In the lab, everybody knows that password. At work, nobody may.
-- **`deployer` protects against mistakes, not against an attacker.** Who has this login can't damage the
-  platform. But it reads every Secret in `shop`, and because it may create Secrets, it can also make
-  itself a login that never ends. So treat it like a password.
+- **`deployer` protects against mistakes, not against an attacker.** Who has this login can't change the
+  platform: its limits, its rights, the other namespaces. But it reads every Secret in `shop`, and because
+  it may create Secrets, it can also make itself a login that never ends. It can fill the disk of the node, and
+  it can publish pages on port 80, also ones that take visitors away from the shop, or Traefik's own page
+  about all routes of the cluster. So treat it like a password.
 - The pipeline of these labs runs on the same VM as everything else, and is as good as root there. At
   work, it has a machine of its own.
 
