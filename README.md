@@ -124,8 +124,8 @@ and the images) and takes about 5 to 15 minutes, depending on your connection; l
 takes one to two minutes. It needs about 8 GB of disk.
 
 Module 5 also runs one VM with 4 GB of memory and 4 CPUs. Creating it the first time downloads about
-1 GB (the Git server Gitea, its runner, Go, Docker, Kubernetes, Jenkins) and takes about 5 to 20
-minutes; later, starting a lab takes one to two minutes. Lab 5.6 is the only one with another
+1.3 GB (the Git server Gitea, its runner, Go, Docker, Kubernetes, Jenkins, and Module 8's scanners) and
+takes about 10 to 25 minutes; later, starting a lab takes one to two minutes. Lab 5.6 is the only one with another
 VM: GitLab needs 6 GB of memory, downloads another 1 GB and takes about 10 to 20 minutes the first
 time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 GB of disk.
 
@@ -135,11 +135,11 @@ Grafana, Java, PostgreSQL, nginx) and takes about 10 to 20 minutes; later, start
 two minutes. With everything running it uses about 1.5 GB of its memory and about 7 GB of disk. On an
 8 GB computer, close other programs, above all the browser's other tabs.
 
-Module 8 uses three VMs of Module 2 (8.1, 8.2, 8.8), the VM of Module 5 (8.5 to 8.7), and for 8.3 and 8.4
+Module 8 uses up to three VMs of Module 2 (8.1, 8.2, 8.8), the VM of Module 5 (8.5 to 8.7), and for 8.3 and 8.4
 one more with 2 GB of memory and 2 CPUs. Creating that one the first time downloads about 0.6 GB (Docker,
-Juice Shop, Java, PostgreSQL and the shop's libraries) and takes about 10 to 20 minutes; it needs about
+Juice Shop, Java, PostgreSQL and the shop's libraries) and takes about 5 to 20 minutes; it needs about
 4 GB of disk. A Module 5 VM made by devlab 0.5 or 0.6 downloads another 0.3 GB at every start of 8.5 to
-8.7, until you delete it once and let devlab make a new one.
+8.7, until you delete it once and let devlab make a new one (1.3 GB).
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -272,13 +272,13 @@ devlab quit            # stop devlab (VMs keep running)
   other websites can't talk to it.
 - Lab scripts run only inside the lab VMs, never on your computer.
 - No accounts, no telemetry. The only downloads are Ubuntu images, Ubuntu packages, the demo apps
-  from this repository's releases, for Modules 3 and 4 Docker's packages and official images (pinned
+  from this repository's releases, from Module 3 on Docker's packages and official images (pinned
   by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
   and 5 Kubernetes (k3s, k3d, kubectl) and k6, for Module 5 Gitea, Go, Node.js, Jenkins with its
   plugins and GitLab, for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
   and Grafana, and for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, pinned
   by checksum or digest; the shop's Maven packages come from Maven Central.
-- The attacks of Module 8 go only from one lab VM to another. Juice Shop can't
+- The attacks of Module 8 go only to your own lab VMs. Juice Shop can't
   reach the internet; its page makes your browser load two fonts from Google.
 
 ## Building from source
