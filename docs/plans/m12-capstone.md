@@ -302,6 +302,13 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   manifest; a Dockerfile that builds in a stage, as long as the tests ran; a newer clean base image; Kustomize.
 - Clean-up: `hello-repo.sh`'s machinery (D78): main goes back while the workflows are off, then the Deployment's pod
   template as it was saved (`DEVLAB_HELLO_PUT_BACK=template`), then the check's images. Until all is back, the state stays on disk.
+- **What `hello-repo.sh` needs from this lab** (review of step 3): the settings are assigned after the **last** `source`, because sourcing
+  it again puts the defaults back; the README fixes the names: Deployment `shop`, the shop as its **first** container, the
+  full commit as the image's tag (after a killed check, the tag tells the check's version from the learner's).
+- **The commit for (d) makes the app itself never ready** (for example a class that keeps its readiness at "refusing
+  traffic"), and leaves the manifests alone. The spike changed the probe in `k8s/shop.yaml`; a pipeline that only runs
+  `kubectl set image`, or keeps its manifests elsewhere, would go green with that, although it is valid. Not tried yet: it must
+  not turn the shop's own tests red.
 
 **9.3**
 - Verifies: (1) from the check's own pods in `default` and in `shop` (without the shop's label): no answer from shop or
@@ -355,7 +362,8 @@ after the rebuild everything looks fine and **no alert would ever come**.
 - Not repeated here, to stay in the time: 9.2's (c) and (d), 9.4's scaling to 0.
 - Must pass: the old state, or a new one in Gitea; `-refresh-only` first or a plain `apply`; the database restored before or
   after the shop starts; the old CA and certificate, or new ones in `~/ca`.
-- Clean-up: as 9.2 and 9.4.
+- Clean-up: as 9.2 and 9.4. Setup makes sure that no state of an older check is left (`devlab_cap_reset` does, through
+  `devlab_ci_reset`): it would put a Deployment of the old cluster back.
 
 ### Hints and tutorials
 Three hints each: where to look; which command shows the problem; nearly the whole answer without the values.
@@ -461,6 +469,20 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - **`template`** puts the whole pod template back, not only the image: the pipeline of 9.2 applies manifests, and the
      spike's "never ready" commit changes the readiness probe, which would stay in the cluster after a kill. Not put back:
      replicas, Services, Secrets and what else a manifest holds; a lab that changes them saves them itself, as 8.7 does.
+   - **It also puts back who owns the template's fields** (`managedFields`), in a second request. Otherwise the next `kubectl apply
+     --server-side` of the learner's pipeline ends in a conflict with `kubectl-patch`, or with the pipeline's own `rollout undo` of the
+     check's commit. With `image`, `kubectl set image` still becomes the owner, as before.
+   - **After a killed check, only what is certainly the check's goes back:** an image whose tag has the check's commit in it (7 characters
+     or more), or the same digest as one of its images. If the old image is back but the template differs (a pipeline that answers a failed
+     rollout with `kubectl set image`), the Deployment's ReplicaSets tell: the template is the check's if it equals that of a
+     ReplicaSet with a check's image, but for the image. Everything else stays, with an INFO if the image is the old one. In the
+     registry, too, only the check's versions go.
+   - **The state is deleted only when the cluster has done it.** No answer: tried for about ten seconds, then the state stays for the next check.
+     "Not found" or "invalid" (Deployment deleted, or made again with another selector): an INFO, and the clean-up goes on, or no check
+     could ever run again. If the cluster doesn't answer before the check's first push, nothing is pushed.
+   - **Limits after a kill:** a hand-made change on top of the check's *own* image goes back with it; the check's template stays if
+     somebody changed it further or no ReplicaSet remembers it (`revisionHistoryLimit: 0`), and so does an image that was pushed only under
+     a tag without the commit; a push cut off in the middle can leave parts without a tag in the registry.
    - **`devlab_hello_publish` works for a second repository:** it makes the organization only if it isn't there.
    - `devlab_ci_reset` removes the state of every repository. A check cleans up only its own repository's.
    - The restore runs as root and touches nothing in the learner's folders, so no link there can lead it astray.
@@ -503,6 +525,28 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    branches and workflows were as before; the whole pod template only with `template` (an annotation with the commit stays otherwise).
    `acme/hello` didn't change meanwhile, nor did the state of a killed 5.7 check that waited on the disk; 5.7's next check then
    repaired it.
+
+   **After the reviews** (same day and VM; `acme/shop` as above, `template`). The tables above are from before these
+   changes; again with them, one cycle each: 5.4 (solved check 30 and 37 s), 5.7 (26 and 21 s), 8.7 (36 and 25 s), and the first four kills on
+   5.7 (next check 30 to 37 s) and 8.7 (31 to 35 s): all passed, everything as before. The proof with `acme/shop` in `image` mode and the
+   comparison of old and new calls were not repeated.
+
+   | Case | Result |
+   |---|---|
+   | Killed with the never-ready commit; the pipeline ends with `kubectl set image`; then the next check | old image with the check's probe before; template, owners, main and registry back. The code before the reviews left the probe and deleted the state |
+   | The same with the check's good commit live before it | all back |
+   | The learner then changes the Deployment by hand (`kubectl set env`), after `set image` and after `rollout undo` | the change stays, with an INFO |
+   | Patch refused twice ("connection refused", simulated) | all back in the same check |
+   | Patch always refused (simulated); API server paused for 75 s | that check fails after 13 and 75 s, state and images are kept; the next one puts all back |
+   | API server paused for 15 s | all back after 19 s |
+   | Deployment deleted; made again with another selector | INFO, main is back, no state left |
+   | Pipeline with `kubectl apply --server-side`, going back by `rollout undo` or by `set image`: check, check, killed check, repair, push of the learner | all green, owners as before. With the code before the reviews the second check failed |
+   | The learner deploys an image of their own (tag `mine`) after the kill | it goes on running and can be pulled; the check's image is gone |
+   | The check's image deployed by digest | recognised, all back |
+   | An image name with a line break | no commit is sent, INFO, no state left |
+
+   Kinds of apply tested: `kubectl apply` (client side) and `kubectl apply --server-side`, both with one manager. Not tested: `apply -k`,
+   `replace`, `--force-conflicts`, Helm.
 
    **Not tested:** the real shop and the VM `cap` (steps 5 and 6); two replicas that need longer than 60 s to come back (the restore
    then goes on, as today); 5.6 and 8.1 to 8.4 and 8.8, which don't push through this code; CI.
