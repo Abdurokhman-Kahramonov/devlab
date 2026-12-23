@@ -7,7 +7,8 @@ project.md §17) were decided by the architect while the owner was away. Nothing
 started for this plan: what is measured, read at a source or only assumed is marked.
 
 Order: M11's labs are all merged. The owner said that the Capstone starts right after them, without asking;
-publishing v0.7.0 waits for their yes and doesn't hold up M12. Nothing here may change what v0.7.0 contains: if the
+publishing v0.7.0 waits for their yes and doesn't hold up M12. Its preparation (PR #100) is merged before
+step 2 of this plan, so the commit to tag has nothing of M12's code in it. Nothing here may change what v0.7.0 contains: if the
 owner wants it published after M12's first merges, the tag goes on the commit that prepared it.
 
 ## Goal
@@ -72,7 +73,11 @@ tool), random/tls (put passwords and private keys into the state), a Gitea provi
 
 **D72 — State in Gitea, encrypted.** Gitea's Terraform state registry (`http` backend with locking), with
 OpenTofu's state encryption (`pbkdf2` + `aes_gcm`, `enforced`), passphrase from setup. It is outside the cluster it
-describes and shows locks and versions. *Instead:* a local file (no lock, no team); the `kubernetes` backend: lost
+describes and shows locks and versions. **Where the values are:** setup writes one file, `~/.config/infra.env` (owner
+`learner`, mode 600), with `TF_HTTP_USERNAME`, `TF_HTTP_PASSWORD` (a Gitea token of the learner that may only read and
+write packages) and `TF_VAR_state_passphrase`, random at every setup; `versions.tf` already declares that variable as
+sensitive. The learner's shell loads the file, and so does the check, as the user `learner`, before each `tofu`. The
+READMEs name it as the only place for such values; whoever prefers `TF_ENCRYPTION` puts it there too. *Instead:* a local file (no lock, no team); the `kubernetes` backend: lost
 with the cluster, but it is the **fallback** if the spike finds Gitea's doesn't work.
 
 **D73 — The app is the real shop, built from source, offline.** `acme/shop` holds `shop-src.tar.gz` of
@@ -82,9 +87,20 @@ then a commit changes nothing one can see, and there is nothing to test.
 
 **D74 — Who may do what.** People change the platform (`acme/infra`, `tofu apply` by the learner); the pipeline only
 delivers the app (`acme/shop`) with the login of the ServiceAccount `deployer`, which may work in the
-namespace `shop` only and may not touch quotas, roles or NetworkPolicies there. So a broken pipeline can't
-open the network. *Instead:* `tofu apply` in the pipeline: "GitOps", but it needs a cluster-admin login and the
-state's passphrase as CI secrets. The README says plainly that the runner itself is as good as root on this VM (D46).
+namespace `shop` only and may not touch quotas, roles or NetworkPolicies there. The namespace `shop` carries
+`pod-security.kubernetes.io/enforce: baseline` in 9.1's code (as `hello-repo.sh` does for Module 5): otherwise the login
+could start a privileged pod or mount the node's disk and be root on the node. No ServiceAccount in `shop` may do more
+than `deployer`, because whoever can start a pod can use any of them.
+- *The Role covers:* Deployments, StatefulSets, Services, ConfigMaps, Secrets, PersistentVolumeClaims, Ingresses,
+  Traefik's IngressRoutes and Middlewares, HTTPRoutes (read and write); pods, their logs, ReplicaSets and events (read).
+  *Not:* the namespace itself, quotas, LimitRanges, Roles, RoleBindings, ServiceAccounts and their tokens,
+  NetworkPolicies, `pods/exec`.
+- *What stays possible, and the README says so:* the login reads every Secret of `shop`, and it can give its pods the labels
+  that a NetworkPolicy lets through. It protects against mistakes, not against an attacker. The runner itself is as good as root on
+  this VM (D46): the state's passphrase, the administrator's kubeconfig, the age keys and the CA's key are all readable
+  for it. At work, the runner is another machine.
+
+*Instead:* `tofu apply` in the pipeline: "GitOps", but it needs a cluster-admin login and the state's passphrase as CI secrets.
 
 **D75 — Image scan: the system packages.** Trivy with `--pkg-types os` on D61's pinned database. The shop's image
 has a jar, and Trivy's Java database (1.5 GB) isn't there (D61); with this option Trivy 0.77.0 switches off its
@@ -93,14 +109,18 @@ one would do it at work. *Instead:* 1.5 GB more in every first boot.
 
 **D76 — Monitoring inside the cluster.** Prometheus 3.13.7 and Alertmanager 0.35.1 (the versions of `mon.sh`) as
 containers, pinned by index digest, from Docker Hub, then `mirror.gcr.io` (as D67). The pager of 7.6 runs on the
-VM. No Grafana or Loki (391 MB more to download, ~0.5 GB of memory; 7.3 and 7.5 teach them). No web page for
+VM; here it listens only on the gateway of the cluster's Docker network, `172.28.0.1:9095`, and starts after Docker (today
+it is fixed to `127.0.0.1`, which no pod can reach). Gitea has the same address, so the NetworkPolicy names address **and** port.
+No Grafana or Loki (391 MB more to download, ~0.5 GB of memory; 7.3 and 7.5 teach them). No web page for
 Prometheus: it has no login, and a hole for the browser would weaken the lab's own walls; learners use
 `kubectl port-forward` with `curl`. *Instead:* `mon.sh`'s services on the VM: they can't reach pods, and there would be no
 network rule to write.
 
 **D77 — Network: NetworkPolicies and HTTPS, no ufw.** Default deny in `shop` and `monitoring`, both directions,
-plus the few allowed ways; HTTPS at Traefik with a certificate from the lab's own small CA (`openssl`). k3s has a
-policy controller on by default. ufw stays out: ports published by Docker go around it, and a default deny can cut
+plus the few allowed ways; HTTPS at Traefik with a certificate from the lab's own small CA (`openssl`). The learner makes
+the CA in 9.3, at paths the README fixes: `~/ca/ca.key` (mode 600, never in Git, not even encrypted) and `~/ca/ca.crt`;
+the server's certificate and key go into the Secret `shop-tls`, encrypted with SOPS as `k8s/tls.yaml` in `acme/shop`.
+k3s has a policy controller on by default. ufw stays out: ports published by Docker go around it, and a default deny can cut
 the nodes off from `ci:3000` and lock devlab out; 2.11, 8.1 and 8.8 teach it. *Instead:* cert-manager: three more
 images and a new tool. The learner never installs the CA on their own computer; `curl --cacert` inside the VM is enough.
 
@@ -114,9 +134,21 @@ Module 6 (simulated and free), v1.0 polish and signing.
 
 **D80 — Limits of time.** No Java change is planned. Two may turn out to be needed, and only the spike decides:
 (a) if the first boot takes more than 20 minutes on a good connection after the cuts named in step 2, raise
-`MultipassProvider.LAUNCH` (30 → 45 minutes) and the start wait of `LabCycleVmTest` (40 → 55), one small PR for
-`senior-developer`; (b) a check is one web request that answers at the end, so no check may take more than **4 minutes**
-(the longest so far: about 1.5). A check as a Job would lift that, but changes the engine, the page and the CLI.
+`MultipassProvider.LAUNCH` (30 → 45 minutes), `JobController.SSE_TIMEOUT` (45 → 60, or the log on the page ends before
+the job) and both waits of `LabCycleVmTest` (start and reset, 40 → 55), one small PR for `senior-developer`; (b) a check
+is one web request that answers at the end. The longest today is 4.6's, "two to five minutes" (4.4: two to three, 7.7:
+two, 8.8: one to three). So a **solved** lab's check takes at most **5 minutes**, and its waits add up to less than
+**8 minutes** when everything is as slow as the README allows; the script's limit stays 600 s. The spike's question j
+must confirm both numbers. When one step fails, the steps that need it are skipped with an INFO, so a failing check is shorter. A
+check as a Job would lift the limit, but changes the engine, the page and the CLI.
+
+| Check (estimates in s) | Steps | Solved | At worst |
+|---|---|---|---|
+| 9.1 | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
+| 9.2 | state of things 10, commit (a) live 90, commit (c) red 45, commit (d) red and back 110, main back 20 | 275 | 460 |
+| 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
+| 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
+| 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
 
 ## The VM `cap`
 | Part | Pin | Download, amd64 |
@@ -129,7 +161,10 @@ Module 6 (simulated and free), v1.0 polish and signing.
 | Prometheus, Alertmanager images | below | 106 + 44 MB |
 | OpenTofu, kubernetes provider | below | 35 + 20 MB |
 
-About **1.8 GB** once (estimate). `clean` holds the cluster (one node), Gitea and all images in the cluster's registry.
+About **1.8 GB** once (estimate). `clean` holds the cluster (one node), Gitea and all images in the cluster's registry. The
+Temurin image must **also** stay in Docker itself, for `docker build` in the pipeline: `devlab_k8s_images` removes it
+today, so `k8s.sh` gets a setting to keep it. No second Java image is downloaded for the "old image" of 9.2: the check plants
+an old package version (below). `promtool` is in the Prometheus image; checks use it there.
 
 | Pin | amd64 | arm64 |
 |---|---|---|
@@ -175,13 +210,27 @@ an API, and devlab's links are plain `http`.
 ## Labs (refined §13 table)
 | ID | Level / min | Needs | Start state | Task |
 |---|---|---|---|---|
-| 9.1-platform-as-code | medium / 75 | 4.3, 5.1 | `acme/infra` with `versions.tf`, the lock file and a README. The cluster has a namespace `shop` that "the old admin" made by hand; in it a ConfigMap `price-list` with a random value that is in no repository | Set up the encrypted state in Gitea. **Import** the namespace; add the namespace `monitoring`, a ResourceQuota and default limits in `shop`, and `deployer` with its Role. Everything on `main`, `tofu plan` says "No changes" |
-| 9.2-ship-the-shop | hard / 90 | 9.1, 5.4, 8.5, 8.7 | 9.1's end. `acme/shop` has source, tests, Dockerfile, manifests and a workflow that only tests. The database password is in `~/secrets/db.env`; the age keys (pipeline, teammate) are there | After the tests: build, scan (stop on fixable HIGH/CRITICAL), push, deploy as `deployer`. The password encrypted with SOPS in the repository. If the new version doesn't get ready, the pipeline goes back to the old one and is red |
-| 9.3-lock-it-down | hard / 75 | 9.2, 4.7, 8.1 | 9.2's end, plain HTTP, every pod reaches every pod, `/actuator` and `/chaos` are open to everybody | NetworkPolicies in `acme/infra`: default deny in both namespaces, then only the ways of the README's drawing. HTTPS for `shop.test` with a certificate of the lab's CA, its key encrypted in `acme/shop`; from outside only `/` and `/api` |
-| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors", at the pager within 2 minutes, resolved again, no page for a hiccup; the network ways this needs, and no more |
-| 9.5-rebuild-from-git (B) | boss / 90 | 9.1–9.4 | "The cluster is gone": a new, empty cluster. Git, the state and last night's database backup are left. Four joints are broken (below) | Bring everything back, from the backup too; make sure that next time Git is enough; write `~/runbook.md` |
+| 9.1-platform-as-code | medium / 75 | 4.3, 5.1 | `acme/infra` with `versions.tf`, the lock file and a README. The cluster has a namespace `shop` that "the old admin" made by hand; in it a ConfigMap `price-list` with a random value that is in no repository | Set up the encrypted state in Gitea. **Import** the namespace; add the namespace `monitoring`, the pod-security label, a ResourceQuota and default limits in `shop` (numbers below), and `deployer` with its Role. Everything on `main`, `tofu plan` says "No changes" |
+| 9.2-ship-the-shop | hard / 90 | 9.1, 5.4, 8.5, 8.7 | 9.1's end. `acme/shop` has source, tests, Dockerfile, manifests and a workflow that only tests. The database password is in `~/secrets/db.env`; the age keys (pipeline, teammate) are there | After the tests: build, scan (stop on fixable HIGH/CRITICAL), push, deploy as `deployer`. The password encrypted with SOPS in the repository. If the new version isn't ready after **60 seconds**, the pipeline goes back to the old one and is red. A push is live within **3 minutes** |
+| 9.3-lock-it-down | hard / 75 | 9.2, 4.7, 8.1 | 9.2's end, plain HTTP, every pod reaches every pod, `/actuator` and `/chaos` are open to everybody | NetworkPolicies in `acme/infra`: default deny in both namespaces, then only the ways of the README's drawing. A CA in `~/ca`, HTTPS for `shop.test` with its certificate, the server's key encrypted in `acme/shop`; from outside only the page `/` itself and everything under `/api` |
+| 9.4-wake-me-up | hard / 60 | 9.3, 7.6 | 9.3's end. `monitoring.tf` runs Prometheus and Alertmanager with almost empty configuration files; the pager runs on the VM | Scrape every shop pod; alerts "shop is gone" and "more than 5 % errors in the last 30 seconds", each true for 15 seconds first, with 7.6's group times; at the pager within 90 seconds, resolved within 90 seconds, no page for a hiccup; the network ways this needs, and no more |
+| 9.5-rebuild-from-git (B) | boss / 90 | 9.1–9.4 | "The cluster is gone": a new, empty cluster. Left are both repositories, the state, last night's database backup, and on this VM what is never in Git: `~/.config/infra.env`, the age key, `~/ca`. Four joints are broken (below) | Bring everything back, from the backup too; make sure that next time Git is enough; write `~/runbook.md` |
 
-All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (target below 4 minutes, D80).
+All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (5 minutes when solved, D80).
+
+**Quota of `shop`** (the spike's question d confirms it): `limits.memory` 2560 Mi, `requests.memory` 2 Gi, 10 pods; defaults for a
+container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pods of 512 Mi for a moment (two, one more in a
+rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
+
+**How a check asks "from the shop".** It never starts a pod with the shop's labels: the Service would send customers to it.
+It takes the network of a real pod from the VM (`devlab_k8s_pod_pid`, then `nsenter -n` with `curl` or `dig`). Names don't
+resolve there, so it uses addresses, and asks the cluster's DNS server directly.
+
+**"The internet" without internet.** The labs must work offline, so the check brings its own "outside": a network namespace
+on the VM with the address 203.0.113.1 (reserved for documentation) and a small listener on 443. Not just an extra address of the VM:
+there Docker's own listener already holds port 443 on every address. The second target is Gitea at
+`172.28.0.1:3000`. At the same moment a pod without any policy (in `default`) must reach both, or the line fails with an INFO that
+the test itself didn't work. The namespace goes away in the `trap`, and the next check removes a left-over one first.
 
 ### What each check verifies, and what must fail or pass
 **9.1**
@@ -189,75 +238,103 @@ All labs: VM `cap`. Setup 900 s, check 600 s as the hard limit (target below 4 m
   -detailed-exitcode` says 0; (2) the namespace `shop` has the same UID as in setup and `price-list` its random value
   (imported, not made again); (3) the state is in Gitea and encrypted (`encrypted_data`, no resource name readable);
   (4) while the check holds the state's lock, a plan is refused; (5) `deployer` can change Deployments in `shop`, and
-  can't in `kube-system`, can't change roles, quotas or NetworkPolicies, can't delete the namespace; (6) a pod without
-  limits gets them, and one over the quota is refused (server dry run); (7) **drift**: the check changes the quota by hand,
-  `plan` says 2, `apply` from the clone puts it back; (8) passphrase and logins are in no commit.
-- Must fail: namespace deleted and made again (2); made with `kubectl` and not in code (1, 7); state in a local
-  file (1, 3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); code not pushed (1).
+  can't in `kube-system`, can't change or delete the namespace, roles, quotas, NetworkPolicies or ServiceAccounts, can't use
+  `exec`; no other ServiceAccount in `shop` can do more; (6) by server dry run: a pod without limits gets them, one over the
+  quota is refused, and so are a privileged pod and one with a `hostPath` (pod security counts for every user, so for `deployer`
+  too); (7) **everything is in the code**: the namespaces, the quota, the LimitRange, the ServiceAccount, Role and
+  RoleBinding are in the state (`tofu show -json`, by kind and name, so `kubernetes_manifest` counts too); then **drift**:
+  the check changes the quota and deletes the LimitRange and the RoleBinding, `plan` says 2, `apply` from the clone brings
+  all back; (8) no value of `~/.config/infra.env` is in a commit.
+- An empty plan (1) alone proves little: it is also empty for code that knows nothing of the quota. Hence (7). The
+  ServiceAccount is only looked up, never deleted: its tokens would die with it.
+- The change of the quota must not end in a conflict: `kubernetes_manifest` applies on the server's side and refuses
+  fields that somebody else owns. So the check patches with the field manager it finds on the object. If question b
+  shows that this doesn't work, the check deletes the quota instead, and `ignore_changes` leaves the list below.
+- Must fail: namespace deleted and made again (2); something made with `kubectl` and not in code (7); state in a local
+  file (3); `ignore_changes` on the quota (7); `cluster-admin` or `edit` for `deployer` (5); no pod-security label
+  (6); code not pushed (1); a passphrase written into the code (8).
 - Must pass: one file or many, a module of their own, `for_each`, an `import` block or `tofu import`, variables with
   defaults, `kubernetes_manifest`, more resources than asked, `key_provider` in code or in `TF_ENCRYPTION`.
-- Clean-up: the old quota is saved on disk before the change and put back (`trap`, and the next check first); the
+- Clean-up: quota, LimitRange and RoleBinding are saved on disk before the change and put back (`trap`, and the next check first); the
   check's lock has its own ID, and the next check removes a lock with that ID only.
 
 **9.2**
 - Verifies: newest `main` run green, two replicas with that commit's image, orders survive a new database
   pod; the password is in no commit, image or log, and the encrypted file opens for the pipeline's key and the
-  teammate's. Then the check's own commits: (a) a new page `/api/devlab-check/<random>` is live within 5 minutes and no
-  request failed meanwhile; (b) a failing test, (c) an old base image: red, nothing new in the registry, the running
-  version untouched; (d) a version that starts but never gets ready: red, **the old version answers all the time**, and
-  the Deployment is back on the old image; (e) the pipeline's login is `deployer`, not an administrator.
-  (b) and (c) are pushed one after the other while (d) is prepared; if the total passes 4 minutes, (b) goes
-  (5.7 already tests it) and the tutorial keeps it.
+  teammate's. Then the check's own commits, one after the other (there is one runner): (a) a new page
+  `/api/devlab-check/<random>` is live within 3 minutes and no request failed meanwhile; (c) an image with an old
+  package: red, nothing new in the registry, the running version untouched; (d) a version that starts but never gets
+  ready: red, **the old version answers all the time**, and the Deployment is back on the old image; (e) the pipeline's
+  login is `deployer`, not an administrator. If (a) fails, (c) and (d) are skipped.
+- **Cut for time:** (b), a commit with a failing test. 5.7 checks exactly that, setup gives the test job, and the
+  tutorial shows it. A pipeline that ignores its tests therefore passes 9.2; the README asks for it, the check doesn't see it.
+- **How (c) gets its hole.** An Alpine base under an Ubuntu-style Dockerfile wouldn't build, and the run would be red without
+  any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
+  lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`, or `/lib/apk/db/installed`), as 8.5's
+  third commit does. The package is chosen so that its worst fixable finding is HIGH, not CRITICAL (question g). First the
+  check itself builds this Dockerfile and scans the image: if it doesn't build or shows no such finding, the line fails with
+  an INFO that says so, and nothing is pushed.
 - Must fail: `rollout status || true` (d); a scan after the push, without `--exit-code`, or CRITICAL only (c); a
-  tag `latest` with `imagePullPolicy: IfNotPresent` (a); applied by hand (a); `sops decrypt` into the log; one replica
-  or `Recreate` (a, d); the admin's kubeconfig as the secret (e).
+  tag `latest` with `imagePullPolicy: IfNotPresent` (a); applied by hand (a); `sops decrypt` into the log; `Recreate`
+  (a, d); one replica (only the line "two replicas": Kubernetes' default rollout has no gap with one either); the
+  admin's kubeconfig as the secret (e).
 - Must pass: `rollout undo`, or applying the old commit again; one job or five; `kubectl set image` or a rendered
   manifest; a Dockerfile that builds in a stage, as long as the tests ran; a newer clean base image; Kustomize.
 - Clean-up: `hello-repo.sh`'s machinery (D78): main goes back while the workflows are off, then the Deployment as it was
   saved, then the check's images. Until all is back, the state stays on disk.
 
 **9.3**
-- Verifies, with the check's own throwaway pods: (1) from a pod in `default` and one in `shop` without the shop's
-  label: no answer from shop or PostgreSQL; the same for a listener the check starts in `monitoring`; (2) from the shop's pod: PostgreSQL yes, the internet, the
-  Kubernetes API and `ci:3000` no; (3) after new shop pods the shop is ready again (DNS and database are allowed);
-  (4) `https://shop.test/api/products` with the CA only: 200, right name, at least 30 days left; (5) over plain HTTP no
+- Verifies: (1) from the check's own pods in `default` and in `shop` (without the shop's label): no answer from shop or
+  PostgreSQL; the same for a listener the check starts in `monitoring`; that pod gets nowhere out either; (2) from the
+  network of a real shop pod: PostgreSQL and DNS yes; the "outside" on 443, Gitea and the Kubernetes API no; (3) after
+  new shop pods the shop is ready again;
+  (4) `https://shop.test/api/products` with `--cacert ~/ca/ca.crt` only: 200, right name, at least 30 days left, signed by
+  this CA and not the CA itself; (5) over plain HTTP no
   product comes back; (6) `/actuator/prometheus` and `/chaos`, also written as `//actuator` or `/api/../actuator`, not
-  from outside; (7) the check deletes the policies, `tofu apply` from a fresh clone brings the same walls back; (8) the
+  from outside (an Ingress path `/` of the type `Prefix` opens everything; it takes `Exact`); (7) the check deletes the policies, `tofu apply` from a fresh clone brings the same walls back; (8) the
   certificate's and the CA's private keys are in no commit or log in plain.
 - Every "no answer" has a counterpart that must answer at the same moment, so a dead shop passes nothing. The check
   waits up to 30 s for a new policy to take effect.
 - Must fail: ingress only (2); `0.0.0.0/0` for port 443 (2); policies made with `kubectl` (7); a self-signed certificate
-  without the CA, or Traefik's default one (4); `podSelector: {}` as the allowed source (1); the policy without DNS (3).
+  without the CA, or Traefik's default one (4); `podSelector: {}` as the allowed source (1); the policy without DNS (3);
+  a rule for the whole VM instead of address and port (2); path `/` as `Prefix` (6).
 - Must pass: a redirect or a 404 on HTTP; policies by pod label or by namespace name; one policy or ten; Ingress,
   IngressRoute or Gateway API if it works; RSA or ECDSA; YAML in the infra repository through `kubernetes_manifest`.
 - Clean-up: pods by the check's label; policies saved before they are deleted, put back by `kubectl` if `apply` fails.
 
 **9.4**
-- Verifies: (1) Prometheus has every shop pod as a target, asked through the API server; after a new pod too;
-  (2) the rules with `promtool` and made-up series, as in 7.6: silent for a 20-second hiccup; (3) **real errors**: the check
-  switches on 50 % errors in one pod and sends requests: a page within 2 minutes, then "resolved" within 2 minutes after it
-  stops; (4) **the shop scaled to 0**: a page; (5) 9.3's walls still stand (a short version of its probes); (6) plan says
-  "No changes". (3) and (4) overlap (4 starts when 3's page has come), so the check stays below 4 minutes.
+- Verifies: (1) Prometheus has every shop pod as a target, asked through the API server; after (4), the new pods too;
+  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: silent for a 10-second hiccup;
+  (3) **real errors**: the check switches on 50 % errors in one pod and sends requests: a page within 90 s, then "resolved"
+  within 90 s after it stops; (4) **the shop scaled to 0**: a page within 90 s; (5) 9.3's walls still stand (a short version of its
+  probes), and monitoring has **no more ways than it needs**: from the network of the Prometheus pod only the shop's port,
+  DNS, Alertmanager, and from Alertmanager's only DNS and the pager's port; the "outside", Gitea (same address as the
+  pager, other port), PostgreSQL and the Kubernetes API don't answer. The API server is allowed for Prometheus only if
+  its configuration uses Kubernetes discovery; (6) plan says "No changes".
+- (4) starts only after "resolved" of (3) has arrived: without pods the errors end too, and the error alert would resolve
+  by itself, whatever the rules say.
 - The trap worth knowing: when all pods are gone, the target is gone too, and `up == 0` never fires; it needs
   `absent(...)`. The tutorial shows `absent` on another example.
-- Must fail: only `up == 0` (4); default deny taken away (5); `for: 10m` (3); `send_resolved: false` (3); an alert on
+- Must fail: only `up == 0` (4); default deny taken away, or `monitoring` with every way out (5); `for: 10m` (3); `send_resolved: false` (3); an alert on
   the count, not the share (2); scraping through the Service, which sees one pod at a time (1).
 - Must pass: other alert names, `job` labels, group times; `dns_sd` or Kubernetes discovery (needs its own small Role).
-- Clean-up: a systemd timer switches the errors off and the replicas back after 4 minutes, also when the check is
+- Clean-up: two systemd timers, each set just before its step: errors off after 4 minutes, replicas back after 3, also when the check is
   killed (as `devlab_mon_chaos`); the errors are in one pod's memory only.
 
 **9.5.** The four broken joints, each known from one of the labs before: (1) the state is still **locked** by a run
-that died; (2) the state describes a cluster that no longer exists; the learner has to understand the plan, not delete the
-state; (3) the pipeline's login is one of the old cluster; (4) the way Prometheus → shop had only been made by hand, so
+that died; (2) the state describes a cluster that no longer exists: the plan wants to make everything again, and that is right
+here. The README advises against deleting the state, but the check judges the result: a new state is fine if it is in
+Gitea, encrypted, and the plan is empty; (3) the pipeline's login is one of the old cluster; (4) the way Prometheus → shop had only been made by hand, so
 after the rebuild everything looks fine and **no alert would ever come**.
 - Verifies: (1) the orders of the backup (random numbers from setup) over HTTPS; (2) plan "No changes" from a fresh
   clone, Git holds the way that was missing (deleted and applied again); (3) **end to end**: a commit of the check is live
-  over HTTPS; then errors → page → resolved, against that new version; (4) short versions of 9.2 (e) and 9.3 (1), (2),
+  over HTTPS within 3 minutes (the walls are probed meanwhile, before its rollout starts); then errors → page → resolved, against that new version; (4) short versions of 9.2 (e) and 9.3 (1), (2),
   (5); (5) all secrets still encrypted; (6) `runbook.md` isn't empty (not graded, as 7.7).
 - Must fail: walls taken away to get it running; the missing way only by `kubectl`; an empty database; the
   administrator's login in the pipeline; a new local state.
-- Must pass: a new state after a clean import; `-refresh-only` first or a plain `apply`; the database restored before or
-  after the shop starts.
+- Not repeated here, to stay in the time: 9.2's (c) and (d), 9.4's scaling to 0.
+- Must pass: the old state, or a new one in Gitea; `-refresh-only` first or a plain `apply`; the database restored before or
+  after the shop starts; the old CA and certificate, or new ones in `~/ca`.
 - Clean-up: as 9.2 and 9.4.
 
 ### Hints and tutorials
@@ -266,7 +343,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
 | Lab | Tutorial (in a namespace or folder of its own, with another example than the task) |
 |---|---|
-| 9.1 | Why code instead of commands; provider, resource, `init`, `plan` (reading `+ ~ - -/+`), `apply`; change something by hand and see **drift**; variables, outputs; the state: what is in it, why it is a secret, why it needs a lock; two terminals and a lock; `import`; `destroy`; the lock file; OpenTofu and Terraform; what is different in a real cloud. About 14 steps, 35 minutes |
+| 9.1 | Why code instead of commands; provider, resource, `init`, `plan` (reading `+ ~ - -/+`), `apply`; change something by hand and see **drift**; variables, outputs; the state: what is in it, why it is a secret, why it needs a lock; two terminals and a lock; `import`, and taking the `import` block out afterwards; `destroy`; the lock file; OpenTofu and Terraform; what is different in a real cloud. About 14 steps, 35 minutes |
 | 9.2 | A pipeline as a chain of gates; `kubectl auth can-i`; a login with an end date; `rollout status` and its exit code; `rollout undo`, and why it doesn't undo a database change; scanning only the system packages |
 | 9.3 | "No policy" means "everything is allowed"; the first default deny breaks DNS; one way at a time; testing from a throwaway pod; what a certificate promises; a CA in three `openssl` commands; TLS in an Ingress |
 | 9.4 | Finding targets in a cluster; `absent`; share, not count; the way of an alert through three network rules; why nobody hears a broken alarm |
@@ -278,44 +355,50 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 - create: `vm-lib/tofu.sh` — OpenTofu, provider mirror, `tofu.rc`, self-test; its own file, so Module 6 can use it
 - create: `vm-lib/capstone.sh` — provision and reset of `cap`; the end state of each lab (`devlab_cap_with_infra`,
   `…_pipeline`, `…_walls`, `…_alerts`); check helpers
-- change: `vm-lib/hello-repo.sh` (settings, D78), `vm-lib/k8s.sh` (`DEVLAB_K8S_HTTPS`), `vm-lib/gitea.sh` (Go only where
+- change: `vm-lib/hello-repo.sh` (settings, D78), `vm-lib/k8s.sh` (`DEVLAB_K8S_HTTPS`; keep the Temurin image in Docker), `vm-lib/gitea.sh` (Go only where
   wanted), `vm-lib/sec.sh` (Maven cache with tests, if asked for), `vm-lib/mon.sh` (the pager's address); each default
   is today's behaviour
 - change: `labs/course.yaml` (`id: 9`, `dir: 09-capstone`, `{ en: "Capstone", uz: "Yakuniy loyiha" }`; in step 5),
-  `.github/scripts/labs-e2e-modules.py` (owner 9 for the new files and for every helper `cap` sources)
+  `.github/scripts/labs-e2e-modules.py` (already in step 2: owner 9 for `vms/cap*.yaml`, `tofu.sh`, `capstone.sh`, and
+  added to every owned helper they use: `k8s.sh`, `guard.sh`, `gitea.sh`, `hello-repo.sh`, `sectools.sh`, `sec.sh`, `mon.sh`)
 - change: `README.md`, `docs/releases/v0.8.0.md`, `project.md`
-- only if D80 asks for it: `MultipassProvider.java`, `LabCycleVmTest.java`
+- only if D80 asks for it: `MultipassProvider.java`, `JobController.java`, `LabCycleVmTest.java`
 
 ## Steps (one PR each, in order)
 1. **project.md and this plan** (architect). *Done when:* the docs PR is merged.
 2. **Spike: `cap`** (lab-author; security-reviewer for the downloads). `vms/cap*.yaml`, `tofu.sh`, `capstone.sh`
-   (provision, reset), the settings in `k8s.sh`, `gitea.sh`, `sec.sh`, `mon.sh`. Results are written into this plan.
+   (provision, reset), the settings in `k8s.sh`, `gitea.sh`, `sec.sh`, `mon.sh`, and the owners in
+   `labs-e2e-modules.py`: a `capstone.sh` without an owner that uses `gitea.sh` fails that script's self-test. Module 9 has no
+   lab until step 5, so **CI doesn't test `cap` in steps 2 to 4**; it is only tested locally, and the PRs say so. (The
+   changed shared helpers do run the jobs of their other modules.) Results are written into this plan, below the table.
 
    | | Question | Stop, or fallback |
    |---|---|---|
    | a | Gitea 28.4.0's state registry: save, read, lock, refuse a second lock, `force-unlock`, with encrypted state; a login that may do only this | doesn't work → `kubernetes` backend in `default` (D72) |
-   | b | `tofu init/plan/apply` with the VM's internet cut; does `tofu` try to connect anywhere (`strace`)? Is the lock file from the mirror accepted with `-lockfile=readonly`? Can the passphrase be a variable? | tries to go out → block it for the `tofu` commands (no proxy, no DNS name of a registry) and write down what it asked for; if it then doesn't work: only the `kubernetes` provider unpacked by hand (`-plugin-dir`) |
-   | c | Do NetworkPolicies work in this one-node k3d cluster, both directions, also pod to pod on the same node? How long until a new one counts? Do probes and Traefik still get through? | not enforced → another policy controller for k3s, pinned; if that fails too, 9.3 is put off, the other labs go on without its walls, and it is written down for the owner |
-   | d | Memory: everything of the budget at once, sampled every second for one pipeline and one rollout | below 400 MB available, or any OOM kill → one replica plus a surge; still too little → 5 GB and a note for 8 GB computers |
+   | b | `tofu init/plan/apply` with the VM's internet cut; does `tofu` try to connect anywhere (`strace`)? Is the lock file from the mirror accepted with `-lockfile=readonly`? Can the passphrase be a variable (`TF_VAR_state_passphrase`)? A field of a `kubernetes_manifest` object changed by `kubectl patch` with its own field manager: does `plan` see it and `apply` repair it without a conflict? An `import` block left in the code: does `apply` still work on an empty cluster, as in 9.5 (OpenTofu's page doesn't say)? | tries to go out → block it for the `tofu` commands (no proxy, no DNS name of a registry) and write down what it asked for; if it then doesn't work: only the `kubernetes` provider unpacked by hand (`-plugin-dir`). Conflict → 9.1's check deletes the quota instead. Import block fails → the reference code has none left, and 9.1's README says to take it out |
+   | c | Do NetworkPolicies work in this one-node k3d cluster, both directions, also pod to pod on the same node? Also from a pod to the API server (by its Service address and by the node's) and to the VM's gateway `172.28.0.1`, by port? How long until a new one counts? Do probes and Traefik still get through? Does the check's "outside" work (a network namespace with 203.0.113.1:443: reached from a pod without policies, not from one with them)? | not enforced → another policy controller for k3s, pinned; if that fails too, 9.3 is put off, the other labs go on without its walls, and it is written down for the owner. Only the API server or the gateway not filtered → those probes go, and the README says what the walls don't cover |
+   | d | Memory: everything of the budget at once, sampled every second for one pipeline and one rollout. Is the quota of `shop` wide enough for that? | below 400 MB available, or any OOM kill → one replica plus a surge; still too little → 5 GB and a note for 8 GB computers |
    | e | First boot: seconds and bytes on `cap`; disk | over 20 min → pull Trivy's database and the images at the same time as the Maven build; then D80 (a) |
-   | f | Shop with tests: offline as `gitea-runner`, time and memory; push → live | over 3 min → `-DskipTests` in the image job, tests once |
-   | g | Trivy `--pkg-types os` on the shop image, offline: no Java database wanted? Is `eclipse-temurin:21-jre-noble` free of fixable HIGH/CRITICAL in the pinned database? The old base image isn't? | findings in the base → a newer pin or its Alpine variant |
-   | h | Pods → the pager on the VM: which address, and can a policy name it? Page and "resolved" times | — |
+   | f | Shop with tests: offline as `gitea-runner`, time and memory; `docker build` offline from the Temurin image in Docker; push → live (budget 90 s); a version that never gets ready: red and back (budget 110 s) | live over 2 min → `-DskipTests` in the image job, tests once |
+   | g | Trivy `--pkg-types os` on the shop image, offline: no Java database wanted? Is `eclipse-temurin:21-jre-noble` free of fixable HIGH/CRITICAL in the pinned database? Which installed package, set to an older version in `/var/lib/dpkg/status`, gives a fixable HIGH and no fixable CRITICAL (Ubuntu's own ratings count, and it gives HIGH rarely)? Does the image still build with that line? | findings in the base → a newer pin or its Alpine variant. No such package → an old `21-jre-noble` image by digest (~100 MB more), the best one found by scanning, CRITICAL accepted if there is no other; 9.2 then can't tell a CRITICAL-only gate, and 8.5 stays the place for it |
+   | h | Pods → the pager on `172.28.0.1:9095`: is it there after a reboot (Docker first), and can't the computer or another VM reach it? Page and "resolved" times (budget 45 s each) | over 90 s → shorter windows in the task |
    | i | Port 443 through k3d; the cluster made again takes how long; does a `kubectl create token` of 30 days live 30 days? | — |
-   | j | A test check that sleeps 4 and 6 minutes, started in Chrome, Edge and Firefox and with the CLI: does the answer arrive? | not after 4 → shorter checks; 9.5's in two parts; D80 (b) only as a written proposal |
-   | k | `mirror.gcr.io` has both digests of Prometheus and Alertmanager; arm64 images exist | no mirror → Docker Hub only, noted as a risk |
+   | j | A test check that sleeps 5 and 8 minutes, started in Chrome, Edge and Firefox and with the CLI: does the answer arrive? | not after 8 → waits cut to what arrives; not after 5 → 9.2 loses (c), 9.5 its errors part, 9.4 its scaling to 0 (`promtool` tests that rule), and 4.6 has the same problem today: written down as a bug; a check as a Job only as a written proposal |
+   | k | The arm64 images of Prometheus and Alertmanager exist under the pinned digests (that `mirror.gcr.io` serves both digests, and the SHA-256 of OpenTofu and the provider, were checked in the review of this plan) | — |
    | l | Restart of the VM, restore of `clean`, a reset on a used VM: all back, also with a new address; guard 200/403 | — |
 
 3. **`hello-repo.sh` with settings** (lab-author; security-reviewer looks at the clean-up; code-reviewer). No change for
    `acme/hello`. *Done when:* Module 5 and Module 8 jobs are green, and their killed-check tests were repeated on 5.7 and 8.7.
 4. **Pager, chaos and policy probes for checks** in `capstone.sh` (lab-author), with a killed-check test for each.
-5. **Lab 9.1** + `course.yaml` + owners.
+5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
 6. **Lab 9.2** (security-reviewer: the login, the secrets).
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
-10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5, through the part list
-    that Module 8's split uses.
+10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
+    step has to build it: Module 8 stayed in one job (52 min 31 s with all eight labs), so neither
+    `labs-e2e-modules.py` nor the workflow can split a module today. It needs a list of labs per part in the matrix, a
+    self-test that every lab is in exactly one part, and a report name per part.
 11. **Prepare v0.8.0** (release-engineer; security-reviewer: everything since v0.7.0): notes, README (seven modules
     and the Capstone), 9.2 and 9.5 by hand with the packaged app on Windows. **No tag without the owner's yes.**
 
@@ -340,8 +423,10 @@ Close to D42's 60 minutes, so step 10 is likely; far from the job limit of 120. 
 ## Tests (for `tester`)
 - Per lab: the lines "Verifies", "Must fail", "Must pass" and "Clean-up" above are the test list. Each wrong
   solution fails its own lines and no other; an INFO names the reason.
-- Kill the check (`kill -KILL`) while main holds its commit, while policies are deleted, while errors are on and while
-  the state is locked. The next check passes, and `main`, policies, replicas, lock and registry are as before.
+- Kill the check (`kill -KILL`) while main holds its commit, while policies, quota or RoleBinding are deleted, while errors
+  are on, while the shop is scaled to 0, while the check's "outside" exists and while the state is locked. The next check
+  passes, and `main`, policies, replicas, lock, network namespaces and registry are as before.
+- Time each check against D80's table, solved and at the start, and write the numbers into the plan.
 - Learner's work after a killed check (new commits on top) isn't lost.
 - `tofu.sh`: wrong SHA-256 of the binary and of the zip refused; a second install does nothing; self-test without internet.
 - Defaults: a `k8s`, `ci`, `sec` and `mon` made from this branch behave as before (`k8s` publishes no 443).
@@ -364,8 +449,8 @@ itself isn't planned here; that it is simulated locally and free is the owner's 
 6. **The registry of Terraform** may, by its terms, serve only Terraform (secondary sources; the terms themselves couldn't be
    read). devlab never contacts it: OpenTofu's own provider builds come from GitHub.
 7. **arm64** isn't tried on real hardware (D25). All pins have arm64 builds.
-8. **Prometheus images** are on Docker Hub (and quay.io with other digests); without the mirror a slow Docker Hub can
-   fail the first boot, as in M11.
+8. **Prometheus images** are on Docker Hub (and quay.io with other digests). `mirror.gcr.io` serves the pinned digests
+   today; if one drops out there, a slow Docker Hub can fail the first boot, as in M11.
 9. **`acme/hello`'s helper** serves the pipeline labs of Modules 5 and 8; step 3 changes it. Hence its own PR and both modules' full jobs.
 
 ## Sources (read 2026-12-23)
