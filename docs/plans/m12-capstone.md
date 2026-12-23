@@ -254,8 +254,8 @@ container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pod
 rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
 
 **How a check asks "from the shop".** It never starts a pod with the shop's labels: the Service would send customers to it.
-It takes the network of a real pod from the VM (`devlab_k8s_pod_pid`, then `nsenter -n` with `curl` or `dig`). Names don't
-resolve there, so it uses addresses, and asks the cluster's DNS server directly.
+`devlab_cap_probes` goes into the network of a real pod from the VM and asks from there, whatever the pod's image has in
+it. It uses addresses, and asks the cluster's DNS server directly.
 
 **A new pod is open for about a second** before the walls reach it (question c), so a probe from a pod of the check waits 4 s
 after "Ready" and tries again before it says "open".
@@ -622,6 +622,26 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
    For 9.3 (1): `podSelector: {}` as the allowed source shows only from a pod in `shop` with the label `dev.devlab/free=1`, after
    `devlab_cap_free_out shop`. For 9.4 and 9.5: call `devlab_cap_quiet` before each fault, or an old alert's page may come in between.
+
+   After the review of PR 107 (**written in 9.3's branch, not run in a VM yet**; the results above are from before):
+   - Only messages to the pager's address `/page` count; a ticket wakes nobody. An error inside the reader is "can't be read", not "none".
+   - A half-built "outside" is taken down again, and the probe asks first whether the way to it is there: it never leaves the VM.
+   - A probe that can't enter a pod's network is "unknown"; before, some of these errors counted as "blocked".
+   - The extra policy of `devlab_cap_free_out` ends by itself after 10 minutes. All timers try up to six times.
+   - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
+   - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
+     until the next check, whose first step brings it back.
+   - *Open question:* does `kubectl create --raw` follow a redirect that the learner's pod answers? A test is ready. If so, the call goes
+     straight from the node to the pod instead.
+
+   For the authors of 9.4 and 9.5:
+   - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
+     middle of a check, click Check again.
+   - `devlab_cap_quiet` sees only alerts that have reached the pager. So 9.4 (4) looks at the name of what rang and at (3)'s
+     alert: a late error alert is no "shop is gone".
+   - No probe pod with the shop's label while the check waits for a page: Prometheus may take it for a shop that is down.
+   - 9.5 pushes commits too: it passes `devlab_hello_check_trap` a cleanup of its own that calls both `devlab_hello_check_cleanup` and
+     `devlab_cap_check_back`.
 
    **Not tested:** HTTPS with the learner's own certificate (9.3), the helpers inside a real check of 9.3 to 9.5 and their whole time, Prometheus
    with Kubernetes discovery, Module 7's own VM with the changed pager, restart of the VM in the middle of a fault, arm64, CI.
