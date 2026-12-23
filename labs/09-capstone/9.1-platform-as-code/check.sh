@@ -189,7 +189,7 @@ if [ "$INIT" != yes ]; then
   info "tofu init didn't work in the clone."
   reason init
 elif [ "$PLAN" = 2 ]; then
-  info "In the clone, tofu wants: $(sed -nE 's/^Plan: //p' "$PRIVATE/plan" | head -n 1 | printable) $(sed -nE 's/^ *# (.* (will|must) be .*)/\1/p' "$PRIVATE/plan" | head -n 4 | paste -sd ';' - | printable)"
+  info "In the clone, tofu wants: $(sed -nE 's/^Plan: //p' "$PRIVATE/plan" | head -n 1 | printable) $(sed -nE 's/^ *# (.* (will|must) be .*)/\1/p' "$PRIVATE/plan" | head -n 4 | paste -sd ';' - | sed 's/;/; /g' | printable)"
   if [ "$HTTP" != yes ]; then info "The code on main has no backend \"http\": every clone starts with an empty state of its own."; fi
   unpushed
 elif [ "$PLAN" != 0 ]; then
@@ -240,7 +240,7 @@ if [ -n "$REFUSED" ] && { [ "$REFUSED" = yes ] || [[ "$PLAN" = [02] ]]; }; then
   if [ "$REFUSED" != yes ]; then
     info "The check took the lock in Gitea and started your code. The backend needs lock_address, unlock_address, lock_method and unlock_method."
   fi
-else
+elif [ -n "$LOCKED" ]; then
   info "Not tested yet: the lock. That needs a clone in which tofu init and tofu plan work, with the state in Gitea."
 fi
 
@@ -257,6 +257,14 @@ ask() {
     timeout 40 kubectl create -f - -o json 2>/dev/null |
     jq -r '(.items? // [.])[] | .spec.resourceAttributes as $a
       | "\(if .status.allowed then "yes" else "no" end) \($a.verb) \($a.resource)\(if ($a.subresource // "") != "" then "/" + $a.subresource else "" end) \($a.namespace // "all namespaces")"'
+}
+# rights <number>: from such answers, one part for each kind: "services in shop (get, list)"; <number> of
+# them at most.
+rights() {
+  awk '{ key = $3 " in " substr($0, length($1 $2 $3) + 4); if (!(key in verbs)) order[++n] = key
+      verbs[key] = verbs[key] (verbs[key] ? ", " : "") $2 }
+    END { for (i = 1; i <= n && i <= max; i++) printf "%s%s (%s)", (i > 1 ? "; " : ""), order[i], verbs[order[i]]
+      if (n > max) printf "; and %d more", n - max }' max="$1" -
 }
 {
   while read -r group what; do
@@ -311,17 +319,17 @@ NOT
 if kubectl -n shop get serviceaccount deployer >/dev/null 2>&1; then
   ask deployer "$PRIVATE/job" >"$PRIVATE/job-answers"
   export MISSING TOO_MUCH="" ASKED=yes
-  MISSING=$(grep '^no ' "$PRIVATE/job-answers" | cut -d' ' -f2-3 | head -n 5 | paste -sd ',' - | sed 's/,/, /g')
+  MISSING=$(grep '^no ' "$PRIVATE/job-answers" | rights 4)
   [ "$(wc -l <"$PRIVATE/job-answers")" = "$(wc -l <"$PRIVATE/job")" ] || ASKED=no
   for account in $(kubectl -n shop get serviceaccounts -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | head -n 20); do
     ask "$account" "$PRIVATE/not" >"$PRIVATE/not-answers"
     [ "$(wc -l <"$PRIVATE/not-answers")" = "$(wc -l <"$PRIVATE/not")" ] || ASKED=no
-    more=$(grep '^yes ' "$PRIVATE/not-answers" | cut -d' ' -f2- | sed -E 's/ ([^ ]*( namespaces)?)$/ in \1/' | head -n 4 | paste -sd ',' - | sed 's/,/, /g')
+    more=$(grep '^yes ' "$PRIVATE/not-answers" | rights 4)
     if [ -n "$more" ]; then TOO_MUCH="$TOO_MUCH$account may: $more. "; fi
   done
   check "deployer can do its job in shop" 'test "$ASKED" = yes && test -z "$MISSING"'
   if [ -n "$MISSING" ]; then
-    info "deployer may not: $MISSING (these are the first ones). kubectl api-resources shows the API group of each kind."
+    info "deployer may not: $MISSING. kubectl api-resources shows the API group of each kind."
   fi
   check "deployer can do nothing else, and no other ServiceAccount in shop can do more" 'test "$ASKED" = yes && test -z "$TOO_MUCH"'
   if [ -n "$TOO_MUCH" ]; then
@@ -398,9 +406,11 @@ if [ "$KNOWN" = yes ]; then
   # What there must be, and everything of these kinds that is in shop, with the role a binding points to.
   {
     printf '%s\n' "namespace - shop" "namespace - monitoring" "serviceaccount shop deployer"
+    # Not the ready-made ClusterRoles of Kubernetes: they are nobody's code.
     kubectl -n shop get resourcequotas,limitranges,roles,rolebindings,serviceaccounts -o json 2>/dev/null | jq -r '.items[]
       | select(.kind != "ServiceAccount" or .metadata.name != "default") | "\(.kind | ascii_downcase) shop \(.metadata.name)",
-      (select(.kind == "RoleBinding") | .roleRef | if .kind == "ClusterRole" then "clusterrole - \(.name)" else "role shop \(.name)" end)'
+      (select(.kind == "RoleBinding") | .roleRef | if .kind == "ClusterRole" then "clusterrole - \(.name)" else "role shop \(.name)" end)' |
+      grep -vxFf <(kubectl get clusterroles -l kubernetes.io/bootstrapping -o jsonpath='{range .items[*]}clusterrole - {.metadata.name}{"\n"}{end}' 2>/dev/null)
   } | sort -u >"$PRIVATE/needed"
   for kind in resourcequota limitrange rolebinding; do
     grep -q "^$kind " "$PRIVATE/needed" || echo "$kind shop ?" >>"$PRIVATE/needed"

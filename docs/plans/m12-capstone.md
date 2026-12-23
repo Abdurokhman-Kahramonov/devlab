@@ -169,7 +169,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
-| 9.1 | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
+| 9.1 (measured: 18 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
@@ -270,7 +270,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 **9.1**
 - Verifies: (1) from a **fresh clone** of `main` in an empty folder, `init -lockfile=readonly` works and `plan
   -detailed-exitcode` says 0; (2) the namespace `shop` has the same UID as in setup and `price-list` its random value
-  (imported, not made again); (3) the state is in Gitea and encrypted (`encrypted_data`, no resource name readable);
+  (imported, not made again); (3) the state is in Gitea, and every stored version of it is encrypted (`encrypted_data`, no `resources`);
   (4) while the check holds the state's lock, a plan is refused; (5) `deployer` can change Deployments in `shop`, and
   can't in `kube-system`, can't change or delete the namespace, roles, quotas, NetworkPolicies or ServiceAccounts, can't use
   `exec`; no other ServiceAccount in `shop` can do more; (6) by server dry run: a pod without limits gets them, one over the
@@ -278,7 +278,8 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
   too); (7) **everything is in the code**: the namespaces, the quota, the LimitRange, the ServiceAccount, Role and
   RoleBinding are in the state (`tofu show -json`, by kind and name, so `kubernetes_manifest` counts too); then **drift**:
   the check changes the quota and deletes the LimitRange and the RoleBinding, `plan` says 2, `apply` from the clone brings
-  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be).
+  all back; (8) neither the token nor the passphrase of `~/.config/infra.env` is in a commit (the user name `learner` may be), and with a
+  wrong passphrase the code can't open the state (else another one is written in the code).
 - An empty plan (1) alone proves little: it is also empty for code that knows nothing of the quota. Hence (7). The
   ServiceAccount is only looked up, never deleted: its tokens would die with it.
 - The change of the quota must not end in a conflict: `kubernetes_manifest` applies on the server's side and refuses
@@ -570,6 +571,38 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    (5.1 and 5.3, which publish through it, passed one cycle each. 5.1's second solve ends with an error, with the old code too.)
 4. **Pager, chaos and policy probes for checks** in `capstone.sh` (lab-author), with a killed-check test for each.
 5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
+
+   **Results** (2026-12-23, VM `spike-cap`, Windows 11, HCS; scripts as root over SSH, the learner's part as `learner`):
+
+   | What | Result |
+   |---|---|
+   | setup | 11 and 14 s on `clean` (14 s with the internet cut), 70 to 83 s on a used VM (new cluster) |
+   | check | solved 13 to 18 s (budget 70), at the start 3 s; right after a restart of the VM 40 s, with the wait for the cluster |
+   | solve | 5 to 6 s |
+   | full cycle, internet cut | start: 6 lines fail, 3 are "not tested yet"; solved: 12 of 12, twice; setup on the solved VM: fails again |
+   | tutorial | all 45 `run` commands in one terminal of `learner` after a fresh setup; afterwards the task is untouched |
+   | hint 3 | followed by a script, with the numbers of the README: passes |
+   | must fail | namespace made again, `kubectl` only, `ignore_changes`, `cluster-admin`, no pod-security label, code not pushed, passphrase or token in a commit (also an old one): 1 line each; local state 2; `edit` 2 (it also lacks Traefik's kinds) |
+   | also tried | another passphrase only in the code, open first versions of the state (pass again once deleted), no `lock_address`, a lock left by a killed `apply`, wrong numbers, rights for the ServiceAccount `default`, a second RoleBinding by hand, another provider version, a variable without a value, a wrong token: each fails, with its reason |
+   | must pass | a module of their own with `for_each`, an `import` block and defaults; `tofu import`; `kubernetes_manifest` with other names, more resources and the block still there (an INFO says so); `TF_ENCRYPTION`; a ClusterRole bound in `shop`; `acme` private; `2.5Gi`; the user name in the code |
+   | killed (`kill -KILL`) | with the lock, with the quota changed, with the objects deleted, during `apply` (whole group, and only the script): the next check passes, objects and `main` as before. When the learner has renamed the objects since, his stay. SIGTERM: all back at once |
+   | Traefik | `deployer` can publish `api@internal` (200), and a LoadBalancer gets a port of the node: hence the two zeros in the quota (D74) |
+
+   Decisions (on the owner's behalf 2026-12-23, for review):
+   - The check holds the state's lock while it works, and runs its own `tofu` with `-lock=false`: a killed check leaves only
+     a lock with a known ID. For its one `apply` it gives the lock back, because Gitea takes no new version while it is
+     locked. So for about two seconds a run of the learner's could write too; the README asks not to run `tofu` meanwhile.
+   - Names of the Role, the quota and so on are free; only `shop`, `monitoring`, `deployer` and the state's address are fixed.
+     Everything of these kinds in `shop` has to be in the code, except Kubernetes' ready-made ClusterRoles.
+   - Steps that need an earlier one print "Not tested yet" (INFO), not FAIL (D80).
+   - An `import` block left in the code is an INFO, not a FAIL: it works today, and the README asks to take it out.
+   - `solve.sh` uses the reference code of `capstone.sh`, so the check also tests what 9.2 to 9.5 start from.
+   - Traefik's own API stays reachable for `deployer`: it is read-only, and closing it means changing `k8s.sh` for this VM; 9.3 looks at it.
+   - Each check adds one version of the state in Gitea, with the same content.
+
+   Not tested: arm64; the lab in devlab's own pages and with the CLI; the whole `labs-e2e` job. The changes for the review of
+   step 2 were tested by resets of a used VM, not by a new first boot (only the reset, the messages and the order in
+   `devlab_tofu_install` changed).
 6. **Lab 9.2** (security-reviewer: the login, the secrets).
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
 8. **Lab 9.4.**
