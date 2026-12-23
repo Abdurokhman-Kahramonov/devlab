@@ -1841,9 +1841,10 @@ git switch -q main
 git pull -q
 tofu init -input=false -no-color >/dev/null
 # Sam's laptop is dead, so nobody works with the state any more.
-id=$({ tofu plan -input=false -no-color -lock-timeout=0s 2>&1 || true; } |
-  sed -nE 's/^[^A-Za-z]*ID: +([0-9a-f-]{36}).*/\1/p' | head -n 1)
-if [ -n "$id" ]; then tofu force-unlock -force "$id" >/dev/null; fi
+lock=$({ tofu plan -input=false -no-color -lock-timeout=0s 2>&1 || true; })
+id=$(sed -nE 's/^[^A-Za-z]*ID: +([0-9a-f-]{36}).*/\1/p' <<<"$lock" | head -n 1)
+# Only his: a lock of somebody else may belong to a program that still works.
+if [ -n "$id" ] && grep -q 'Who: *sam@sams-laptop' <<<"$lock"; then tofu force-unlock -force "$id" >/dev/null; fi
 cp "$1/network-monitoring.tf" .
 tofu apply -input=false -auto-approve -no-color | grep -E '^Apply complete'
 git add -A
@@ -1888,6 +1889,8 @@ cat >~/runbook.md <<'TEXT'
 # The cluster is gone: how to get everything back
 
 You need: ~/.config/infra.env, ~/secrets/pipeline.key, ~/ca, last night's file of ~/backup.
+Is this computer gone too? A copy of these is in the safe of the office; Nodira and Sam can open it.
+The repositories and the state are in Gitea, which has a backup of its own, in another house.
 
 1. A new, empty cluster. `kubectl get nodes` answers.
 2. `cd ~/infra`, `tofu plan`. Locked? Ask the owner of the lock; if nobody works any more: `tofu force-unlock <ID>`.
@@ -2848,13 +2851,15 @@ devlab_cap_login_rule_off() {
 } 9>&-
 
 # devlab_cap_login_refused <commit>: the login that the rule has refused, from the logs of this commit's runs; nothing if none was.
+# Anybody can print such a line. So it is no proof for deployer, whom the rule never refuses.
 devlab_cap_login_refused() {
   local run job
   for run in $(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs?head_sha=$1&limit=50" 2>/dev/null | jq -r '.workflow_runs[]?.id'); do
     for job in $(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs/$run/attempts/1/jobs" 2>/dev/null | jq -r '.jobs[]?.id'); do
       devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/jobs/$job/logs" 2>/dev/null | head -c 20000000
     done
-  done | grep -aoE 'devlab-check-login: [A-Za-z0-9:._@-]+' | head -n 1 | cut -d' ' -f2 | cut -c1-100
+  done | grep -aoE 'devlab-check-login: [A-Za-z0-9:._@-]+' | cut -d' ' -f2 |
+    grep -vxE '(system:serviceaccount:shop:)?deployer' | head -n 1 | cut -c1-100
 }
 
 # devlab_cap_by_hand <known> <folder>...: what is in the namespaces shop and monitoring but in no code, one per line:
@@ -2862,14 +2867,13 @@ devlab_cap_login_refused() {
 # folders: clones, in which YAML files and workflows name the rest. Not here: NetworkPolicies (a check deletes them, and
 # looks what comes back), pods, volumes, and what Kubernetes makes itself. Non-zero: no complete answer.
 devlab_cap_by_hand() {
-  local list
-  list=$(mktemp) || return 1
-  if ! timeout 40 kubectl --request-timeout=20s get -A -o json \
-    deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch,services,configmaps,secrets,serviceaccounts,resourcequotas,limitranges,roles.rbac.authorization.k8s.io,rolebindings.rbac.authorization.k8s.io,ingresses.networking.k8s.io,ingressroutes.traefik.io,middlewares.traefik.io >"$list" 2>/dev/null ||
-    ! timeout 20 kubectl --request-timeout=15s get clusterrolebindings.rbac.authorization.k8s.io -o json >"$list.cluster" 2>/dev/null; then
-    rm -f "$list" "$list.cluster"
-    return 1
-  fi
+  local list=$DEVLAB_CAP_PRIVATE/there
+  # Only names and owners are kept: the answer has all Secrets, also in an annotation of `kubectl apply`.
+  timeout 40 kubectl --request-timeout=20s get -A -o json \
+    deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch,services,configmaps,secrets,serviceaccounts,resourcequotas,limitranges,roles.rbac.authorization.k8s.io,rolebindings.rbac.authorization.k8s.io,ingresses.networking.k8s.io,ingressroutes.traefik.io,middlewares.traefik.io 2>/dev/null |
+    jq -c '{items: [.items[] | {kind, metadata: (.metadata | {name, namespace, labels, ownerReferences})}]}' >"$list" 2>/dev/null
+  [ "${PIPESTATUS[*]}" = "0 0" ] || return 1
+  timeout 20 kubectl --request-timeout=15s get clusterrolebindings.rbac.authorization.k8s.io -o json >"$list.cluster" 2>/dev/null || return 1
   timeout 30 python3 -I - "$list" "$list.cluster" "$DEVLAB_K8S_CHECK_LABEL" "$@" <<'PY' 2>/dev/null
 import json, os, re, sys
 import yaml
@@ -2895,18 +2899,20 @@ for folder in sys.argv[5:]:
         if ".git" in folders:
             folders.remove(".git")
         for name in files:
-            if not name.endswith((".yaml", ".yml")) or os.path.getsize(os.path.join(place, name)) > 5_000_000:
+            # A pipeline may call a script, or read JSON.
+            if not name.endswith((".yaml", ".yml", ".sh", ".json")) or os.path.getsize(os.path.join(place, name)) > 5_000_000:
                 continue
             with open(os.path.join(place, name), encoding="utf-8", errors="replace") as file:
                 text = file.read()
-            if "/workflows" in place:
-                words += text  # a pipeline may also make something with a command
+            # What is made by a command, or by Kustomize's generators, has no object of its own: its name counts.
+            if "/workflows" in place or name.endswith((".sh", ".json")) or name in ("kustomization.yaml", "kustomization.yml"):
+                words += "\n" + text
                 continue
             try:
                 for document in yaml.safe_load_all(text):
                     objects(document)
             except yaml.YAMLError:
-                words += text  # a template: its names count as they stand there
+                words += "\n" + text  # a template: its names count as they stand there
 
 
 def in_code(kind, space, name):
@@ -2929,12 +2935,47 @@ for one in items:
         print("%s %s in %s" % (kind, name, space))
 with open(cluster, encoding="utf-8") as file:
     items = json.load(file)["items"]
+
+def home(who):
+    """The namespace whose logins this subject means; groups of all logins count as shop."""
+    name = who.get("name") or ""
+    if who.get("kind") == "ServiceAccount":
+        return who.get("namespace")
+    parts = name.split(":")
+    if parts[:2] == ["system", "serviceaccounts"]:
+        return parts[2] if len(parts) > 2 else "shop"
+    if parts[:2] == ["system", "serviceaccount"]:
+        return parts[2] if len(parts) > 2 else None
+    return "shop" if name in ("system:authenticated", "system:unauthenticated") else None
+
+
 for one in items:
-    spaces = {who.get("namespace") for who in one.get("subjects") or []} & {"shop", "monitoring"}
+    # Kubernetes' own ones are for such groups too.
+    if (one["metadata"].get("labels") or {}).get("kubernetes.io/bootstrapping"):
+        continue
+    spaces = {home(who) for who in one.get("subjects") or []} & {"shop", "monitoring"}
     if spaces and not in_code("clusterrolebinding", "-", one["metadata"]["name"]):
-        print("ClusterRoleBinding %s for a login of %s" % (one["metadata"]["name"], sorted(spaces)[0]))
+        print("ClusterRoleBinding %s for logins of %s" % (one["metadata"]["name"], sorted(spaces)[0]))
 PY
-  local rc=$?
-  rm -f "$list" "$list.cluster"
-  return "$rc"
+} 9>&-
+
+# devlab_cap_may: which of these things logins may do, asked in one request and decided by the API server, so all
+# roles and groups count. On stdin, one per line: "<namespace>/<ServiceAccount> <verb> <resource[/sub]> <namespace or ->", or
+# "<login> * * -" for everything. Prints those that are allowed, in words. Non-zero: not every question was answered.
+devlab_cap_may() {
+  local questions=$DEVLAB_CAP_PRIVATE/questions answers=$DEVLAB_CAP_PRIVATE/may
+  cat >"$questions"
+  jq -Rn '{apiVersion: "v1", kind: "List", items: [inputs | split(" ") as [$who, $verb, $what, $ns]
+    | ($who | split("/")) as [$home, $account] | ($what | split("/")) as [$resource, $sub]
+    | {apiVersion: "authorization.k8s.io/v1", kind: "SubjectAccessReview", spec: {user: "system:serviceaccount:\($home):\($account)",
+        groups: ["system:serviceaccounts", "system:serviceaccounts:\($home)", "system:authenticated"],
+        resourceAttributes: {verb: $verb, resource: $resource, subresource: ($sub // ""), namespace: ($ns | if . == "-" then "" else . end),
+          group: ({deployments: "apps", networkpolicies: "networking.k8s.io", roles: "rbac.authorization.k8s.io", rolebindings: "rbac.authorization.k8s.io",
+            clusterrolebindings: "rbac.authorization.k8s.io", "*": "*"}[$resource] // "")}}}]}' "$questions" |
+    timeout 40 kubectl create -f - -o json 2>/dev/null |
+    jq -r '(.items? // [.])[] | .spec.resourceAttributes as $a | "\(.status.allowed) \(.spec.user | split(":") | "\(.[3]) of \(.[2])"): "
+      + (if $a.verb == "*" then "everything, everywhere" else "\($a.verb) \($a.resource)\($a.subresource // "" | if . == "" then . else "/" + . end) in "
+        + ($a.namespace // "" | if . == "" then "the whole cluster" else . end) end)' >"$answers" 2>/dev/null
+  sed -n 's/^true //p' "$answers"
+  [ "$(grep -cE '^(true|false) ' "$answers")" = "$(wc -l <"$questions")" ]
 } 9>&-

@@ -51,16 +51,18 @@ and OpenTofu no longer knows anything that it has built.
 **The walls and the secrets, as before**
 - Nobody reaches more than the drawings of lab 9.3 and 9.4 show, and the way of an alert is open: Prometheus → shop, Prometheus → Alertmanager,
   Alertmanager → pager.
-- The secrets in `acme/shop` are encrypted, and the pipeline's key and Nodira's key open them. No password, token or private key is in a commit.
+- The logins of the pipeline and of Prometheus and Alertmanager may do no more than before: no roles, no walls, no secrets of other namespaces.
+- The secrets in `acme/shop` are encrypted, and the pipeline's key and Nodira's key open them. No password, token, login or private key is in a commit.
 
 **The whole way**
 - The check pushes a commit: it is live over HTTPS within 3 minutes, and the pipeline works as `deployer`, not as administrator.
-- The check makes errors in this new version: the pager rings within 90 seconds. The errors end: within 90 seconds it hears "resolved".
+- The check makes errors in this new version: the pager rings within 90 seconds. (That it also hears "resolved" was
+  tested in lab 9.4.)
 
 **The runbook**
 - `~/runbook.md` isn't empty, and has no secrets in it. Nobody grades the text.
 
-(The check takes **about five minutes**. Push before you click Check, and run no `tofu` and no push while it works. It takes its commit
+(The check takes **about four minutes**. Push before you click Check, and run no `tofu` and no push while it works. It takes its commit
 back at the end. If it is stopped in the middle, the walls and the errors repair themselves after a few minutes, and the next check puts
 back the rest: click Check again.)
 
@@ -75,5 +77,9 @@ back the rest: click Check again.)
   had made by hand before lab 9.1. It was in no repository and in no backup. You don't have to bring it back.
 - The time from the accident until all works again is called **RTO** (recovery time objective, when it is a promise). How much data
   may be lost is the **RPO** (recovery point objective): with one backup every night, up to 24 hours. Look at the clock now, and again at the end.
+- **Everything is on one machine here**: Gitea, the state, the keys, the backup, the CA. That's fine for a lab, and wrong in real life: if the
+  machine is lost, all of it is lost together. Keys, passphrases and backups belong in a second place too, and two people know where.
+- **The backup is your customers' data**, and the file isn't encrypted. Protect it like the database. And play back only a file that you trust:
+  SQL that runs as the owner of the database can do anything in it.
 - A backup that nobody has ever played back is a hope. Today you know that this one works.
 - The login that you give the pipeline ends one day. Yours to decide when: `--duration`. An end date in the runbook helps the next one.

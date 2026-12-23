@@ -173,7 +173,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 (measured: 29 to 33, see step 7) | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, made-up numbers 10, probes and plan 40, errors → page 45, → resolved 45, scaled to 0 → page 50 (step 4: 34 and 40 measured), back up and in Prometheus 40 | 245 | 460 |
-| 9.5 | plan, state, orders, secrets 30, policies deleted and applied 25, then all walls probed 15, commit live 90, watched 5, errors → page 45, → resolved 45, clean-up with main back 45 | 300 | 510 |
+| 9.5 | plan, state, rights, orders, secrets 35, policies deleted and applied 25, commit live 90 (the walls are probed during its tests), watched 10, errors → page 45, clean-up with main back 20 | 225 | 430 |
 
 Measured in the spike for single steps: (a) live 40 s, (c) red 31 s, (d) red and back 92 s, page 30 s, resolved 30 s,
 "shop is gone" 30 s and 20 s back. So the budgets have room; the table stays until the real checks are timed.
@@ -380,7 +380,7 @@ after the rebuild everything looks green and **no error would ever ring** (corre
 - Verifies: (1) the orders of the backup (random numbers from setup) over HTTPS; (2) plan "No changes" from a fresh
   clone, Git holds the way that was missing (all policies deleted and applied again, and then the walls are probed), and nothing in `shop` and
   `monitoring` is there that no code makes; (3) **end to end**: a commit of the check is live
-  over HTTPS within 3 minutes; then errors → page → resolved, against that new version; (4) short versions of 9.2 (e) and 9.3 (1), (2),
+  over HTTPS within 3 minutes; then errors → page, against that new version ("resolved" is 9.4's); (4) short versions of 9.2 (e) and 9.3 (1), (2),
   (5); (5) all secrets still encrypted; (6) `runbook.md` isn't empty (not graded, as 7.7).
 - Must fail: walls taken away to get it running; the missing way, or a Service or Role, only by `kubectl`; an empty database; the
   administrator's login in the pipeline; a new local state.
@@ -938,32 +938,43 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *The backup* is SQL with `--clean --if-exists`, so it works before and after the shop has made its own empty tables.
    - *Joint 4, corrected:* Prometheus finds the pods but gets no answer. So "the shop is gone" rings although all is well, and real errors never do. Hint 1 asks
      for both.
-   - *Nothing made by hand:* a line of its own (`devlab_cap_by_hand`). Everything of 16 kinds in `shop` and `monitoring`, and ClusterRoleBindings for their logins, has to
-     be in the state, in a YAML file of `acme/shop`, or named in its workflow; or belong to something else, or come from Kubernetes. This closes 9.4's gap
+   - *Nothing made by hand:* a line of its own (`devlab_cap_by_hand`). Everything of 16 kinds in `shop` and `monitoring`, and ClusterRoleBindings for their logins (also for the groups of them), has to
+     be in the state, in a YAML file of `acme/shop`, or named in its workflow, a script, a JSON file or a `kustomization.yaml`; or belong to something else, or come from Kubernetes. This closes 9.4's gap
      with a Service or Role: a rebuild alone finds it only on the *next* rebuild. The ConfigMap `price-list` of 9.1 may be made again or not: it was in no
      repository and in no backup, and the README says that it is lost.
-   - *The walls are probed after they were deleted and applied*, not during the pipeline's run. So the probes show that the *code* makes them, and the
-     rollout can't disturb them. 26 probes at once, the short version of 9.3 and 9.4, also ways without a target or without a port.
-   - *The time, corrected:* 255 s forgot that the clean-up waits for the rollout of the old version; probing separately costs 15 s more. 300 s solved is
-     exactly D80's limit, 510 at worst is **above** its 8 minutes: only a measured time decides. Limits inside: policies before second 150, the commit before 200,
-     the errors before 330. So the last wait ends before 510, and 90 s are left for the clean-up. If the first run is over 300 s, the
-     candidate to go is the separate probing (back into the pipeline's run).
+   - *The walls are probed after they were deleted and applied*, so the probes show that the *code* makes them; and during the tests of the check's commit, so it
+     costs no time. 29 probes at once, the short version of 9.3 and 9.4, also ways without a target or without a port. If the new version's rollout
+     begins before they end, and something isn't right, they are asked once more on the new pods.
+   - *The time, corrected twice:* 255/430 s forgot the wait for the old version in the clean-up; with it, and with the walls on their own, it was 300/510. Three cuts
+     (after the early reviews): "resolved" is left out (9.4 tests it, and no joint depends on it), the walls are probed during the commit's run, and the
+     clean-up doesn't wait for the pods: the next check waits for them itself, up to 45 s (`DEVLAB_HELLO_BACK_WAIT=0`; other labs as before). Now 225 s solved, 430 at
+     worst, all estimates. devlab kills a script 600 s after its start and leaves 10 s for a clean-up, so all limits count from the start, also
+     after a restart of the VM: policies before second 110, the commit before 190 with its full 180 s, the errors before 405, no wait after 500. Later than
+     that, a step isn't begun, and the check says so.
+   - *What the logins may do* (`devlab_cap_may`): 13 questions about `deployer` and 11 for each login of the monitoring, in one request, with the groups. Without it,
+     `cluster-admin` for `deployer` in the code would pass, because the name is right. 9.1 has the complete list.
    - *One trap:* `devlab_hello_check_trap cleanup`. The clean-up takes back policies, errors, the lock, the admission rule, and last main and the Deployment.
    - *The pipeline's login* is told by the API server: one admission rule on the check's own image, as in 9.2; before it counts, it has to refuse the administrator.
+     `deployer` is said only when the check's version has reached the Deployment; a line in a log can be printed by any job.
    - *The runbook* is judged by three things: it is there, it isn't empty, it has none of the secrets. No search for words.
    - *Shared code:* 9.5's own parts are in two blocks of `capstone.sh`. The checks of 9.2 to 9.4 stay as they are; they could use
      `devlab_cap_login_rule` and `devlab_cap_by_hand` later.
 
+   A check that still runs when a setup begins, looked at for the whole series: **no problem through devlab.** A setup on a used VM runs only after the VM was
+   stopped and restored to `clean`, which ends every check; "Continue" runs no setup; and no check starts while a job runs. Only somebody who starts
+   `setup.sh` by hand (the tests) can meet it. Smallest fix, proposed and not built: at the start of `devlab_ci_reset`, `fuser -k -KILL
+   /run/devlab-check.lock` (only the check's own shell holds that lock), before the notes of the check are deleted.
+
    Left out: an admission policy against routes to `api@internal` (9.3's candidate). It would be new material for the learner, a second repository of rights to
    explain, and a fifth joint in a check that has no time left. 9.3's gap stays as it is described there.
-   Accepted gaps: a thing made by hand with a name that the workflow mentions (`shop`, `deployer`) counts as made by the pipeline; other kinds (PodDisruptionBudgets,
+   Accepted gaps: a thing made by hand with a name that the workflow, a script or a JSON file mentions (`shop`, `deployer`) counts as made by the pipeline; other kinds (PodDisruptionBudgets,
    Leases) and other namespaces aren't looked at; logs of the pipeline aren't searched for secrets (9.2 and 9.3 do that); an edit by hand of something that
    is in `acme/shop` is seen only where another line looks (image, HTTPS, walls); whether the backup was played back or the orders typed in again.
 
    Questions for the first run, in this order: (1) the setup's time (limit 900 s, estimate 520); (2) the pager after the new cluster; (3) `force-unlock` of the setup's
    lock, and a plan against the empty cluster; (4) joint 4's symptoms; (5) can a learner read the pipeline's error with the old login; (6) "Re-run" after the
    new secret; (7) the backup into a running shop (prepared statements, cached products); (8) the times of solve and check. Then the
-   must-fail and must-pass cases, a check killed at 10 moments, setups on a broken VM. Not tested: arm64, an 8 GB computer.
+   must-fail and must-pass cases, a check killed at 14 moments, setups on a broken VM. Not tested: arm64, an 8 GB computer.
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
     step has to build it: Module 8 stayed in one job (52 min 31 s with all eight labs), so neither
     `labs-e2e-modules.py` nor the workflow can split a module today. It needs a list of labs per part in the matrix, a

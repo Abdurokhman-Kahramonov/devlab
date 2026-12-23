@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Lab 9.5 check. Commands are single-quoted on purpose (they run later, in check()).
-# What is there again (the state, the code, the orders, the secrets), then the walls after they were deleted and made again
-# from a fresh clone, and at last the whole way: a commit of the check goes live, it makes errors, the pager rings, and
-# the errors end.
+# What is there again (the state, the code, the orders, the secrets), then the walls: deleted, made again from a fresh clone,
+# and probed. At last the whole way: a commit of the check goes live, it makes errors, and the pager rings. ("Resolved" is
+# 9.4's part.)
 # One clean-up for everything (devlab_hello_check_trap takes the lock itself, and there is only one EXIT trap). What a killed
 # check leaves: main and the Deployment are noted on disk; errors, the customers and the check's open policy end by a timer, the
 # deleted walls come back by one; and the next check does all of it first.
-# Time: the walls go before second 150, the commit before 200 (and has its full 3 minutes), the errors begin before 330.
-# So the last wait ends before 330 + 90 + 90 = 510, and the clean-up has the rest of the 600 seconds.
+# Time: devlab stops a script 600 seconds after its start, and gives it 10 more for the clean-up. So everything counts from
+# the start, also the waits after a boot: the walls go before second 110, the commit before 190 (and has its full 3
+# minutes), the errors begin before 405. The last wait ends before 500, and the clean-up has the rest.
 # shellcheck disable=SC2016
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
 source /opt/devlab/lib/capstone.sh
 devlab_cap_shop_settings
+# This check waits for the pods at its beginning, so its clean-up doesn't.
+export DEVLAB_HELLO_BACK_WAIT=0
 # Tools read settings from the current folder.
 cd / || exit 1
 
@@ -27,8 +30,17 @@ R=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
 BEGIN=$(devlab_cap_uptime)
 
 passed() { echo $(($(devlab_cap_uptime) - BEGIN)); }
+# left <seconds>: how long a wait of the first part may take. After second 240, nothing waits there any more.
+left() {
+  local rest=$((240 - $(passed)))
+  if [ "$rest" -gt "$1" ]; then rest=$1; fi
+  if [ "$rest" -lt 0 ]; then rest=0; fi
+  echo "$rest"
+}
 kube() { timeout 30 kubectl --request-timeout=15s "$@" 9>&-; }
 later() { info "Not tested yet: $1"; }
+# slow <what the check didn't do>: why a step doesn't begin any more.
+slow() { info "$(passed) seconds are gone already, so the check $1. After a restart of the VM, or after a check that was stopped, the first minutes go into waiting and cleaning up: check again. If that doesn't help, is something else running on the VM?"; }
 printable() { devlab_cap_printable "$PRIVATE/secrets"; }
 # list: lines to "a; b; c", at most five.
 list() {
@@ -65,8 +77,6 @@ if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   finish
 fi
 devlab_hello_check_trap cleanup
-# The waits up to here may have cost two minutes; all limits below count from now.
-BEGIN=$(devlab_cap_uptime)
 
 if ! devlab_cap_infra_clone; then
   check "the branch main of acme/infra can be cloned" 'false'
@@ -80,10 +90,22 @@ if ! devlab_hello_clone 2>/dev/null ||
   finish
 fi
 REPO=$DEVLAB_CHECK_DIR/shop
-# The values that must not be printed, and must be in no commit: the token and the passphrase of the state, the
-# database's password, the administrator's key.
+# The values that must not be printed, and must be in no commit, one per line: the token and the passphrase of the state, the
+# database's password, the administrator's key. Other variables of the learner count only if they look like a secret: a
+# short word or an address may stand anywhere.
 {
-  devlab_cap_as_learner 10 bash -c 'printf "%s\n" "$TF_HTTP_PASSWORD"; for name in ${!TF_VAR_@}; do printf "%s\n" "${!name}"; done' 2>/dev/null
+  devlab_cap_as_learner 10 bash -c 'printf "%s\n" "$TF_HTTP_PASSWORD"
+    for name in ${!TF_VAR_@} TF_ENCRYPTION; do
+      value=${!name}
+      # Inside a value with blocks, as TF_ENCRYPTION: only the passphrases.
+      if [[ $value == *[{]* ]]; then
+        grep -oE "passphrase\"?[[:space:]]*[=:][[:space:]]*\"[^\"]+\"" <<<"$value" | sed -E "s/^passphrase[^=:]*[=:][[:space:]]*\"(.*)\"$/\1/"
+      elif [[ $name == *pass* ]]; then
+        printf "%s\n" "$value"
+      elif [ "${#value}" -ge 16 ] && [[ $value != *://* && $value != *[[:space:]]* ]]; then
+        printf "%s\n" "$value"
+      fi
+    done' 2>/dev/null
   cat "$STATE/password"
   echo
   kubectl config view --raw --minify -o jsonpath='{.users[0].user.client-key-data}' 2>/dev/null
@@ -190,15 +212,24 @@ fi
 # --- The shop as it is ---
 
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 60 push)
-IMAGE="" READY=0 ANSWERED=no
-if DEPLOYMENT=$(kube -n shop get deployment shop --ignore-not-found -o json 2>/dev/null); then
-  ANSWERED=yes
-  if [ -n "$DEPLOYMENT" ]; then
-    IMAGE=$(jq -r '.spec.template.spec.containers[0].image' <<<"$DEPLOYMENT")
-    READY=$(jq -r '[.status.readyReplicas // 0, .status.updatedReplicas // 0] | min' <<<"$DEPLOYMENT")
+HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" "$(left 60)" push)
+# After a restart of the VM, or right after another check, pods need a moment. One limit for all of them.
+PODS_UNTIL=$(($(passed) + $(left 45)))
+while :; do
+  IMAGE="" READY=0 ANSWERED=no
+  if DEPLOYMENT=$(kube -n shop get deployment shop --ignore-not-found -o json 2>/dev/null); then
+    ANSWERED=yes
+    if [ -n "$DEPLOYMENT" ]; then
+      IMAGE=$(jq -r '.spec.template.spec.containers[0].image' <<<"$DEPLOYMENT")
+      # Ready and new: as long as old pods are there, some of the ready ones are old.
+      READY=$(jq -r 'if (.status.observedGeneration // 0) < .metadata.generation then 0
+        else [([.status.readyReplicas // 0, .status.updatedReplicas // 0] | min) - ((.status.replicas // 0) - (.status.updatedReplicas // 0)), 0] | max end' <<<"$DEPLOYMENT")
+    fi
   fi
-fi
+  if [ "$ANSWERED" = yes ] && { [ "${IMAGE%@sha256:*}" != "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" ] || [ "$READY" -ge 2 ]; }; then break; fi
+  if [ "$(passed)" -ge "$PODS_UNTIL" ]; then break; fi
+  sleep 1
+done
 export HEAD_RUN READY NEWEST=no RUNS=no
 if [ "${IMAGE%@sha256:*}" = "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" ]; then NEWEST=yes; fi
 if [ "$HEAD_RUN$NEWEST" = successyes ] && [ "$READY" -ge 2 ]; then RUNS=yes; fi
@@ -219,9 +250,12 @@ elif [ "$RUNS" != yes ]; then
   info "$READY pods of the newest version are ready: kubectl -n shop get pods, kubectl -n shop logs deployment/shop"
 fi
 
-export BY_HAND ASKED=no
-if [ "$KNOWN" != yes ]; then
-  later "whether something was made with kubectl only. For that, tofu has to know the platform first."
+# In a cluster without the two namespaces, nothing is made by hand and nobody may do anything: that says nothing.
+PLACED=no
+if [ "$KNOWN" = yes ] && [ "$(kube get namespaces shop monitoring -o name 2>/dev/null | wc -l)" = 2 ]; then PLACED=yes; fi
+export BY_HAND ASKED=no MAY MODEST=no
+if [ "$PLACED" != yes ]; then
+  later "whether something was made with kubectl only, and what the logins may do. For that, the platform has to be there first."
 else
   if BY_HAND=$(devlab_cap_by_hand "$PRIVATE/known" "$REPO"); then ASKED=yes; fi
   check "nothing in shop and monitoring is there that no code makes" 'test "$ASKED" = yes && test -z "$BY_HAND"'
@@ -229,6 +263,51 @@ else
     info "The cluster didn't give the list of what is in shop and monitoring. Check again in a moment."
   elif [ -n "$BY_HAND" ]; then
     info "In no code: $(list <<<"$BY_HAND"). When the cluster is lost once more, these are lost too. If you need it, write it into ~/infra or ~/shop; if not, delete it."
+  fi
+
+  # Who the pipeline is, the check's commit shows below. What this login may do is asked here, short: lab 9.1 has the whole list.
+  ACCOUNTS=$(kube -n monitoring get deployments -o json 2>/dev/null |
+    jq -r '[.items[] | .spec.template.spec.serviceAccountName // "default"] | unique | .[]' | head -n 5)
+  {
+    sed 's/^/shop\/deployer /' <<'RIGHTS'
+* * -
+create roles shop
+create rolebindings shop
+create clusterrolebindings -
+patch networkpolicies shop
+delete networkpolicies shop
+patch resourcequotas shop
+patch namespaces -
+create pods/exec shop
+get secrets monitoring
+patch deployments monitoring
+get secrets kube-system
+create pods kube-system
+RIGHTS
+    for account in ${ACCOUNTS:-default}; do
+      sed "s/^/monitoring\/$account /" <<'RIGHTS'
+* * -
+get secrets shop
+get secrets monitoring
+get secrets kube-system
+create pods shop
+create pods monitoring
+create pods/exec shop
+patch deployments shop
+patch configmaps monitoring
+create rolebindings shop
+create clusterrolebindings -
+RIGHTS
+    done
+  } >"$PRIVATE/rights"
+  if MAY=$(devlab_cap_may <"$PRIVATE/rights"); then MODEST=yes; fi
+  check "the logins of the pipeline and of the monitoring may do no more than in lab 9.1 and 9.4" 'test "$MODEST" = yes && test -z "$MAY"'
+  if [ "$MODEST" != yes ]; then
+    info "The cluster didn't say what the logins may do. Check again in a moment."
+  elif [ -n "$MAY" ]; then
+    # Whoever may do everything, may do each of the others too.
+    if grep -q ': everything' <<<"$MAY"; then MAY=$(grep ': everything' <<<"$MAY"); fi
+    info "Allowed, and nobody needs it: $(list <<<"$MAY"). Look for the Role, RoleBinding or ClusterRoleBinding: kubectl get rolebindings,clusterrolebindings -A -o wide"
   fi
 fi
 
@@ -244,7 +323,7 @@ site() {
   curl -s -m 5 --cacert "$PRIVATE/ca.crt" --capath /dev/null --resolve "$SITE:443:127.0.0.1" "$@" "https://$SITE$path" 9>&-
 }
 export HTTPS=no
-UNTIL=$(($(passed) + 25))
+UNTIL=$(($(passed) + $(left 25)))
 while [ "$RUNS" = yes ]; do
   site /api/products >"$PRIVATE/answer" 2>/dev/null
   CURL=$?
@@ -351,17 +430,47 @@ def forms(word, depth):
 
 keys = {form for word in [b"-----BEGIN " + kind + b"PRIVATE KEY-----" for kind in KINDS] + [b"AGE-SECRET-KEY-1"] for form in forms(word, 2)}
 with open(sys.argv[1], "rb") as file:
-    values = [line for line in file.read().split() if len(line) > 7]
-values = {form for word in values for form in [word, *forms(word, 2)]}
+    values = [line.strip() for line in file.read().splitlines() if len(line.strip()) > 7]
+values = {form for word in values for form in [re.sub(rb"\s+", b"", word), *forms(word, 2)]}
+
+
+JWT = re.compile(rb"eyJ[\w-]{10,}\.(eyJ[\w-]{20,})\.[\w-]{20,}")
+CODED = re.compile(rb"[A-Za-z0-9+/]{100,}")
+
+
+def login(part):
+    try:
+        return b"system:serviceaccount:" in base64.urlsafe_b64decode(part + b"=" * (-len(part) % 4))
+    except ValueError:
+        return False  # only looks like a token
+
+
+def logins(text):
+    """Is a ServiceAccount's token in it, as it is or in base64 (also broken into lines), as in a Secret or a kubeconfig?"""
+    if any(login(part) for part in JWT.findall(text)):
+        return True
+    for code in CODED.findall(re.sub(rb"\s+", b"", text)):
+        for shift in range(4):
+            part = code[shift:]
+            try:
+                plain = base64.b64decode(part[:len(part) // 4 * 4])
+            except ValueError:
+                continue
+            if any(login(one) for one in JWT.findall(plain)):
+                return True
+    return False
 
 
 def search(text, where):
+    token = len(text) < 1 << 20 and logins(text)
     text = re.sub(rb"\s+", b"", text)
     where = "".join(c if c.isprintable() else "?" for c in where)[:100]
     if KEY.search(text) or any(key in text for key in keys):
         print("a private key in " + where, flush=True)
     if any(value in text for value in values):
         print("a password, passphrase or token in " + where, flush=True)
+    if token:
+        print("a login for the cluster in " + where, flush=True)
 
 
 try:
@@ -425,9 +534,9 @@ if [ "$PLAN" != 0 ] || [ "$KNOWN" != yes ]; then
   later "whether tofu apply brings the walls back. For that, tofu plan has to say \"No changes\" first."
 elif [ "$FREE" != yes ]; then
   later "whether tofu apply brings the walls back. For that, the state must not be locked."
-elif [ "$(passed)" -gt 150 ]; then
+elif [ "$(passed)" -gt 110 ]; then
   check "the NetworkPolicies are in the code: deleted by hand, tofu apply brings all of them back" 'false'
-  info "The steps before took too long ($(passed) seconds), so the check didn't begin with this one. Is something else running on the VM? Check again."
+  slow "didn't begin with this one"
 else
   # All is noted before anything goes.
   if ! devlab_cap_policies_keep "$KEEP" shop monitoring; then
@@ -464,24 +573,31 @@ else
   fi
 fi
 
-SHOP=$(devlab_cap_pod shop shop)
-PROM=$(devlab_cap_pod monitoring prometheus)
-ALERT=$(devlab_cap_pod monitoring alertmanager)
-export WALLS_A=no WALLS_B=no
-if [ -z "$SHOP" ] || [ -z "$PROM" ] || [ -z "$ALERT" ]; then
-  MISSING=""
-  if [ -z "$SHOP" ]; then MISSING="$MISSING shop"; fi
-  if [ -z "$PROM" ]; then MISSING="$MISSING prometheus"; fi
-  if [ -z "$ALERT" ]; then MISSING="$MISSING alertmanager"; fi
-  later "who reaches whom. For that, these Deployments need a ready pod:$MISSING."
-else
-  declare -A REFUSED=() UNSURE=()
-  place() { # place <namespace> <name> [label=value]: a pod of the check, or why not
-    local why
-    if ! why=$(devlab_cap_probe_pod "$@"); then
-      REFUSED[$1/devlab-$2]="the cluster did not start the check's pod in $1: ${why:-no answer}"
+# ready_pod <namespace> <Deployment>: a ready pod of it. As long as the Deployment is there, pods have until PODS_UNTIL.
+ready_pod() {
+  local pod
+  while :; do
+    if pod=$(devlab_cap_pod "$1" "$2") && [ -n "$pod" ]; then
+      echo "$pod"
+      return
     fi
-  }
+    if [ "$(passed)" -ge "$PODS_UNTIL" ] || [ -z "$(kube -n "$1" get deployment "$2" --ignore-not-found -o name 2>&1)" ]; then return 1; fi
+    sleep 1
+  done
+}
+SHOP=$(ready_pod shop shop)
+PROM=$(ready_pod monitoring prometheus)
+ALERT=$(ready_pod monitoring alertmanager)
+declare -A REFUSED=() UNSURE=()
+place() { # place <namespace> <name> [label=value]: a pod of the check, or why not
+  local why
+  if ! why=$(devlab_cap_probe_pod "$@"); then
+    REFUSED[$1/devlab-$2]="the cluster did not start the check's pod in $1: ${why:-no answer}"
+  fi
+}
+# probe_walls: asks all ways at the same moment. The answers are in $PRIVATE/probed.
+probe_walls() {
+  REFUSED=()
   PLACES=yes
   devlab_cap_outside on || PLACES="the check could not build its own \"internet\""
   place default probe
@@ -517,57 +633,75 @@ a-alert-port|monitoring/$ALERT|outside|9095|blocked|Alertmanager -> the internet
 a-alert-gitea|monitoring/$ALERT|gateway|3000|blocked|Alertmanager -> Gitea on the VM
 a-to-prom|default/devlab-probe|monitoring/$PROM|9090|blocked|a pod in default -> Prometheus
 a-to-alert|default/devlab-probe|monitoring/$ALERT|9093|blocked|a pod in default -> Alertmanager
+a-shop-prom|shop/devlab-free|monitoring/$PROM|9090|blocked|a pod in shop -> Prometheus
+a-mon-prom|monitoring/devlab-free|monitoring/$PROM|9090|blocked|another pod in monitoring -> Prometheus
+a-prom-pager|monitoring/$PROM|gateway|9095|blocked|Prometheus -> the pager
 a-mon-alert|monitoring/devlab-free|monitoring/$ALERT|9093|blocked|another pod in monitoring -> Alertmanager
 b-shop|monitoring/$PROM|shop/$SHOP|8080|open|Prometheus -> the shop, port 8080
 b-alert|monitoring/$PROM|monitoring/$ALERT|9093|open|Prometheus -> Alertmanager, port 9093
 b-pager|monitoring/$ALERT|gateway|9095|open|Alertmanager -> the pager, 172.28.0.1 port 9095
 WAYS
   awk -F'|' '{ print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | devlab_cap_probes 25 >"$PRIVATE/probed"
-  # walls <letter>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE: by reason, what
-  # could not be tested.
-  walls() {
-    local name from to want text got why
-    TOO_OPEN="" TOO_CLOSED="" UNSURE=()
-    while IFS='|' read -r name from to _ want text; do
-      [ "${name%%-*}" = "$1" ] || continue
-      read -r _ got why < <(grep "^$name " "$PRIVATE/probed")
-      case ${got:-unknown} in
-      "$want") ;;
-      open) TOO_OPEN="$TOO_OPEN${TOO_OPEN:+; }$text" ;;
-      blocked) TOO_CLOSED="$TOO_CLOSED${TOO_CLOSED:+; }$text" ;;
-      *)
-        # Why the check's own pod or its "internet" is missing says more than that it is.
-        if [ -n "${REFUSED[$from]:-}" ]; then
-          why=${REFUSED[$from]}
-        elif [ "$to" = outside ] && [ "$PLACES" != yes ]; then
-          why=$PLACES
-        fi
-        why=${why:-the probe gave no answer; check again in a moment}
-        UNSURE[$why]="${UNSURE[$why]:-}${UNSURE[$why]:+; }$text"
-        ;;
-      esac
-    done <"$PRIVATE/ways"
-    [ -z "$TOO_OPEN$TOO_CLOSED" ] && [ "${#UNSURE[@]}" = 0 ]
-  }
-  tell_walls() {
-    local why
-    if [ -n "$TOO_CLOSED" ]; then info "Closed, and has to be open: $TOO_CLOSED."; fi
-    if [ -n "$TOO_OPEN" ]; then info "Open, and must be closed: $TOO_OPEN."; fi
-    for why in "${!UNSURE[@]}"; do
-      info "Could not be tested ($(printable <<<"$why")): ${UNSURE[$why]}."
-    done
-  }
+  # They go at once: a rollout needs the pods' share of the quota, and a second round makes its own.
+  devlab_k8s_check_cleanup
+  timeout 15 kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 9>&-
+  devlab_cap_outside off
+}
+# walls <letter>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE: by reason, what
+# could not be tested.
+walls() {
+  local name from to want text got why
+  TOO_OPEN="" TOO_CLOSED="" UNSURE=()
+  while IFS='|' read -r name from to _ want text; do
+    [ "${name%%-*}" = "$1" ] || continue
+    read -r _ got why < <(grep "^$name " "$PRIVATE/probed")
+    case ${got:-unknown} in
+    "$want") ;;
+    open) TOO_OPEN="$TOO_OPEN${TOO_OPEN:+; }$text" ;;
+    blocked) TOO_CLOSED="$TOO_CLOSED${TOO_CLOSED:+; }$text" ;;
+    *)
+      # Why the check's own pod or its "internet" is missing says more than that it is.
+      if [ -n "${REFUSED[$from]:-}" ]; then
+        why=${REFUSED[$from]}
+      elif [ "$to" = outside ] && [ "$PLACES" != yes ]; then
+        why=$PLACES
+      fi
+      why=${why:-the probe gave no answer; check again in a moment}
+      UNSURE[$why]="${UNSURE[$why]:-}${UNSURE[$why]:+; }$text"
+      ;;
+    esac
+  done <"$PRIVATE/ways"
+  [ -z "$TOO_OPEN$TOO_CLOSED" ] && [ "${#UNSURE[@]}" = 0 ]
+}
+tell_walls() {
+  local why
+  if [ -n "$TOO_CLOSED" ]; then info "Closed, and has to be open: $TOO_CLOSED."; fi
+  if [ -n "$TOO_OPEN" ]; then info "Open, and must be closed: $TOO_OPEN."; fi
+  for why in "${!UNSURE[@]}"; do
+    info "Could not be tested ($(printable <<<"$why")): ${UNSURE[$why]}."
+  done
+}
+report_walls() {
+  export WALLS_A=no WALLS_B=no
   if walls a; then WALLS_A=yes; fi
   check "the walls stand as before: in shop and monitoring, nobody reaches more than the drawing shows" 'test "$WALLS_A" = yes'
   tell_walls
   if walls b; then WALLS_B=yes; fi
   check "the way of an alert is open: Prometheus to the shop and to Alertmanager, Alertmanager to the pager" 'test "$WALLS_B" = yes'
   tell_walls
-  if [ -n "$TOO_CLOSED" ] && [ "$CODE" = yes ]; then
-    info "Your code makes exactly these walls. So this way was never in the code: in the old cluster, somebody had opened it with kubectl."
+  if [[ "$TOO_CLOSED" == *"Prometheus -> the shop"* ]] && [ "$CODE" = yes ]; then
+    info "Your code makes exactly these walls. So the way into the shop was never in the code: in the old cluster, somebody had opened it with kubectl."
   fi
-  devlab_k8s_check_cleanup
-  devlab_cap_outside off
+}
+# The probes work while the tests of the check's commit run, or right now if there will be no commit.
+WALLS=todo
+if [ -z "$SHOP" ] || [ -z "$PROM" ] || [ -z "$ALERT" ]; then
+  WALLS=no
+  MISSING=""
+  if [ -z "$SHOP" ]; then MISSING="$MISSING shop"; fi
+  if [ -z "$PROM" ]; then MISSING="$MISSING prometheus"; fi
+  if [ -z "$ALERT" ]; then MISSING="$MISSING alertmanager"; fi
+  later "who reaches whom. For that, these Deployments need a ready pod:$MISSING."
 fi
 
 # --- The whole way: a commit goes live ---
@@ -575,9 +709,9 @@ fi
 export LOGIN=unknown RULE=no LIVE=no NEW_RUN=none
 if [ "$RUNS$HTTPS" != yesyes ]; then
   later "the whole way: a commit that goes live, errors, and the pager. For that, the shop has to run and to answer over HTTPS."
-elif [ "$(passed)" -gt 200 ]; then
+elif [ "$(passed)" -gt 190 ]; then
   check "a commit is live over HTTPS within 3 minutes" 'false'
-  info "The steps before took too long ($(passed) seconds), so the check sent no commit. Is something else running on the VM? Check again."
+  slow "sent no commit"
 else
   install -d "$REPO/$WEB"
   cat >"$REPO/$WEB/DevlabCheck$R.java" <<JAVA
@@ -602,6 +736,14 @@ JAVA
     info "The check could not push to main. If there is no reason above, check again in a moment."
   else
     if devlab_cap_login_rule "$MAIN_SHA"; then RULE=yes; fi
+    if [ "$WALLS" = todo ]; then
+      probe_walls
+      # Did the new version begin before the probes ended? Then a pod may have gone away under them: what isn't right is asked once more.
+      if [[ "$(devlab_hello_running shop)" != *"$MAIN_SHA"* ]] || { walls a && walls b; }; then
+        WALLS=told
+        report_walls
+      fi
+    fi
     UNTIL=$((START + 180))
     TRIED=no
     while :; do
@@ -623,10 +765,12 @@ JAVA
       if [ "$(passed)" -ge "$UNTIL" ]; then break; fi
       sleep 1
     done
-    LOGIN=$(devlab_cap_login_refused "$MAIN_SHA")
-    if [ -z "$LOGIN" ]; then
-      LOGIN=unknown
-      if [ "$TRIED" = yes ]; then LOGIN=deployer; fi
+    # With the rule on, only deployer can have brought this version. A line in a log is no proof of that: a job can print any.
+    if [ "$TRIED" = yes ]; then
+      LOGIN=deployer
+    else
+      LOGIN=$(devlab_cap_login_refused "$MAIN_SHA")
+      LOGIN=${LOGIN:-unknown}
     fi
     if [ "$LOGIN" = unknown ]; then
       later "which login the pipeline has: the Deployment never asked for the check's version, and no log shows a refused login."
@@ -657,6 +801,18 @@ JAVA
   fi
 fi
 
+# Not asked yet, or disturbed by the new version. Its pods are other ones.
+if [ "$WALLS" = todo ]; then
+  PODS_UNTIL=$(($(passed) + 5))
+  SHOP=$(ready_pod shop shop)
+  if [ -z "$SHOP" ]; then
+    later "who reaches whom. For that, the shop needs a ready pod."
+  else
+    probe_walls
+    report_walls
+  fi
+fi
+
 # --- And when it breaks, the pager rings ---
 
 # prometheus <path> <file>: what Prometheus says, asked through the API server. Non-zero: no answer.
@@ -680,12 +836,12 @@ firing() { # the alerts that fire in Prometheus right now. Non-zero: no answer.
   prometheus alerts "$PRIVATE/alerts" || return 1
   jq -r '[.data.alerts[] | select(.state == "firing") | .labels.alertname] | unique[] | .[0:60]' "$PRIVATE/alerts"
 }
-export RANG=no OVER=no
+export RANG=no
 if [ "$LIVE" != yes ]; then
   if [ "$RUNS$HTTPS" = yesyes ]; then later "whether the pager rings. For that, the check's commit has to be live: the check makes errors in this version."; fi
-elif [ "$(passed)" -gt 330 ]; then
+elif [ "$(passed)" -gt 405 ]; then
   check "errors in the new version: the pager rings within 90 seconds" 'false'
-  info "The steps before took too long ($(passed) seconds), so the check made no errors. Is something else running on the VM? Check again."
+  slow "made no errors"
 else
   UNTIL=$(($(passed) + 30))
   while :; do
@@ -713,7 +869,7 @@ else
     CUSTOMERS=no ERRORS=none
     if devlab_cap_requests on; then CUSTOMERS=yes; fi
     SINCE=$(devlab_cap_now)
-    if [ "$(passed)" -gt 330 ]; then
+    if [ "$(passed)" -gt 405 ]; then
       ERRORS=late
     elif [ "$CUSTOMERS" = yes ]; then
       devlab_cap_errors_on 50
@@ -747,26 +903,8 @@ else
           info "In Prometheus no alert fires and none waits, or it didn't answer. Are the rules of lab 9.4 still in monitoring/rules.yml?"
         fi
       fi
-      ENDED=yes
-      devlab_cap_errors_off || ENDED=no
-      if [ "$RANG" = yes ]; then
-        UNTIL=$(($(passed) + 90))
-        while [ "$ENDED" = yes ]; do
-          devlab_cap_pages "$SINCE" open >"$PRIVATE/open"
-          PAGED=$?
-          if [ "$PAGED" != 0 ] || [ "$(passed)" -ge "$UNTIL" ]; then break; fi
-          sleep 1
-        done
-        if [ "$ENDED" = yes ] && [ "$PAGED" = 1 ]; then OVER=yes; fi
-        check "the errors end: within 90 seconds the pager hears \"resolved\"" 'test "$OVER" = yes'
-        if [ "$ENDED" != yes ]; then
-          info "The check couldn't end the errors: the pod or the cluster didn't answer. A timer ends them. That isn't your mistake: check again in five minutes."
-        elif [ "$PAGED" = 2 ]; then
-          info "The pager doesn't run any more, or its messages can't be read: sudo systemctl status pager"
-        elif [ "$OVER" != yes ]; then
-          info "Still ringing: $(list <"$PRIVATE/open"). Alertmanager tells when it is over only with send_resolved, and after group_interval."
-        fi
-      fi
+      # A timer ends them too, and the clean-up tries again. That the pager hears of the end is tested in lab 9.4.
+      devlab_cap_errors_off || true
     fi
   fi
 fi

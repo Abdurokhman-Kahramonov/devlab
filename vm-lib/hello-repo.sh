@@ -24,6 +24,9 @@ DEVLAB_HELLO_FIRST_COMMIT="The greeting app"
 # more than the image, also with `kubectl apply --server-side`. The app is the first container.
 DEVLAB_HELLO_NAMESPACES=(staging production)
 DEVLAB_HELLO_PUT_BACK=image
+# How long the clean-up waits until the old version runs again, in seconds. 0: only a check whose next run waits for the
+# pods itself.
+DEVLAB_HELLO_BACK_WAIT=60
 
 # devlab_hello_files <dir>: the app: a small web server without dependencies, its tests, and a
 # Dockerfile for the binary `hello` that a pipeline builds first.
@@ -848,7 +851,8 @@ devlab_hello_deployment_back() {
     if [ "$status" = 0 ]; then devlab_hello_owners_back "$ns" || status=$?; fi
   fi
   case "$status" in
-  0) kubectl -n "$ns" rollout status "deployment/$name" --timeout=60s >/dev/null 2>&1 || true ;;
+  0) [ "$DEVLAB_HELLO_BACK_WAIT" = 0 ] ||
+    kubectl -n "$ns" rollout status "deployment/$name" --timeout="${DEVLAB_HELLO_BACK_WAIT}s" >/dev/null 2>&1 || true ;;
   2) info "The Deployment $name in $ns can't go back to what it was before the check: $(tr '\n' ' ' <"$DEVLAB_CHECK_STATE/error" | cut -c1-300)" ;;
   *) return 1 ;;
   esac

@@ -36,7 +36,7 @@ kubectl delete namespace bakery
 All gone. At the same moment, Ben's laptop died in the middle of a `tofu apply`. We play that: this command locks the state in his name.
 
 ```run
-curl -s -o /dev/null -w '%{http_code}\n' -u "$TF_HTTP_USERNAME:$TF_HTTP_PASSWORD" -H 'Content-Type: application/json' --data @dead-lock.json http://ci:3000/api/packages/learner/terraform/state/bakery/lock
+curl -s -o /dev/null -w '%{http_code}\n' -K <(printf 'user = "%s:%s"\n' "$TF_HTTP_USERNAME" "$TF_HTTP_PASSWORD") -H 'Content-Type: application/json' --data @dead-lock.json http://ci:3000/api/packages/learner/terraform/state/bakery/lock
 ```
 
 `200`: locked. Now look at the damage:
@@ -95,6 +95,8 @@ The orders are not in Git either, and that is right: they are **data**. Data com
 ```run
 kubectl apply -f orders-backup.json && kubectl -n bakery get configmap orders -o jsonpath='{.data}'; echo
 ```
+
+A backup in the same house burns with the house. Keep a second one somewhere else, and protect it: it is your customers' data.
 
 So there are four kinds of things, and each one comes back from another place:
 
