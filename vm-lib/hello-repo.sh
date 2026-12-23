@@ -754,7 +754,11 @@ devlab_hello_deployment_back() {
   fi
   current=$(jq -r '.spec.template.spec.containers[0].image' <<<"$live")
   if [ ! -s "$saved" ]; then
-    if [ "$current" = "$image" ] || ! devlab_hello_check_image "$current"; then return 0; fi
+    if [ "$current" = "$image" ]; then return 0; fi
+    if ! devlab_hello_check_image "$current"; then
+      info "The Deployment $name in $ns has the image ${current//[[:space:]]/ }, which isn't recognisably from the interrupted check, so it stays."
+      return 0
+    fi
     devlab_hello_kubectl -n "$ns" set image "deployment/$name" "$name=$image" >/dev/null || status=$?
   else
     if ! jq -e --slurpfile old "$saved" '.spec.template == $old[0].spec.template' <<<"$live" >/dev/null; then
@@ -766,7 +770,7 @@ devlab_hello_deployment_back() {
           return 0
         fi
       elif ! devlab_hello_check_image "$current"; then
-        info "The Deployment $name in $ns has the image $current, which isn't from the interrupted check, so it stays."
+        info "The Deployment $name in $ns has the image ${current//[[:space:]]/ }, which isn't recognisably from the interrupted check, so it stays."
         return 0
       fi
       jq '[{op: "replace", path: "/spec/template", value: .spec.template}]' "$saved" >"$patch" || return 1

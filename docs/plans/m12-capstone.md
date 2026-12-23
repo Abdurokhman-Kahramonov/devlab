@@ -575,6 +575,39 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    then goes on, as today); 5.6 and 8.1 to 8.4 and 8.8, which don't push through this code; CI.
    (5.1 and 5.3, which publish through it, passed one cycle each. 5.1's second solve ends with an error, with the old code too.)
 4. **Pager, chaos and policy probes for checks** in `capstone.sh` (lab-author), with a killed-check test for each.
+
+   **Results** (2026-12-23): written, **not run yet**: no helper has run in a VM. Checked so far: `devlab lint`, shellcheck, and that the
+   Python in them compiles. The numbers of the spike above are the only measured ones.
+
+   | Helper | What it does | For |
+   |---|---|---|
+   | `devlab_cap_check_back` | takes back everything below; at the start of a check and in its `trap` | 9.3, 9.4, 9.5 |
+   | `devlab_cap_now`, `_pages`, `_page_wait`, `_quiet` | alerts that began after a moment: rang, over, still open; waits for one; waits until the alerts of an earlier fault are over | 9.4 (3), (4); 9.5 (3) |
+   | `devlab_cap_errors_on`, `_errors_off`, `_requests` | errors in one shop pod, 4 minutes at most; customers' requests, 7 minutes at most | 9.4 (3), 9.5 (3) |
+   | `devlab_cap_shop_away`, `_shop_back` | the shop at 0 replicas, 3 minutes at most, and back | 9.4 (4) |
+   | `devlab_cap_outside`, `_probe_pod`, `_probes` | the "outside", the check's own pods, and a list of probes at the same moment: open, blocked or unknown | 9.3 (1), (2), (7); 9.4 (5); 9.5 (2), (4) |
+
+   Decided here (on the owner's behalf 2026-12-23, for review):
+   - **A page counts by the time its alert began**, not by the time of the message: Alertmanager repeats old alerts. So the pager now
+     stores `startsAt` too (one more field in `mon.sh`; Module 7 doesn't read it).
+   - **An alert that is still open makes no new page.** After a killed check, the next one waits for its end (`devlab_cap_quiet`), once.
+   - `devlab_mon_chaos` isn't reused: it is made for one shop on the VM's port 8080. Only its way with the timer is the same.
+   - The note on disk names the pod **and its container**: after a restart the errors are gone, and the check has nothing to take back.
+     A shop without `/chaos` is an answer of its own, and doesn't block the next check.
+   - Scaling back gives the field `replicas` to its owner again, as `devlab_hello_owners_back` does for the pod template. A
+     number that somebody else has set meanwhile stays.
+   - **Every probe's counterpart is the node itself**, at the same moment to the same address: NetworkPolicies don't stop it. If the node gets
+     no answer either, the result is "unknown", not "blocked". All probes of a list run at once, from the network of the pod.
+   - A pod's walls get 4 seconds, not 3: Kubernetes gives the start only in whole seconds.
+   - If a result is not as expected, all probes are tried again until the time is over; then it must hold twice in a row.
+   - The check's pods bring **no values for memory**, as the dry runs of 9.1: the learner's LimitRange gives them. They fit under
+     `restricted`, and are never "ready", so a pod with the shop's label gets no customers. With 9.1's `dry_pod` they share only
+     the reason of a refusal (`devlab_cap_refusal`): one is a dry run with a spec to be refused, the other a real pod.
+
+   **Not tested yet** (scripts are ready, for the VM `spike-cap`): all of the table; checks killed at each step (`KILL` for the group and for the
+   script only, `TERM`), also while they take things back; the two timers when nobody takes anything back; `devlab_cap_reset` with
+   everything switched on; 9.1's check after its small change; the new messages of `hello-repo.sh` (review of #104). Not planned here: HTTPS with the
+   learner's certificate (9.3), arm64, CI.
 5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
 
    **Results** (2026-12-23, VM `spike-cap`, Windows 11, HCS; scripts as root over SSH, the learner's part as `learner`):

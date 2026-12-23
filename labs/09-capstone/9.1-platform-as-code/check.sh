@@ -490,7 +490,7 @@ dry_pod() {
 taken() { jq -e .spec "$PRIVATE/$1" >/dev/null 2>&1; }
 # why <name>: the reason of the refusal, in the words of the cluster.
 why() {
-  if [ -s "$PRIVATE/$1-no" ]; then sed 's/.*forbidden: //' "$PRIVATE/$1-no" | printable; else echo "the cluster gave no answer in time; check again"; fi
+  if [ -s "$PRIVATE/$1-no" ]; then devlab_cap_refusal "$PRIVATE/$1-no" | printable; else echo "the cluster gave no answer in time; check again"; fi
 }
 container() { printf '{"name":"%s","image":"alpine:3.25","resources":%s}' "$1" "$2"; }
 memory() { printf '{"requests":{"memory":"%s"},"limits":{"memory":"%s"}}' "$1" "$2"; }

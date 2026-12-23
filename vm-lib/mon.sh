@@ -196,7 +196,7 @@ class Pager(BaseHTTPRequestHandler):
             message = json.loads(self.rfile.read(size))
             alerts = [
                 {"name": a["labels"].get("alertname", ""), "status": a["status"], "labels": a["labels"],
-                 "annotations": a.get("annotations", {})}
+                 "annotations": a.get("annotations", {}), "startsAt": a.get("startsAt", "")}
                 for a in message["alerts"]
             ]
         except (ValueError, KeyError, TypeError):
