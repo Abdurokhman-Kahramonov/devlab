@@ -682,7 +682,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | What | Result |
    |---|---|
    | setup | 41 to 46 s on `clean`, 87 to 99 s on a used VM (new cluster) |
-   | check | solved 223 to 235 s, final (budget 285; 222 to 252 s on earlier versions), at the start 2 to 3 s; 252 to 300 s when it first cleans up after a killed one |
+   | check | solved 223 to 252 s when nothing else happens (budget 285), at the start 2 to 3 s. Over the budget: the last runs on the final version, 263 to 321 s (the reason was not measured; the computer was short of memory, and some of them first made room on the disk), and 274 to 315 s when it first cleans up after a killed one. The limit in `lab.yaml` is 600 s |
    | parts of a solved check | state of things and answers 4 s, new database pod with the search in the image and (c)'s proof 25 to 35 s, (a) 53 to 61 s, (c) 27 to 34 s, (d) 89 to 95 s, search 1 s, clean-up 21 to 28 s |
    | solve | 54 to 67 s |
    | full cycle | final: solved 12 of 12 three times, a second solve changes nothing, setup on the solved VM starts new; once more with the internet cut |
