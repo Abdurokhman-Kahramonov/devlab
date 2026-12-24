@@ -583,6 +583,10 @@ devlab_check_not_restored() {
     return
   fi
   info "Not everything the check changed is back yet, because the Git server or the cluster didn't answer, or a run of the check is still going on. The next check finishes this first."
+  # The lab with GitLab comes here too, and has no such runner. `if`, not `&&`: the status stays 0.
+  if systemctl is-active -q gitea-runner 2>/dev/null; then
+    info "If this comes again, a run may hang: sudo systemctl restart gitea-runner"
+  fi
 }
 
 # devlab_hello_check_trap [cleanup function]: cleans up after an earlier, interrupted check, and again

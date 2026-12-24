@@ -47,7 +47,8 @@ cleanup() {
   devlab_k8s_check_cleanup
   # First the runs end and main goes back, or a run could still apply the check's value.
   devlab_hello_check_cleanup || status=$?
-  if ! secret_restore && [ "$status" = 0 ]; then status=1; fi
+  # With 1, a run may still be going on: the copy of the Secret stays for the next check then.
+  if [ "$status" != 1 ] && ! secret_restore && [ "$status" = 0 ]; then status=1; fi
   return "$status"
 }
 # Right after a boot, the server needs a moment.

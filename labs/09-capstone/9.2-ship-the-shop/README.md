@@ -60,7 +60,7 @@ One job or five in `ci.yml`, other tools for the same work: you decide.
   in the image; the password and the keys also not in base64. A force push doesn't help: the server keeps the old commit.
 
 (The check pushes three commits of its own to `main` and takes everything back, also in the cluster. That
-takes **about four minutes**. Push before you click Check, and don't push or deploy while it runs. The check doesn't
+takes **four to five minutes**. Push before you click Check, and don't push or deploy while it runs. The check doesn't
 send a commit with a red test, but your pipeline has to stop there too: try it.)
 
 ## Commands you'll use

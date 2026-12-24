@@ -170,7 +170,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
-| 9.2 (measured: 252 at most) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
+| 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
@@ -682,7 +682,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | What | Result |
    |---|---|
    | setup | 41 to 46 s on `clean`, 87 to 99 s on a used VM (new cluster) |
-   | check | solved 223 to 235 s, final (budget 285; 222 to 252 s on earlier versions), at the start 2 to 3 s; 252 to 300 s when it first cleans up after a killed one |
+   | check | solved 223 to 252 s when nothing else happens (budget 285), at the start 2 to 3 s. The last runs on the final version took 236 to 321 s (the reason was not measured; the computer was short of memory, and some of them first made room on the disk), and 274 to 315 s when it first cleans up after a killed one. So the 5 minutes of D80 hold for a normal run, with these exceptions; answers after 8 minutes arrived in the spike, and the limit in `lab.yaml` is 600 s |
    | parts of a solved check | state of things and answers 4 s, new database pod with the search in the image and (c)'s proof 25 to 35 s, (a) 53 to 61 s, (c) 27 to 34 s, (d) 89 to 95 s, search 1 s, clean-up 21 to 28 s |
    | solve | 54 to 67 s |
    | full cycle | final: solved 12 of 12 three times, a second solve changes nothing, setup on the solved VM starts new; once more with the internet cut |
