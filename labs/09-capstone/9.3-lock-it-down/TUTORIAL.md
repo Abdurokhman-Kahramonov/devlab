@@ -80,13 +80,13 @@ cat way-dns.yaml
 kubectl apply -f way-dns.yaml && sleep 8; kubectl -n office exec deploy/desk -- wget -qO- -T 3 http://kitchen || echo "no tea"
 ```
 
-Another message: `timed out` or `Connection refused`. The name is known now, but the way is closed. So messages tell you where to look:
+Another message: `Connection refused`. The name is known now, but the way is closed. So messages tell you where to look:
 
 | Message | It means |
 |---|---|
 | `bad address`, `Name or service not known` | The program can't ask the DNS, or the name is wrong |
-| `timed out` | Nobody answers. Many walls look like this |
-| `Connection refused` | No program listens on this port, or it is a wall that says no at once |
+| `Connection refused` | A wall that says no at once, as in this cluster. Or no program listens on this port |
+| `timed out` | Nobody answers. Many other walls look like this |
 
 Look once more at the part behind `to:`. There is **one** dash, before `namespaceSelector`, and `podSelector` belongs
 to it: the DNS pods **in** `kube-system`. With a dash before each of them, it is a list of two: every pod in
