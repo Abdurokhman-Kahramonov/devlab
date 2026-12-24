@@ -5,7 +5,7 @@
 # it to main. Only the pipeline can bring it into the cluster. The login that counts stays in it, so
 # the app goes on running. Afterwards main, the image and the cluster's Secret are as before; the Secret
 # is kept in $RESTORE until it is back, so the next check repairs a killed one. $MINE is what the check
-# brings there: a Secret with something else in it holds work of the learner's, and only the check's entry goes.
+# brings there: a Secret with another login in it holds work of the learner's, and only the check's entry goes.
 # shellcheck disable=SC2016
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
@@ -35,35 +35,25 @@ marked() {
   jq -e --arg r "$MARK" '(.stringData[".dockerconfigjson"] // (.data[".dockerconfigjson"] | @base64d))
     | fromjson | .auths | has($r)' >/dev/null 2>&1
 }
-# put_back: what the Secret in the cluster (on stdin, with the check's entry) has to become. If it is what the
-# check has brought there, the one from before the check; otherwise the same without the check's entry, and
-# so also when $MINE is missing. Its resourceVersion stays: kubectl replace then refuses if somebody
-# changes the Secret at the same moment.
+# put_back: what the Secret in the cluster (on stdin, with the check's entry) has to become. The check changes
+# only the login, so only that goes back; everything else stays as it is. Is it the login that the check
+# has brought there, compared as JSON, then the one from before the check comes back; otherwise only the
+# check's entry goes, and so also when $MINE is missing. The resourceVersion stays: kubectl replace then
+# refuses if somebody changes the Secret at the same moment.
 put_back() {
   cat - "$RESTORE" "$MINE" 2>/dev/null | jq -s --arg r "$MARK" '
     ".dockerconfigjson" as $key
-    | def values: (.data // {}) + ((.stringData // {}) | map_values(@base64));
-      def login: values[$key] | @base64d | fromjson;
-      def notes: .metadata.annotations // {} | del(.["kubectl.kubernetes.io/last-applied-configuration"]);
-      # Every value is one of the check or from before, and none of the check is missing.
-      def only($before; $mine): . as $now
-        | all(to_entries[]; .value == $mine[.key] or .value == $before[.key])
-          and all($mine | keys[]; . as $k | $now | has($k));
-      .[0] as $now | .[1] as $before | .[2] as $mine
-    | if $mine != null and $now.type == $before.type and ($now | login) == ($mine | login)
-        and ($now.immutable // false) == ($before.immutable // false)
-        # The login is compared above, as JSON: its text may differ.
-        and ($now | values | del(.[$key]) | only($before | values; $mine | values | del(.[$key])))
-        and ($now.metadata.labels // {} | only($before.metadata.labels // {}; $mine.metadata.labels // {}))
-        and ($now | notes | only($before | notes; $mine | notes))
-      then $before | .metadata.resourceVersion = $now.metadata.resourceVersion
-      else $now | .data[$key] |= (@base64d | fromjson | del(.auths[$r]) | tojson | @base64) end'
+    | def login: .stringData[$key] // (.data[$key] | @base64d) | fromjson;
+    .[0] as $now | .[1].data[$key] as $before | .[2] as $mine
+    | $now | .data[$key] |= if $before != null and $mine != null and ($now | login) == ($mine | login) then $before
+        else (@base64d | fromjson | del(.auths[$r]) | tojson | @base64) end'
 }
 secret_restore() {
-  local now error
+  local now error try
   [ -s "$RESTORE" ] || return 0
   devlab_k8s_wait 60 >/dev/null 2>&1 || return 1
-  for _ in 1 2 3; do
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 1
     now=$(cluster_secret) || return 1
     # Without the check's entry (or without the Secret), it is the learner's: that stays.
     marked <<<"$now" || return 0
@@ -86,7 +76,7 @@ cleanup() {
     if ! secret_restore; then
       if [ "$status" = 0 ]; then status=1; fi
     elif [ "$status" = 0 ]; then
-      rm -f "$RESTORE" "$MINE"
+      rm -f "$RESTORE" "$MINE" "$RESTORE.new" "$MINE.new"
     fi
   fi
   return "$status"
