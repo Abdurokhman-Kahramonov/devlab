@@ -170,7 +170,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
-| 9.2 | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
+| 9.2 (measured: 252 at most) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
@@ -673,11 +673,47 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Not tested: arm64; the lab in devlab's own pages and with the CLI; the whole `labs-e2e` job. The changes for the review of
    step 2 were tested by resets of a used VM, not by a new first boot (only the reset, the messages and the order in
    `devlab_tofu_install` changed).
-6. **Lab 9.2** (security-reviewer: the login, the secrets). **Written, but nothing of it has run in a VM yet:** no setup, solve,
-   check or tutorial, and no time is measured. Tried on a computer with Java and Maven only: the shop's two tests and both Java
-   classes of the check build with `mvn verify` (tests and Spotless); the class for (d) answers 503 to everything but
-   `/actuator/health/liveness` when its condition is true, and the tests stay green with it. The search for secrets was tried with
-   made-up images, commits and logs.
+6. **Lab 9.2** (security-reviewer: the login, the secrets).
+
+   **Results** (2026-12-23 and 24, VM `spike-cap`, Windows 11, HCS; scripts as root, the learner's part as `learner`; each version was
+   compared with the repository by checksum). "Final" is the last version of the check; the other cases ran on the versions
+   before it, and the changes since then don't touch what they test.
+
+   | What | Result |
+   |---|---|
+   | setup | 41 to 46 s on `clean`, 87 to 99 s on a used VM (new cluster) |
+   | check | solved 223 to 235 s, final (budget 285; 222 to 252 s on earlier versions), at the start 2 to 3 s; 252 to 300 s when it first cleans up after a killed one |
+   | parts of a solved check | state of things and answers 4 s, new database pod with the search in the image and (c)'s proof 25 to 35 s, (a) 53 to 61 s, (c) 27 to 34 s, (d) 89 to 95 s, search 1 s, clean-up 21 to 28 s |
+   | solve | 54 to 67 s |
+   | full cycle | final: solved 12 of 12 three times, a second solve changes nothing, setup on the solved VM starts new; once more with the internet cut |
+   | tutorial | final: all 24 `run` commands in one terminal of `learner`; afterwards the task is untouched |
+   | must fail, only their own line | `\|\| true`, goes back but green, red without a way back, no `--timeout`, `kubectl wait`; scan after the push, without `--exit-code`, CRITICAL only, base image only, pushed under another name first, deployed before the scan; `latest`, one replica, Recreate, no probe and no `preStop`; applied by hand (old image); Secret not applied, not encrypted for Nodira; administrator's kubeconfig, also only for the Secret, also with a log that says `deployer`; `apply` and then `set image`, back to "the commit before"; a login without an end; a database without a disk (its pod is left alone) |
+   | two lines | image and all applied by hand: not live, and the Secret doesn't arrive |
+   | the administrator, and the job hides the refusal | the login can't be known then: an INFO says so, and "a push is live" fails |
+   | must pass | back with the old commit's manifest, five jobs, `set image`, server-side apply, Kustomize, a Dockerfile with stages and an alias, image with digest, both keys in `data` and all of the file encrypted, `stringData`, probe on `/api/products`, `apt-get upgrade`, the newer base image `21-jre-noble` brought up to date; with 60 more versions in the registry |
+   | leaks, each found with its place | password in a log, in a deleted file, in the image, in base64; the administrator's kubeconfig; an age key |
+   | the token `REGISTRY_TOKEN` | can't push code, read or change secrets, make tokens or read private repositories; a log shows printed secrets as `***` |
+   | killed (`kill -KILL`) | while the database restarts, after the push, live, at the scan, never ready, on the way back, while putting back: the next check passes, all as before. A learner's newer commit stays, with an INFO. Two checks at once: the second says so |
+   | broken VM | cluster stopped, Docker and Gitea stopped, folders gone or links to `/etc`, namespace being deleted, setup killed, check killed, base image gone: a good start each time, 86 to 112 s |
+
+   Faults that the tests found:
+   - *A full disk.* Every push leaves about 130 MB, and at about 90 percent k3s stops pods (after some 90 runs here). Now setup
+     removes Docker's build cache (61 → 36 percent on the full VM), and above 80 percent the check removes old build cache and the
+     runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it touches
+     anything: before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
+   - *`hello-repo.sh`, for Modules 5 and 8 too:* a bare `return` in an EXIT trap gives the status from before the trap, so after a
+     **failed** check its images and its state stayed. A cancelled job lives on for up to 3 seconds and still does its
+     `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner has no job. The list of images
+     was one page of 50.
+   - The check began while a rollout was still going on (`kubectl wait` in the pipeline): now it waits up to 30 seconds. With a new
+     database pod it waits 60 seconds for the shop, not 20.
+   - A log could say `devlab-check-login: deployer`. Now only the Deployment itself proves that login.
+
+   *Accepted gap:* what a wrong pipeline pushes under another image name stays in the registry when its tag isn't the check's commit. It
+   can't be told apart from the learner's own images, so nothing is deleted.
+
+   **Not tested:** Modules 5 and 8 with the changed `hello-repo.sh` (their VM was not started; labs-e2e runs them), arm64, the lab in devlab's
+   own pages and with the CLI, the job in CI.
 
    Decided while writing (on the owner's behalf, for review):
    - *Start:* `REGISTRY_TOKEN` is there already. It belongs to an account `pipeline` of its own, in a team of `acme` that may only
@@ -707,7 +743,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *The search for secrets* also looks for logins of the cluster (tokens of ServiceAccounts, the administrator's key), and into every
      layer of the newest image. Accepted gaps: older images, layers in zstd (an INFO), and a token of the registry.
    - (d) isn't begun when 280 seconds are over, and its wait ends at 440, so the check ends before its limit; not beginning is a FAIL with
-     its reason. The numbers are guesses until the check is measured.
+     its reason. Measured, (d) begins after 111 to 126 seconds; the slowest check of a wrong pipeline took 310 s (no `--timeout`).
 
    From two early reviews (security, code; before any VM run): the search for secrets survives damaged tokens, archives and layers, has limits
    for size and memory, and fails its line when it ends early; failed calls of `kubectl` or Docker are no answers any more; the reference
