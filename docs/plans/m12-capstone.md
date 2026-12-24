@@ -171,7 +171,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 |---|---|---|---|
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
-| 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
+| 9.3 (measured: 29 to 33, see step 7) | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
 
@@ -623,7 +623,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    For 9.3 (1): `podSelector: {}` as the allowed source shows only from a pod in `shop` with the label `dev.devlab/free=1`, after
    `devlab_cap_free_out shop`. For 9.4 and 9.5: call `devlab_cap_quiet` before each fault, or an old alert's page may come in between.
 
-   After the review of PR 107 (**written in 9.3's branch, not run in a VM yet**; the results above are from before):
+   After the review of PR 107 (written in 9.3's branch, and tried in the VM on 2026-12-24 with 9.3's walls standing: every point below did what it says):
    - Only messages to the pager's address `/page` count; a ticket wakes nobody. An error inside the reader is "can't be read", not "none".
    - A half-built "outside" is taken down again, and the probe asks first whether the way to it is there: it never leaves the VM.
    - A probe that can't enter a pod's network is "unknown"; before, some of these errors counted as "blocked".
@@ -631,8 +631,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
    - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
      until the next check, whose first step brings it back.
-   - *Open question:* does `kubectl create --raw` follow a redirect that the learner's pod answers? A test is ready. If so, the call goes
-     straight from the node to the pod instead.
+   - `kubectl create --raw` (a POST, as `devlab_cap_errors_on` uses it) does **not** follow a redirect that the learner's pod answers.
+     `kubectl get --raw` does. 9.3 asks that way whether the shop's own pod answers, and nothing else depends on it.
 
    For the authors of 9.4 and 9.5:
    - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
@@ -775,8 +775,16 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    pipeline takes its logins off the runner; the images of a killed check under another name go too.
    *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
    run); logins of the cluster are searched only as they are, not in base64.
-7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Written, but nothing of it has run in a VM yet:** no setup, solve,
-   check or tutorial; no time is measured, and D80's 140 s is still only the plan. Tried on this computer, with made-up data: the search for
+7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Results so far** (2026-12-24, VM `spike-cap`, Windows 11, HCS):
+   setup 89 and 147 s, on the solved VM 163 s; the check before the solution 40 s, FAIL with a reason on each line; `solve.sh` 59 and 69 s;
+   the solved check 29 to 33 s, four times in the full cycles and once after a restart of the VM; a second `solve.sh` 3 s, and still green.
+   Every command of the tutorial ran as the learner. Two were changed: right after "Ready" the Service gave no answer (5 of 5 times), and `wget`
+   was finished before `kubectl` could connect (5 of 6 times). *Not run yet:* the series of wrong and of other right solutions, a killed
+   check, a full disk, planted keys, a broken cluster.
+
+   Answers of this cluster: a closed way says "connection refused" at once. Traefik refuses `ExternalName` services. It **does** follow
+   endpoints written by hand, also to Gitea on the VM: a known gap of "no route leads around the walls". The pipeline's `deployer` may not
+   write endpoints, only the learner as admin can. Tried on the author's computer before, with made-up data: the search for
    private keys (57 cases), the check's look at HTTPS against a small TLS server (16 cases; it showed that a name only in the CN was
    accepted, now it isn't), the reference pipeline and Ingress as YAML, and the edits of the test scripts on the reference policies.
 

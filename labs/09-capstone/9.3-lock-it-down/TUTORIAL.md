@@ -11,7 +11,7 @@ Press **Run it** to try each command in the terminal.
 In the office there is a kitchen with tea, and a desk:
 
 ```run
-cd ~/practice && kubectl apply -f office.yaml && kubectl -n office rollout status deployment/kitchen --timeout=60s && kubectl -n office rollout status deployment/desk --timeout=60s
+cd ~/practice && kubectl apply -f office.yaml && kubectl -n office rollout status deployment/kitchen --timeout=60s && kubectl -n office rollout status deployment/desk --timeout=60s && sleep 3
 ```
 
 The desk asks for tea:
@@ -24,8 +24,10 @@ And somebody from the street? A **throwaway pod** is the best tool for such a qu
 `--rm` deletes it afterwards. This one is in another namespace, `default`:
 
 ```run
-kubectl run street --rm -i --restart=Never --quiet --image=alpine:3.25 -- wget -qO- -T 3 http://kitchen.office
+kubectl run street --rm -i --restart=Never --quiet --image=alpine:3.25 -- sh -c 'sleep 1; wget -qO- -T 3 http://kitchen.office'
 ```
+
+(The `sleep 1` gives `kubectl` the time to connect to the new pod, so that you see its answer once.)
 
 Tea for everybody. A namespace puts things in order, but it is **no wall**. As long as there is no NetworkPolicy, each pod reaches
 every other pod.
