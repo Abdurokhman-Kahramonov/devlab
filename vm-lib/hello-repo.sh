@@ -430,11 +430,24 @@ devlab_hello_dispatch() {
   jq -r 'if .status == "completed" then .conclusion else "running" end' <<<"${run:-{\}}"
 }
 
+# devlab_registry_list [more of the query]: acme's packages in the registry, as JSON arrays. Gitea gives
+# 50 at most per answer, and one push of an image makes three or four. Non-zero when it doesn't answer, or
+# when there are more than 40 pages: half a list would look like deleted images.
+devlab_registry_list() {
+  local page list
+  for ((page = 1; page <= 40; page++)); do
+    list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50&page=$page${1:-}" 2>/dev/null) || return 1
+    printf '%s\n' "$list"
+    [ "$(jq length <<<"$list")" = 50 ] || return 0
+  done
+  return 1
+}
+
 # devlab_hello_images: the versions of the repository's image in the registry, one per line. Non-zero
 # when the server doesn't answer, so that nobody takes that for an empty registry.
 devlab_hello_images() {
   local list
-  list=$(devlab_gitea_api GET "/packages/acme?type=container&q=${DEVLAB_HELLO#*/}&limit=50" 2>/dev/null) || return 1
+  list=$(devlab_registry_list "&q=${DEVLAB_HELLO#*/}") || return 1
   jq -r --arg name "${DEVLAB_HELLO#*/}" '.[]? | select(.name == $name) | .version' <<<"$list" | sort
 }
 
@@ -443,7 +456,7 @@ devlab_hello_images() {
 # when the image is the same as before. Non-zero when the server doesn't answer.
 devlab_registry_pushes() {
   local list
-  list=$(devlab_gitea_api GET "/packages/acme?type=container&limit=50" 2>/dev/null) || return 1
+  list=$(devlab_registry_list) || return 1
   jq -r '.[]? | "\(.name) \(.version) \(.id) \(.creator.login)"' <<<"$list" | sort
 }
 
@@ -491,13 +504,39 @@ devlab_hello_check_runs() {
     jq -r '.workflow_runs[]? | select(.display_title // "" | startswith("devlab check")) | .id'
 }
 
-# devlab_hello_check_cleanup: non-zero when main couldn't be put back (2: because of a rule).
+# devlab_hello_runs_ended <run>...: waits until the runner works on none of these runs, 30 seconds at most;
+# non-zero if it still does. A cancelled job lives on for about three seconds, and its script goes on when
+# the command that it waited for is ended: an `if ! kubectl rollout status ...; then kubectl rollout undo`
+# still does the undo. Jobs of other runs and repositories don't count: the environment of a job's
+# processes says which one it is.
+devlab_hello_runs_ended() {
+  local pid child run job busy
+  pid=$(systemctl show -p MainPID --value gitea-runner 2>/dev/null)
+  [ "${pid:-0}" -gt 0 ] || return 0
+  for _ in $(seq 60); do
+    busy=no
+    for child in $(pgrep -P "$pid"); do
+      job=$(tr '\0' '\n' 2>/dev/null <"/proc/$child/environ" | grep -E '^GITHUB_(REPOSITORY|RUN_ID)=' | sort | paste -sd ' ' -)
+      for run in "$@"; do
+        if [ "$job" = "GITHUB_REPOSITORY=$DEVLAB_HELLO GITHUB_RUN_ID=$run" ]; then busy=yes; fi
+      done
+    done
+    [ "$busy" = yes ] || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# devlab_hello_check_cleanup: non-zero when main couldn't be put back (2: because of a rule), or when a run
+# of the check doesn't end. Then its notes stay, and the next check does the rest.
 devlab_hello_check_cleanup() {
   local number branch run dispatched restored=0
+  local -a runs
   # The runs end first. Otherwise one that is still going would push its image, or deploy, after
   # everything is back. Those that the check started by hand are in a file (devlab_hello_dispatch).
   dispatched=$(cat "$DEVLAB_CHECK_STATE/runs" 2>/dev/null)
-  for run in $dispatched $(devlab_hello_check_runs); do
+  mapfile -t runs < <(printf '%s\n' "$dispatched" "$(devlab_hello_check_runs)" | grep .)
+  for run in "${runs[@]}"; do
     if devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run" 2>/dev/null |
       jq -e '.status != "completed"' >/dev/null; then
       devlab_gitea_api POST "/repos/$DEVLAB_HELLO/actions/runs/$run/cancel" >/dev/null 2>&1
@@ -505,6 +544,10 @@ devlab_hello_check_cleanup() {
       sleep 3
     fi
   done
+  if ! devlab_hello_runs_ended "${runs[@]}"; then
+    if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
+    return 1
+  fi
   devlab_hello_main_restore || restored=$?
   # By the label: once the branch is gone, head.ref is refs/pull/<number>/head.
   for number in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/pulls?state=all&limit=50" 2>/dev/null |
@@ -539,7 +582,7 @@ devlab_check_not_restored() {
     info "The commits of the check are still on main, because main is protected now and can't go back by force. Remove the rule or allow force pushes, then check again: the next check takes the commits back first."
     return
   fi
-  info "Not everything the check changed is back yet, because the Git server or the cluster didn't answer. The next check finishes this first."
+  info "Not everything the check changed is back yet, because the Git server or the cluster didn't answer, or a run of the check is still going on. The next check finishes this first."
 }
 
 # devlab_hello_check_trap [cleanup function]: cleans up after an earlier, interrupted check, and again
@@ -865,7 +908,9 @@ devlab_hello_check_versions() {
   new=$(comm -13 "$DEVLAB_CHECK_STATE/images" - <<<"$all")
   if [ -n "$DEVLAB_CHECK_OWN" ]; then
     printf '%s\n' "$new"
-    return
+    # With a number: a bare `return` in an EXIT trap gives the status from before the trap, so 1 after a
+    # check that has failed.
+    return 0
   fi
   for version in $new; do
     case "$version" in sha256:*) continue ;; esac

@@ -201,6 +201,9 @@ devlab_cap_reset() {
   # A learner may have stopped it, and nothing below works without it.
   systemctl start docker || return 1
   devlab_ci_reset || return 1
+  # Nothing else removes it, and it grows with every push of every lab here. Each push has a new jar, so an
+  # old cache saves nothing.
+  docker builder prune -a -f >/dev/null 2>&1 || true
   devlab_sectools_ci || return 1
   # No download while the image is there; a learner may have removed it.
   devlab_docker_pull "$DEVLAB_CAP_JAVA" "$DEVLAB_CAP_JAVA_DIGEST" || return 1
@@ -212,7 +215,7 @@ devlab_cap_reset() {
   rm -rf /home/learner/infra /home/learner/shop /home/learner/secrets /home/learner/backup \
     /home/learner/ca /home/learner/runbook.md /home/learner/.terraform.d /home/learner/.config/sops \
     /home/learner/.config/opentofu /home/learner/.config/infra.env /home/learner/.docker/config.json \
-    "${DEVLAB_CAP_DIR:?}"
+    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -525,6 +528,472 @@ devlab_cap_with_infra() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# acme/shop: the start and the end of 9.2 ("pipeline"). 9.3 to 9.5 build on the end.
+
+DEVLAB_CAP_SHOP=acme/shop
+# For root only: what the learner gets as files in ~/secrets, and the teammate's age key.
+DEVLAB_CAP_SHOP_STATE=/var/lib/devlab/cap-shop
+
+# devlab_cap_shop_settings: from here on, hello-repo.sh works for acme/shop and the namespace shop. The
+# functions below call it themselves; a check calls it once, before devlab_hello_check_trap.
+# shellcheck disable=SC2034 # hello-repo.sh reads them
+devlab_cap_shop_settings() {
+  export DEVLAB_HELLO=$DEVLAB_CAP_SHOP
+  DEVLAB_HELLO_FIRST_COMMIT="The shop, with its tests"
+  DEVLAB_HELLO_NAMESPACES=(shop)
+  # The pipeline applies whole manifests, so more than the image can change.
+  DEVLAB_HELLO_PUT_BACK=template
+}
+
+# devlab_cap_shop_room: makes room when the VM's disk is more than 80 percent full, for a check. Every push
+# leaves about 130 MB: the build cache, the runner's copy of the image and the one in the registry. At about
+# 90 percent, k3s stops pods. Only what can be had again goes: old build cache (the newest 2 GB stay, or an
+# image that is built with Maven would download everything again), and the runner's copies of images that the
+# registry has under the same tag. Says what it did, with info() of check.sh. Non-zero: k3s has stopped pods
+# and starts none, so a check would only do harm.
+devlab_cap_shop_room() {
+  local used tag images cache count=0 gone=""
+  used=$(devlab_cap_disk_used)
+  if [ "$used" -gt 80 ]; then
+    # The last line of its answer: "Total:  1.2GB".
+    cache=$(docker builder prune -a -f --max-used-space 2GB 2>/dev/null | awk '$1 == "Total:" { print $2 }')
+    if images=$(devlab_hello_images); then
+      while read -r tag; do
+        if grep -qxF -- "$tag" <<<"$images" && docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$tag" >/dev/null 2>&1; then
+          count=$((count + 1))
+        fi
+      done < <(docker image ls --format '{{.Tag}}' "ci:3000/$DEVLAB_CAP_SHOP" | grep -xE '[0-9a-f]{40}')
+    fi
+    if [ -n "$cache" ] && [ "$cache" != 0B ]; then gone="$cache of Docker's old build cache"; fi
+    if [ "$count" -gt 0 ]; then
+      gone="${gone:+$gone and }$count of Docker's copies of the shop's images (the registry still has them)"
+    fi
+    if [ -n "$gone" ]; then
+      info "The VM's disk was $used percent full, so the check has removed $gone. Now it is $(devlab_cap_disk_used) percent."
+    else
+      info "The VM's disk is $used percent full, and the check found nothing that it could remove. What takes the room: df -h / and docker system df"
+    fi
+  fi
+  if devlab_cap_disk_pressure; then return 1; fi
+  return 0
+}
+# devlab_cap_disk_pressure: true, with an INFO, when k3s says that the disk is too full.
+devlab_cap_disk_pressure() {
+  kubectl --request-timeout=10s get nodes -o json 2>/dev/null |
+    jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null || return 1
+  info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
+}
+devlab_cap_disk_used() { df --output=pcent / | tail -n 1 | tr -dc 0-9; }
+
+# devlab_cap_shop_secret <name>: a secret of acme/shop for its pipeline; the value comes from stdin, so it
+# is in no command line.
+devlab_cap_shop_secret() {
+  local value
+  value=$(cat)
+  [ -n "$value" ] || return 1
+  printf %s "$value" | jq -Rs '{data: .}' | curl -fsS -m 30 -X PUT -H 'Content-Type: application/json' --data-binary @- \
+    -K <(printf 'header = "Authorization: token %s"\n' "$(cat "$DEVLAB_GITEA_STATE/token")") \
+    "$DEVLAB_GITEA_URL/api/v1/repos/$DEVLAB_CAP_SHOP/actions/secrets/$1"
+}
+
+# devlab_cap_shop_files <dir>: the first commit of acme/shop: source, tests, Dockerfile, manifests and a
+# pipeline that only tests. The Java code is in the form that Spotless wants, or `mvn verify` is red.
+devlab_cap_shop_files() {
+  local dir=$1
+  devlab_sec_shop_src "$dir" || return 1
+  install -d "$dir/src/test/java/dev/devlab/shop" "$dir/k8s" "$dir/keys" "$dir/.github/workflows" || return 1
+  cat >"$dir/src/test/java/dev/devlab/shop/ShopTest.java" <<'JAVA' || return 1
+package dev.devlab.shop;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+
+/** Starts the whole shop with a small database in memory and asks it over HTTP. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ShopTest {
+
+  @Value("${local.server.port}")
+  int port;
+
+  private HttpResponse<String> get(String path) throws Exception {
+    var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
+    try (var client = HttpClient.newHttpClient()) {
+      return client.send(request, BodyHandlers.ofString());
+    }
+  }
+
+  @Test
+  void sellsMugs() throws Exception {
+    assertThat(get("/api/products").body()).contains("Coffee mug");
+  }
+
+  /** Kubernetes asks this page before it sends customers to a new pod. */
+  @Test
+  void getsReady() throws Exception {
+    assertThat(get("/actuator/health/readiness").statusCode()).isEqualTo(200);
+  }
+}
+JAVA
+  cat >"$dir/Dockerfile" <<FILE || return 1
+# Holds only Java and the shop. Build the shop first: mvn -DskipTests package
+FROM $DEVLAB_CAP_JAVA
+RUN useradd --system --uid 10001 --no-create-home shop
+WORKDIR /app
+COPY target/shop.jar /app/shop.jar
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/shop.jar"]
+FILE
+  printf '%s\n' '# What Maven builds' 'target/' '# A login never belongs into Git' 'kubeconfig' \
+    >"$dir/.gitignore" || return 1
+  cat >"$dir/README.md" <<'FILE' || return 1
+# shop
+
+The shop of Acme Tea Co.
+
+    mvn verify                  # the tests, and the form of the code
+    mvn spotless:apply          # brings the code into the right form
+    mvn -DskipTests package     # builds target/shop.jar
+
+- `Dockerfile`: the image, with target/shop.jar in it.
+- `k8s/postgres.yaml`: the database. `k8s/shop.yaml`: the shop. Both get the database's user and password from
+  the Secret `shop-db` (keys `username` and `password`), which is not here yet.
+- `keys/`: the public age keys of those who may read what is encrypted here.
+FILE
+  cat >"$dir/k8s/postgres.yaml" <<'YAML' || return 1
+# The database: one pod with a disk that stays when the pod goes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: shop
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: shop-db, key: username } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: shop-db, key: password } }
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -d, shop]
+            periodSeconds: 3
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+YAML
+  cat >"$dir/k8s/shop.yaml" <<YAML || return 1
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  labels:
+    app: shop
+spec:
+  replicas: 2
+  # A new pod first, then an old one goes.
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: shop
+          # VERSION is no real version: your pipeline puts the commit here.
+          image: ci:3000/$DEVLAB_CAP_SHOP:VERSION
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/shop
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: shop-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: shop-db, key: password } }
+            # The pages under /chaos break the shop on purpose, for the labs after this one.
+            - name: CHAOS_ENABLED
+              value: "true"
+          # Ready: the shop has started and its database answers.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            periodSeconds: 2
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          # The load balancer needs a moment to notice that a pod goes away.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 4 }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+spec:
+  selector:
+    app: shop
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+spec:
+  rules:
+    - host: $DEVLAB_CAP_SHOP_NAME
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shop
+                port:
+                  number: 80
+YAML
+  cat >"$dir/.github/workflows/ci.yml" <<'FILE'
+name: ci
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: mvn -B -ntp verify
+FILE
+}
+
+# devlab_cap_pipeline_start: the start of 9.2, for a VM at the end of 9.1: the repository acme/shop with
+# its first green run and the learner's clone ~/shop; the database's password and the pipeline's age key in
+# ~/secrets; and the secret REGISTRY_TOKEN, a token of the account `pipeline`, which may only write
+# packages of acme: whoever reads it can push no code, which the learner's password could. Password, keys
+# and token are new at every setup.
+devlab_cap_pipeline_start() {
+  local dir team sha rc=0 state=$DEVLAB_CAP_SHOP_STATE
+  devlab_cap_shop_settings
+  rm -rf "$state" && install -d -m 700 "$state" || return 1
+  (
+    umask 077
+    openssl rand -hex 24 | tr -d '\n' >"$state/password" && [ -s "$state/password" ] &&
+      age-keygen -o "$state/pipeline.key" 2>/dev/null && age-keygen -o "$state/nodira.key" 2>/dev/null
+  ) || return 1
+  dir=$(mktemp -d) || return 1
+  { devlab_cap_shop_files "$dir/shop" &&
+    printf '# The pipeline of acme/shop. Its private half is the secret SOPS_AGE_KEY.\n%s\n' \
+      "$(age-keygen -y "$state/pipeline.key")" >"$dir/shop/keys/pipeline.pub" &&
+    printf '# Nodira. The private half stays on my laptop.\n%s\n' \
+      "$(age-keygen -y "$state/nodira.key")" >"$dir/shop/keys/nodira.pub" &&
+    devlab_hello_publish "$dir/shop" && sha=$(git -C "$dir/shop" rev-parse HEAD); } || rc=1
+  rm -rf "$dir"
+  [ "$rc" = 0 ] || return 1
+
+  devlab_gitea admin user create --username pipeline --email pipeline@ci.invalid \
+    --random-password --must-change-password=false >/dev/null || return 1
+  team=$(devlab_gitea_api POST /orgs/acme/teams \
+    '{"name":"pipeline","permission":"write","units":["repo.packages"]}' | jq -r .id) || return 1
+  devlab_gitea_api PUT "/teams/$team/members/pipeline" || return 1
+  devlab_gitea admin user generate-access-token --username pipeline --token-name registry \
+    --scopes write:package --raw | devlab_cap_shop_secret REGISTRY_TOKEN || return 1
+
+  # Written by the learner's own account and closed from the first moment; the values go through stdin.
+  runuser -u learner -- env HOME=/home/learner bash -c \
+    'umask 077; mkdir -p ~/secrets && rm -f ~/secrets/db.env && cat >~/secrets/db.env' <<FILE || return 1
+# The shop's database in the cluster. For the Secret shop-db.
+username=shop
+password=$(cat "$state/password")
+FILE
+  runuser -u learner -- env HOME=/home/learner bash -c \
+    'umask 077; rm -f ~/secrets/pipeline.key && cat >~/secrets/pipeline.key' <"$state/pipeline.key" || return 1
+
+  echo "Waiting for the first run of the pipeline..."
+  if [ "$(devlab_hello_run "$sha" 240 push)" != success ]; then
+    echo "The first run of the pipeline of $DEVLAB_CAP_SHOP was not green." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_pipeline_code <file>: the reference pipeline of 9.2.
+devlab_cap_pipeline_code() {
+  cat >"$1" <<'FILE'
+name: ci
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: mvn -B -ntp verify
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ci:3000/acme/shop:${{ github.sha }}
+      KUBECONFIG: ./kubeconfig
+    steps:
+      - uses: actions/checkout@v7
+      - run: mvn -B -ntp -DskipTests package
+      - run: docker build -t "$IMAGE" .
+      # The gate: nothing with a HIGH or CRITICAL hole that has a fix gets into the registry.
+      - run: trivy image --pkg-types os --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE"
+      - run: echo "$TOKEN" | docker login ci:3000 -u pipeline --password-stdin
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      - run: docker push "$IMAGE"
+      - run: install -m 600 /dev/null kubeconfig && echo "$LOGIN" > kubeconfig
+        env:
+          LOGIN: ${{ secrets.KUBECONFIG }}
+      # The database first: the shop can't start without it.
+      - run: sops decrypt k8s/secret.yaml | kubectl -n shop apply -f -
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+      - run: kubectl -n shop apply -f k8s/postgres.yaml
+      - run: kubectl -n shop rollout status statefulset/postgres --timeout=120s
+      - run: sed "s|:VERSION|:${{ github.sha }}|" k8s/shop.yaml | kubectl -n shop apply -f -
+      - run: |
+          if ! kubectl -n shop rollout status deployment/shop --timeout=60s; then
+            kubectl -n shop rollout undo deployment/shop
+            exit 1
+          fi
+      # The runner is used again: no login stays on it.
+      - if: always()
+        run: docker logout ci:3000; rm -f kubeconfig
+FILE
+}
+
+# devlab_cap_pipeline_finish: from the start to the end of 9.2, as the learner: the two secrets of the
+# pipeline, the password encrypted, the pipeline above; pushed, and the shop is live.
+devlab_cap_pipeline_finish() {
+  local dir rc=0 sha
+  devlab_cap_shop_settings
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_pipeline_code "$dir/ci.yml"; } || return 1
+  sudo -iu learner bash -s "$dir/ci.yml" "$DEVLAB_GITEA_LEARNER_PASSWORD" <<'LEARNER' || rc=1
+set -euo pipefail
+# As the form on the web page; the value comes from stdin.
+secret() {
+  jq -Rs '{data: .}' | curl -fsS -u "learner:$password" -X PUT -H 'Content-Type: application/json' \
+    --data-binary @- "http://ci:3000/api/v1/repos/acme/shop/actions/secrets/$1"
+}
+password=$2
+cd ~/shop
+git switch -q main
+git pull -q
+secret SOPS_AGE_KEY <~/secrets/pipeline.key
+# The administrator's kubeconfig, with the login of deployer in place of the administrator's. In one line (-c):
+# Gitea hides a secret in its logs only where it stands exactly as it was stored.
+kubectl -n shop create token deployer --duration=720h |
+  jq -cR --slurpfile config <(kubectl config view --raw --minify -o json) '. as $token | $config[0]
+    | .users[0].user = {token: $token} | .contexts[0].context.namespace = "shop"' | secret KUBECONFIG
+
+if [ ! -e .sops.yaml ]; then
+  cat >.sops.yaml <<YAML
+creation_rules:
+  - path_regex: ^k8s/.*\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: $(grep '^age1' keys/pipeline.pub),$(grep '^age1' keys/nodira.pub)
+YAML
+fi
+if ! grep -qs '^sops:' k8s/secret.yaml; then
+  # The open text goes through the pipe only: never a file in the repository's folder.
+  kubectl -n shop create secret generic shop-db --from-env-file="$HOME/secrets/db.env" \
+    --dry-run=client -o yaml | sops encrypt --filename-override k8s/secret.yaml >k8s/secret.yaml
+fi
+cat "$1" >.github/workflows/ci.yml
+git add .sops.yaml k8s .github
+if ! git diff --cached --quiet; then
+  git commit -q -m "Build, scan, push and deploy every commit"
+  git push -q
+fi
+LEARNER
+  rm -rf "$dir"
+  [ "$rc" = 0 ] || return 1
+  sha=$(devlab_hello_head main)
+  [ -n "$sha" ] || return 1
+  echo "Waiting for the pipeline to bring the shop to the cluster..."
+  if [ "$(devlab_hello_run "$sha" 300 push)" != success ]; then
+    echo "The pipeline of $DEVLAB_CAP_SHOP did not bring the shop to the cluster." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_with_pipeline: for the setups of 9.3 to 9.5, after devlab_cap_reset: the end of 9.2.
+devlab_cap_with_pipeline() {
+  devlab_cap_with_infra && devlab_cap_pipeline_start && devlab_cap_pipeline_finish
+}
+
+# ---------------------------------------------------------------------------------------------
 # Check helpers for acme/infra. The learner's code runs as the learner, never as root (D78).
 
 # The check's fresh clone. A fixed place, so the next check finds what a killed one has left there; not
@@ -650,7 +1119,8 @@ devlab_cap_put() {
     .metadata.creationTimestamp, .metadata.generation)' "$1") || return 1
   if [ "$how" = Apply ]; then
     kubectl apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
-    return
+    # Not a bare `return`: in an EXIT trap, that gives the status from before the trap.
+    return $?
   fi
   if kubectl get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
   kubectl "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1

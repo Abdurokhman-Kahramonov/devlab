@@ -84,7 +84,7 @@ run a workflow as the runner, and that is as good as root on this VM. 9.1's READ
 lock, no team); the `kubernetes` backend: lost with the cluster. The spike showed that Gitea's works, so no fallback is needed.
 
 **D73 — The app is the real shop, built from source, offline.** `acme/shop` holds `shop-src.tar.gz` of
-`apps-v0.6.0` plus two small tests from the lab's `files/`; the pipeline runs Maven against a cached repository
+`apps-v0.6.0` plus two small tests (from `capstone.sh`); the pipeline runs Maven against a cached repository
 (8.4's way). PostgreSQL runs in the cluster (4.5). *Instead:* packaging the released `shop.jar` is lighter, but
 then a commit changes nothing one can see, and there is nothing to test.
 
@@ -170,7 +170,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | Check (estimates in s) | Steps | Solved | At worst |
 |---|---|---|---|
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
-| 9.2 | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
+| 9.2 (measured: 252 at most) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
@@ -311,7 +311,8 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 - **Cut for time:** (b), a commit with a failing test. 5.7 checks exactly that, setup gives the test job, and the
   tutorial shows it. A pipeline that ignores its tests therefore passes 9.2; the README asks for it, the check doesn't see it.
 - **How (c) gets its hole.** An Alpine base under an Ubuntu-style Dockerfile wouldn't build, and the run would be red without
-  any scan. So the check keeps the learner's Dockerfile and base and adds one line after the **last** `FROM`: it
+  any scan. So the check keeps the learner's Dockerfile and base and adds, at its **end** (an `apt-get upgrade` in it
+  would undo it earlier), `USER 0` and one line that
   lowers the version of one installed package in the image's package list (`/var/lib/dpkg/status`; the README asks for an Ubuntu base, D75), as 8.5's
   third commit does. The package is `gpgv` (question g): on Ubuntu 22.04 and 24.04 its only HIGH is CVE-2025-68973, and it has no CRITICAL. First the
   check proves the finding: it puts that one line on top of the image that the learner's pipeline has pushed, and scans the result
@@ -673,6 +674,86 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    step 2 were tested by resets of a used VM, not by a new first boot (only the reset, the messages and the order in
    `devlab_tofu_install` changed).
 6. **Lab 9.2** (security-reviewer: the login, the secrets).
+
+   **Results** (2026-12-23 and 24, VM `spike-cap`, Windows 11, HCS; scripts as root, the learner's part as `learner`; each version was
+   compared with the repository by checksum). "Final" is the last version of the check; the other cases ran on the versions
+   before it, and the changes since then don't touch what they test.
+
+   | What | Result |
+   |---|---|
+   | setup | 41 to 46 s on `clean`, 87 to 99 s on a used VM (new cluster) |
+   | check | solved 223 to 235 s, final (budget 285; 222 to 252 s on earlier versions), at the start 2 to 3 s; 252 to 300 s when it first cleans up after a killed one |
+   | parts of a solved check | state of things and answers 4 s, new database pod with the search in the image and (c)'s proof 25 to 35 s, (a) 53 to 61 s, (c) 27 to 34 s, (d) 89 to 95 s, search 1 s, clean-up 21 to 28 s |
+   | solve | 54 to 67 s |
+   | full cycle | final: solved 12 of 12 three times, a second solve changes nothing, setup on the solved VM starts new; once more with the internet cut |
+   | tutorial | final: all 24 `run` commands in one terminal of `learner`; afterwards the task is untouched |
+   | must fail, only their own line | `\|\| true`, goes back but green, red without a way back, no `--timeout`, `kubectl wait`; scan after the push, without `--exit-code`, CRITICAL only, base image only, pushed under another name first, deployed before the scan; `latest`, one replica, Recreate, no probe and no `preStop`; applied by hand (old image); Secret not applied, not encrypted for Nodira; administrator's kubeconfig, also only for the Secret, also with a log that says `deployer`; `apply` and then `set image`, back to "the commit before"; a login without an end; a database without a disk (its pod is left alone) |
+   | two lines | image and all applied by hand: not live, and the Secret doesn't arrive |
+   | the administrator, and the job hides the refusal | the login can't be known then: an INFO says so, and "a push is live" fails |
+   | must pass | back with the old commit's manifest, five jobs, `set image`, server-side apply, Kustomize, a Dockerfile with stages and an alias, image with digest, both keys in `data` and all of the file encrypted, `stringData`, probe on `/api/products`, `apt-get upgrade`, the newer base image `21-jre-noble` brought up to date; with 60 more versions in the registry |
+   | leaks, each found with its place | password in a log, in a deleted file, in the image, in base64; the administrator's kubeconfig; an age key |
+   | the token `REGISTRY_TOKEN` | can't push code, read or change secrets, make tokens or read private repositories; a log shows printed secrets as `***` |
+   | killed (`kill -KILL`) | while the database restarts, after the push, live, at the scan, never ready, on the way back, while putting back: the next check passes, all as before. A learner's newer commit stays, with an INFO. Two checks at once: the second says so |
+   | broken VM | cluster stopped, Docker and Gitea stopped, folders gone or links to `/etc`, namespace being deleted, setup killed, check killed, base image gone: a good start each time, 86 to 112 s |
+
+   Faults that the tests found:
+   - *A full disk.* Every push leaves about 130 MB, and at about 90 percent k3s stops pods (after some 90 runs here). Now setup
+     removes Docker's build cache (61 → 36 percent on the full VM), and above 80 percent the check removes old build cache and the
+     runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it pushes or
+     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
+   - *`hello-repo.sh`, for Modules 5 and 8 too:* a bare `return` in an EXIT trap gives the status from before the trap, so after a
+     **failed** check its images and its state stayed. A cancelled job lives on for up to 3 seconds and still does its
+     `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner works on none of
+     the check's runs. After 30 seconds it stops with an INFO, and the next check goes on. The list of images was one page of 50.
+   - *Found by CI, not here:* lab 5.2 failed on 4cee49b. `check` runs its command in a new bash, which knows only exported functions, and
+     `devlab_hello_images` had got an inner function that 5.2 and 8.5 don't export. So "the registry has the image" failed, and the
+     lines "gets no image" passed without looking. Both labs export it now. Shown in a plain bash with a stubbed Gitea: with the old
+     exports a present image is not found, with the new ones it is, and a missing one isn't. A search through every `check.sh` found no other lab with this gap.
+   - The check began while a rollout was still going on (`kubectl wait` in the pipeline): now it waits up to 30 seconds. With a new
+     database pod it waits 60 seconds for the shop, not 20.
+   - A log could say `devlab-check-login: deployer`. Now only the Deployment itself proves that login.
+
+   *Accepted gap:* what a wrong pipeline pushes under another image name stays in the registry when its tag isn't the check's commit. It
+   can't be told apart from the learner's own images, so nothing is deleted.
+
+   **Not tested:** Modules 5 and 8 with the changed `hello-repo.sh` in a VM here (labs-e2e runs them; on 4cee49b, 5.2 failed, see above), arm64, the lab in devlab's
+   own pages and with the CLI, the job in CI.
+
+   Decided while writing (on the owner's behalf, for review):
+   - *Start:* `REGISTRY_TOKEN` is there already. It belongs to an account `pipeline` of its own, in a team of `acme` that may only
+     write packages; so whoever reads it can't push code. It can still delete the state of 9.1, which is a package too; the README says so.
+   - *Files:* the manifests are complete, and the image has the word `VERSION` for the commit. The two tests are in `capstone.sh`, not
+     in the lab's `files/`: the setups of 9.3 to 9.5 need them too. The first run is green before the learner starts.
+   - *Names for 9.3 to 9.5:* `devlab_cap_with_pipeline` is the end of 9.2; `devlab_cap_shop_settings` points `hello-repo.sh` at
+     `acme/shop`; `$DEVLAB_CAP_SHOP_STATE` (root only) keeps the password and both age keys for the checks. `.sops.yaml` covers all of
+     `k8s/` (D77).
+   - *Order of the pipeline:* Secret, database, wait, shop. Without its database the shop ends at the start, and the restarts may cost
+     more than the 60 seconds. The first deploy ever has no old version to go back to; hint 2 says so.
+   - *(e), whose login it is:* only the API server knows. For the time of the check, two ValidatingAdmissionPolicies refuse the image of
+     commit (a), and the Secret with the key that (a) adds, from everybody but `deployer` and Kubernetes' own controllers, and says who it was; the check reads that name in the
+     job's log. They count only after they have refused the administrator in a dry run. After a killed check they stay
+     until the next one deletes them by their label: until then, the administrator can't change the Deployment (`rollout restart`) or
+     the Secret while the check's version is in it, and the refusal says so. *Instead:* a webhook of the check's own (a server and a
+     certificate more), or reading Gitea's stored secret (says nothing about what the pipeline uses).
+   - *(d)'s version* has a filter that answers 503 to all but the liveness probe when the database is PostgreSQL. So any HTTP probe on
+     the shop sees it, and the tests, which use H2, don't.
+   - *(a) also carries one more key* in the encrypted `k8s/secret.yaml`: only a pipeline that decrypts and applies the file brings it into
+     the cluster. The clean-up takes it out again.
+   - *(c)'s line* is preceded by `USER 0`, or it couldn't write if the image has another user.
+   - *A login without an end date* in `shop` (a Secret of the type `service-account-token`) fails a line of its own; the README says
+     so. That the token itself has an end date can't be seen.
+   - *The database's new pod:* the check deletes it only if it has a PersistentVolumeClaim, with an order and a product of its own that
+     it removes with `psql` afterwards. Meanwhile it searches the image and proves (c)'s finding, to save time.
+   - *The search for secrets* also looks for logins of the cluster (tokens of ServiceAccounts, the administrator's key), and into every
+     layer of the newest image. Accepted gaps: older images, layers in zstd (an INFO), and a token of the registry.
+   - (d) isn't begun when 280 seconds are over, and its wait ends at 440, so the check ends before its limit; not beginning is a FAIL with
+     its reason. Measured, (d) begins after 111 to 126 seconds; the slowest check of a wrong pipeline took 310 s (no `--timeout`).
+
+   From two early reviews (security, code; before any VM run): the search for secrets survives damaged tokens, archives and layers, has limits
+   for size and memory, and fails its line when it ends early; failed calls of `kubectl` or Docker are no answers any more; the reference
+   pipeline takes its logins off the runner; the images of a killed check under another name go too.
+   *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
+   run); logins of the cluster are searched only as they are, not in base64.
 7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
