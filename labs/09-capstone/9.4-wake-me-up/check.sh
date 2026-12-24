@@ -61,7 +61,7 @@ if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
 fi
 if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   check "the cluster answers" 'false'
-  info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+  devlab_cap_disk_pressure || info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
   finish
 fi
 devlab_check_alone
@@ -72,6 +72,10 @@ if ! cleanup; then
 fi
 trap 'cleanup || info "The check could not put everything back, because the cluster did not answer. Timers do it in a few minutes, and the next check does it first."' EXIT
 
+if ! devlab_cap_shop_room; then
+  check "there is room on the VM's disk" 'false'
+  finish
+fi
 if ! devlab_cap_infra_clone; then
   check "the branch main of acme/infra can be cloned" 'false'
   info "The check got no main from http://ci:3000/acme/infra. Is the repository still there, with a branch main?"
@@ -114,12 +118,13 @@ chaos_left() {
 }
 
 # Pods that somebody has just asked for need a moment: the clean-up above, after an interrupted check, too.
-UNTIL=$(($(passed) + 45))
+WAIT=$(passed)
 while :; do
   READY=unknown
   if shop_pods "$PRIVATE/pods"; then READY=$(jq '[.[] | select(.ready)] | length' "$PRIVATE/pods"); fi
   if [ "$READY" != unknown ] && { [ "$READY" -ge 2 ] || [ "$READY" -ge "$WANTED" ]; }; then break; fi
-  if [ "$(passed)" -ge "$UNTIL" ]; then break; fi
+  SPENT=$(($(passed) - WAIT))
+  if [ "$SPENT" -ge 60 ] || { [ "$SPENT" -ge 45 ] && ! devlab_cap_database_starts; }; then break; fi
   sleep 1
 done
 export READY CALM=no
