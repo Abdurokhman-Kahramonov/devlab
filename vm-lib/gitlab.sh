@@ -453,7 +453,8 @@ devlab_gitlab_check_commit() { grep -qxF -- "$1" "$DEVLAB_GITLAB_CHECK/commits" 
 devlab_gitlab_check_cleanup() {
   local state=$DEVLAB_GITLAB_CHECK
   if [ -n "$DEVLAB_CHECK_DIR" ]; then rm -rf "$DEVLAB_CHECK_DIR"; fi
-  if [ -s "$state/head" ]; then devlab_gitlab_restore || return; fi
+  # With $?: a bare `return` in an EXIT trap gives the status from before the trap.
+  if [ -s "$state/head" ]; then devlab_gitlab_restore || return $?; fi
   rm -rf "$state"
 }
 
