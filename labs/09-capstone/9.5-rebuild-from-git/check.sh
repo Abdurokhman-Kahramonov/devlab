@@ -73,10 +73,14 @@ if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
 fi
 if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   check "the cluster answers" 'false'
-  info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+  devlab_cap_disk_pressure || info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
   finish
 fi
 devlab_hello_check_trap cleanup
+if ! devlab_cap_shop_room; then
+  check "there is room on the VM's disk" 'false'
+  finish
+fi
 
 if ! devlab_cap_infra_clone; then
   check "the branch main of acme/infra can be cloned" 'false'
@@ -215,6 +219,7 @@ HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" "$(left 60)" push)
 # After a restart of the VM, or right after another check, pods need a moment. One limit for all of them.
 PODS_UNTIL=$(($(passed) + $(left 45)))
+LONGER=no
 while :; do
   IMAGE="" READY=0 ANSWERED=no
   if DEPLOYMENT=$(kube -n shop get deployment shop --ignore-not-found -o json 2>/dev/null); then
@@ -227,7 +232,12 @@ while :; do
     fi
   fi
   if [ "$ANSWERED" = yes ] && { [ "${IMAGE%@sha256:*}" != "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" ] || [ "$READY" -ge 2 ]; }; then break; fi
-  if [ "$(passed)" -ge "$PODS_UNTIL" ]; then break; fi
+  if [ "$(passed)" -ge "$PODS_UNTIL" ]; then
+    # Once: a new pod of the database costs the shop more time.
+    if [ "$LONGER" = yes ] || ! devlab_cap_database_starts; then break; fi
+    LONGER=yes
+    PODS_UNTIL=$(($(passed) + $(left 15)))
+  fi
   sleep 1
 done
 export HEAD_RUN READY NEWEST=no RUNS=no
