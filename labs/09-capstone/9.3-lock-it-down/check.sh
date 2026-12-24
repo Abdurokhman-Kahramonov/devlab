@@ -65,7 +65,13 @@ if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
 fi
 if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   check "the cluster answers" 'false'
-  devlab_cap_disk_pressure || info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+  if ! devlab_cap_disk_pressure; then
+    if curl -s -m 5 -o /dev/null http://127.0.0.1/ || [ $? = 7 ]; then
+      info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+    else
+      info "Port 80 of this VM gives no answer. Traefik always has to answer there, also when the shop gives out nothing (404 is fine). Is there a firewall rule, or a route for plain TCP? If not: kubectl -n kube-system get pods"
+    fi
+  fi
   finish
 fi
 devlab_check_alone
