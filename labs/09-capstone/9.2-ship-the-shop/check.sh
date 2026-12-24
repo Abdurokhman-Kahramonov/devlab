@@ -515,7 +515,7 @@ if [ "$ANSWERS$NEWEST" = yesyes ]; then WORKS=yes; fi
 if [ -n "$DEPLOYMENT" ]; then
   check "the shop answers on http://$DEVLAB_CAP_SHOP_NAME/api/products" 'test "$ANSWERS" = yes'
   if [ "$ANSWERS" != yes ] && [ "$WAITED" = 0 ]; then
-    info "No pod of the Deployment shop is ready. Look at: kubectl -n shop get pods, and kubectl -n shop logs deployment/shop"
+    info "No pod of the newest version of the Deployment shop is ready. Look at: kubectl -n shop get pods, and kubectl -n shop logs deployment/shop"
   elif [ "$ANSWERS" != yes ]; then
     info "The check waited $WAITED seconds for the answer 200 and for a Deployment whose pods are all ready. Look at: kubectl -n shop get pods,services,ingresses, and kubectl -n shop logs deployment/shop"
   fi

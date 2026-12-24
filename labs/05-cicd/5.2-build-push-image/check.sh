@@ -50,7 +50,7 @@ if [ "$HEAD_RUN" = success ] && devlab_hello_images | grep -qx "$HEAD_SHA"; then
   devlab_hello_run "${PR_SHA:-none}" 120 >/dev/null
   export PR_SHA PR_RUN
   check "a pull request is tested, but gets no image" \
-    'test "$PR_RUN" = success && ! devlab_hello_images | grep -qx "$PR_SHA"'
+    'test "$PR_RUN" = success && images=$(devlab_hello_images) && ! grep -qx "$PR_SHA" <<<"$images"'
 
   cat >"$REPO/devlab_check_test.go" <<'GO'
 package main
@@ -62,7 +62,7 @@ GO
   devlab_hello_main_push "failing test" 120
   export BAD_SHA=$MAIN_SHA BAD_RUN=$MAIN_RUN
   check "a commit whose tests fail gets no image" \
-    'test "$BAD_RUN" = failure && ! devlab_hello_images | grep -qx "$BAD_SHA"'
+    'test "$BAD_RUN" = failure && images=$(devlab_hello_images) && ! grep -qx "$BAD_SHA" <<<"$images"'
 else
   check "a new commit on main gets its own image (needs the lines above first)" 'false'
   check "the app in this image names the commit as its version (needs an image first)" 'false'
