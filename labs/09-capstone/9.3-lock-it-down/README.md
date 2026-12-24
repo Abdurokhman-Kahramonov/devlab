@@ -72,18 +72,19 @@ names, the kind of key, Ingress or a route of Traefik: you decide.
 **From outside**
 - Over plain HTTP, the shop gives out nothing. "Not found" is fine, and so is a redirect to HTTPS.
 - `/actuator`, `/chaos` and all other pages are closed from outside, also in disguise (`//chaos`, `/api/../chaos`).
-  Under another name than `shop.test`, nothing answers.
-- No route of Traefik leads around the walls: none of yours opens Traefik's own pages (services that end in
-  `@internal`), and no Middleware uses `forwardAuth`.
+  Under another name than `shop.test`, nothing answers: the check also asks for every name in your routes.
+- No route opens Traefik's own pages (services that end in `@internal`), no Middleware uses `forwardAuth`, and there is no
+  route for plain TCP or UDP (`IngressRouteTCP`, `IngressRouteUDP`).
 
 **The code**
 - All walls are in the code: `tofu plan` in a fresh clone of `main` changes nothing, and when somebody deletes all
   NetworkPolicies in `shop` and `monitoring`, `tofu apply` brings them back.
 - No private key, also no age key, is in a commit of the two repositories or in a log of the pipeline, also not in base64.
 
-(The check takes **about two and a half minutes**. It starts small pods of its own, deletes one pod of the shop, and once deletes
+(The check takes **about half a minute**, and up to two minutes or more when something is wrong. It starts small pods of its own, deletes one pod of the shop, and once deletes
 all NetworkPolicies in the two namespaces for some seconds. It puts everything back; if it is stopped in the middle, the
-policies come back by themselves after three minutes. Push before you click Check, and run no
+policies come back by themselves after three minutes. Only when the VM restarts in just that moment, they come back with the
+next Check, or with your `tofu apply`. Push before you click Check, and run no
 `tofu` and no push while it works.)
 
 ## Commands you'll use
@@ -100,7 +101,8 @@ In OpenTofu a policy is a `kubernetes_network_policy_v1`, or your YAML in a `kub
 - **The node goes through every wall.** Kubernetes needs that for its probes. Who is root on the VM can reach each pod.
 - **Traefik stands outside the walls.** It has to reach the shop, and nothing limits where it may go. So who may write
   routes can send Traefik to other places. The line about routes above is a test, not a wall: `deployer` can still make
-  such a route tomorrow, and nothing stops it.
+  such a route tomorrow, and nothing stops it. And an administrator can write the addresses behind a Service by hand:
+  Traefik follows them anywhere. `deployer` may not do that, and the check doesn't look for it.
 - **Never import `ca.crt` into your browser or your computer.** Your computer would then trust everything this CA signs, and
   its key lies on a practice machine. Whoever gets the key could be your bank. In this lab, `curl --cacert ~/ca/ca.crt` trusts it for one
   command only. If you want to look with a browser, let it warn you.

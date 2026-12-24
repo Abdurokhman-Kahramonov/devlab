@@ -479,6 +479,7 @@ if [ -n "$GIT_WHY" ]; then info "$GIT_WHY"; fi
 # products, shop (another answer that only the shop gives), or other. Without an answer: "closed" when the
 # connection was refused, or the server ended it over the certificate (it has none for this name); else "unknown", for
 # example when time was up. After three of those, or at $UNTIL, nothing more is asked. The path goes out as it is.
+# Of an endless answer, curl takes 2 MB: that is an answer too.
 SLOW=0
 from_outside() {
   local scheme=$1 host=$2 path=$3 port=443 code rc kind=other
@@ -486,7 +487,7 @@ from_outside() {
   if [ "$scheme" = http ]; then port=80; fi
   SEEN="unknown"
   if [ "$SLOW" -ge 3 ] || [ "$(passed)" -ge "$UNTIL" ]; then return; fi
-  code=$(curl -sk -m 5 --path-as-is -o "$PRIVATE/answer" -w '%{http_code}' \
+  code=$(curl -sk -m 5 --max-filesize 2000000 --path-as-is -o "$PRIVATE/answer" -w '%{http_code}' \
     --resolve "$host:$port:127.0.0.1" "$@" "$scheme://$host$path" 2>/dev/null 9>&-)
   rc=$?
   if [ -n "$code" ] && [ "$code" != 000 ]; then
@@ -510,6 +511,39 @@ POD=$(devlab_cap_pod shop shop)
 if [ -n "$POD" ] && kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/actuator/health" >/dev/null 2>&1 &&
   kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/api/products" >/dev/null 2>&1; then INSIDE=yes; fi
 UNTIL=$(($(passed) + 60))
+
+# All routes of Traefik, but not what Kubernetes' own Traefik chart has brought. Only kinds that this cluster knows: kubectl
+# gives nothing at all when one of them doesn't exist.
+ROUTED=no ROUTE_LIST=""
+if CRDS=$(kube get crd -o name 2>/dev/null); then
+  KINDS=ingresses.networking.k8s.io
+  for kind in ingressroutes.traefik.io ingressroutetcps.traefik.io ingressrouteudps.traefik.io middlewares.traefik.io \
+    traefikservices.traefik.io httproutes.gateway.networking.k8s.io tcproutes.gateway.networking.k8s.io \
+    tlsroutes.gateway.networking.k8s.io udproutes.gateway.networking.k8s.io; do
+    if grep -qxF "customresourcedefinition.apiextensions.k8s.io/$kind" <<<"$CRDS"; then KINDS="$KINDS,$kind"; fi
+  done
+  ROUTE_LIST=$(kube get "$KINDS" -A -o json 2>/dev/null |
+    jq -c '[.items[] | select(.metadata.namespace != "kube-system" or .metadata.labels["app.kubernetes.io/managed-by"] != "Helm")]' 2>/dev/null) &&
+    [ -n "$ROUTE_LIST" ] && ROUTED=yes
+fi
+# The names and paths in them, one "<ours|far> <host> <path>" per line: ours are the routes in shop and monitoring. A "*" at
+# the beginning of a name becomes a made-up one; a rule without a name is asked as devlab-check.test. "?": a name or
+# path that the check can't read, for example a real pattern in HostRegexp.
+NAMED=""
+if [ "$ROUTED" = yes ]; then
+  NAMED=$(jq -r '
+    def hosts: if length == 0 then ["devlab-check.test"] else map(ascii_downcase | sub("^\\*"; "devlab-check")) end;
+    def calls($name): [scan("(?:^|[^A-Za-z])" + $name + "\\(([^)]*)\\)")[0] | scan("[`\"]([^`\"]*)[`\"]")[0]];
+    def pattern: [scan("HostRegexp\\(\\s*[`\"]([^`\"]*)[`\"]")[0] | sub("^\\^"; "") | sub("\\$$"; "") | gsub("\\\\\\."; ".")];
+    .[] | (if .metadata.namespace == "shop" or .metadata.namespace == "monitoring" then "ours" else "far" end) as $where
+    | (if .kind == "Ingress" then .spec.rules[]? | {hosts: [.host // empty], paths: [.http.paths[]?.path // "/"]}
+       elif .kind == "IngressRoute" then .spec.routes[]?.match // "" | {hosts: (calls("Host") + pattern), paths: (calls("PathPrefix") + calls("Path"))}
+       elif .kind == "HTTPRoute" then {hosts: (.spec.hostnames // []), paths: [.spec.rules[]?.matches[]?.path.value // "/"]}
+       else empty end)
+    | .paths as $paths | .hosts | hosts[] as $host | ($paths + ["/"] | unique[]) as $path
+    | if ($host | test("^[a-z0-9.-]+$")) and ($path | test("^/[A-Za-z0-9/._~%-]*$")) then "\($where) \($host) \($path)" else "?" end' \
+    <<<"$ROUTE_LIST" 2>/dev/null | LC_ALL=C sort -u) || ROUTED=no
+fi
 
 # Plain HTTP. That it is closed counts only when the way through Traefik to the shop is there, over HTTPS.
 HTTP_OPEN="" HTTP_UNSURE=""
@@ -535,7 +569,7 @@ else
 fi
 
 export ONLY=no
-OPEN="" MISSING="" STRANGE="" UNSEEN=""
+OPEN="" MISSING="" STRANGE="" UNSEEN="" NAMES="" ASK_WHY=""
 if [ "$INSIDE" = yes ]; then
   for path in / /api/products; do
     from_outside https "$SITE" "$path"
@@ -564,7 +598,33 @@ if [ "$INSIDE" = yes ]; then
       case $SEEN in 2* | *" shop") STRANGE="$STRANGE $path" ;; unknown) UNSEEN="$UNSEEN $scheme://devlab-check.test$path" ;; esac
     done
   done
-  if [ -z "$OPEN$MISSING$STRANGE$UNSEEN" ]; then ONLY=yes; fi
+  # The names and paths of all other routes. $SITE itself: only paths that are not a customer's.
+  ASK=$(while read -r where host path; do
+    if [ -z "$path" ]; then continue; fi
+    if [ "$host" != "$SITE" ]; then
+      printf "$where $host %s\n" "$path" /api/products /actuator/prometheus /chaos
+    elif [[ "$path" != / && "$path" != /api && "$path" != /api/* ]]; then
+      echo "$where $host $path"
+    fi
+  done <<<"$NAMED" | LC_ALL=C sort -u)
+  while read -r where host path; do
+    if [ -z "$path" ]; then continue; fi
+    for scheme in https http; do
+      from_outside "$scheme" "$host" "$path"
+      case "$where $SEEN" in
+      "ours 2"* | *" shop" | *" products") NAMES="$NAMES $scheme://$host$path" ;;
+      *" unknown") UNSEEN="$UNSEEN $scheme://$host$path" ;;
+      esac
+    done
+  done < <(head -n 80 <<<"$ASK")
+  if [ "$ROUTED" != yes ]; then
+    ASK_WHY="The cluster didn't give the list of Traefik's routes. Check again in a moment."
+  elif [ "$(wc -l <<<"$ASK")" -gt 80 ]; then
+    ASK_WHY="There are more names and paths in Traefik's routes than the check can ask. Delete the routes that the shop doesn't need."
+  elif grep -qxF '?' <<<"$NAMED"; then
+    ASK_WHY="A route has a pattern or an unusual sign in its host or path, so the check can't ask for it. Name the host itself: $SITE"
+  fi
+  if [ -z "$OPEN$MISSING$STRANGE$UNSEEN$NAMES$ASK_WHY" ]; then ONLY=yes; fi
 fi
 check "from outside there is only the page / and what is under /api, and only for the name $SITE" 'test "$ONLY" = yes'
 if [ "$INSIDE" != yes ]; then
@@ -577,28 +637,33 @@ else
   if [ -n "$STRANGE" ]; then
     info "Asked for the name devlab-check.test, the VM answers too, on: $(tr ' ' '\n' <<<"$STRANGE" | grep . | sort -u | head -n 4 | paste -sd ' ' -). Every route has to name its host."
   fi
+  if [ -n "$NAMES" ]; then
+    info "Another route opens a door: $(tr ' ' '\n' <<<"$NAMES" | grep . | head -n 4 | paste -sd ' ' -). See: kubectl get ingress,ingressroute,httproute -A"
+  fi
+  if [ -n "$ASK_WHY" ]; then info "$ASK_WHY"; fi
   if [ -n "$UNSEEN" ]; then
     info "Could not be tested, because there was no answer in time: $(tr ' ' '\n' <<<"$UNSEEN" | grep . | head -n 4 | paste -sd ' ' -)$([ "$(wc -w <<<"$UNSEEN")" -le 4 ] || echo " and more"). Check again in a moment."
   fi
 fi
 
-# Traefik stands outside the walls, and may go everywhere. So a route can be a way around them.
+# Traefik stands outside the walls, and may go everywhere. So a route can be a way around them. This finds three kinds of
+# them. Not looked for: endpoints of a Service that an administrator wrote by hand (`deployer` may not).
+# Plain TCP and UDP are never needed here, and there Traefik sees no names, paths or certificates: so none at all.
 export AROUND=no
-ROUTES="" ROUTED=no
-if ROUTE_LIST=$(kube get ingressroutes.traefik.io,middlewares.traefik.io,traefikservices.traefik.io -A -o json 2>/dev/null); then
-  ROUTED=yes
-  # Not what Kubernetes' own Traefik chart has brought.
-  ROUTES=$(jq -r '.items[] | select(.metadata.namespace != "kube-system" or .metadata.labels["app.kubernetes.io/managed-by"] != "Helm")
+ROUTES=""
+if [ "$ROUTED" = yes ]; then
+  ROUTES=$(jq -r '.[] | select(.kind != "Ingress" and .kind != "HTTPRoute")
     | "\(.kind) \(.metadata.name) in \(.metadata.namespace)" as $what
     | if .kind == "Middleware" then select(.spec.forwardAuth) | "\($what) (forwardAuth)"
+      elif .kind | test("(TCP|UDP|TCPRoute|UDPRoute|TLSRoute)$") then "\($what) (plain TCP or UDP)"
       else select(any(.spec | .. | objects | .name? | strings; endswith("@internal"))) | "\($what) (a page of Traefik itself)" end' <<<"$ROUTE_LIST" 2>/dev/null) || ROUTED=no
   if [ "$ROUTED" = yes ] && [ -z "$ROUTES" ]; then AROUND=yes; fi
 fi
-check "no route of Traefik leads around the walls" 'test "$AROUND" = yes'
+check "no route opens Traefik's own pages, uses forwardAuth, or passes on plain TCP or UDP" 'test "$AROUND" = yes'
 if [ "$ROUTED" != yes ]; then
   info "The cluster didn't give the list of Traefik's routes. Check again in a moment."
 elif [ -n "$ROUTES" ]; then
-  info "Not allowed here: $(paste -sd ';' - <<<"$ROUTES" | sed 's/;/; /g' | printable). Traefik's own pages show the routes of the whole cluster, and with forwardAuth, Traefik asks any address for whoever wrote the route."
+  info "Not allowed here: $(paste -sd ';' - <<<"$ROUTES" | sed 's/;/; /g' | printable). Traefik's own pages show the routes of the whole cluster, and with forwardAuth, Traefik asks any address for whoever wrote the route. A route for plain TCP or UDP leads past HTTPS, straight to a pod."
 fi
 
 # --- Is it in the code? ---

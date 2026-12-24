@@ -1564,7 +1564,7 @@ devlab_cap_chaos() {
 devlab_cap_errors_on() {
   local pod id
   devlab_cap_errors_off || return 1
-  pod=$(devlab_cap_pod shop shop) || return
+  pod=$(devlab_cap_pod shop shop) || return $?
   id=$(devlab_cap_shop_container "$pod") && [ -n "$id" ] || return 1
   devlab_cap_change errors <<<"$pod $id" || return 1
   devlab_cap_later devlab-cap-errors-off 240 \
@@ -1695,18 +1695,28 @@ devlab_cap_policies_away() {
 } 9>&-
 
 # devlab_cap_policies_back <folder>: those that are missing are made again. Non-zero: the cluster doesn't
-# answer; then the unit tries again in a minute, and so does the next check.
+# answer; then the unit tries again in a minute, and so does the next check. The unit is stopped only when they
+# are back: a check that is killed in here still has it.
 devlab_cap_policies_back() {
-  devlab_cap_unit_stop devlab-cap-walls-back
-  devlab_cap_policies_put "$1" && return 0
+  if devlab_cap_policies_put "$1"; then
+    devlab_cap_unit_stop devlab-cap-walls-back
+    return 0
+  fi
   # shellcheck disable=SC2016 # expands in the unit
   devlab_cap_later devlab-cap-walls-back 60 \
     bash -c '. /opt/devlab/lib/capstone.sh && devlab_cap_policies_put "$1"' back "$1"
   return 1
 } 9>&-
 
-# The work itself, for the check and for the unit.
+# The work itself, for the check and for the unit: one after the other, or one would delete the folder while
+# the other still reads it.
 devlab_cap_policies_put() {
+  (
+    flock -w 60 8 || exit 1
+    devlab_cap_policies_put_now "$1"
+  ) 8>/run/devlab-cap-walls.lock
+}
+devlab_cap_policies_put_now() {
   local folder=$1 place ns file name now
   # Without "changed", nothing has been touched yet.
   if [ -e "$folder/changed" ]; then

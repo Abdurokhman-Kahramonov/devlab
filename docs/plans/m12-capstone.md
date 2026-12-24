@@ -783,7 +783,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    check, a full disk, planted keys, a broken cluster.
 
    Answers of this cluster: a closed way says "connection refused" at once. Traefik refuses `ExternalName` services. It **does** follow
-   endpoints written by hand, also to Gitea on the VM: a known gap of "no route leads around the walls". The pipeline's `deployer` may not
+   endpoints written by hand, also to Gitea on the VM: a known gap, and the README says so. The pipeline's `deployer` may not
    write endpoints, only the learner as admin can. Tried on the author's computer before, with made-up data: the search for
    private keys (57 cases), the check's look at HTTPS against a small TLS server (16 cases; it showed that a name only in the CN was
    accepted, now it isn't), the reference pipeline and Ingress as YAML, and the edits of the test scripts on the reference policies.
@@ -804,7 +804,11 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *Plain HTTP:* 404 or a redirect; no answer that only the shop gives. A closed door counts only while the shop's pod itself answers
      (asked through the API server).
    - *Paths:* 14 spellings of `/actuator`, `/chaos` and an unknown page, over HTTP and HTTPS. `POST /chaos/reset` is the only one that
-     does something, and it only switches off. For another host name nothing may answer.
+     does something, and it only switches off. For another host name nothing may answer: the check reads the names and paths in every Ingress,
+     IngressRoute and HTTPRoute and asks for them too (80 at most). Before the review, only one made-up name was asked,
+     and a second Ingress for `admin.test` opened `/chaos` unseen. A real pattern in `HostRegexp` can't be asked, and fails with that reason.
+   - *Plain TCP and UDP:* no `IngressRouteTCP`, `IngressRouteUDP` or their Gateway kinds at all, apart from what k3s brings: nothing in this lab
+     needs one, and there Traefik sees no names, paths or certificates. A kind that the cluster doesn't have is skipped.
    - *`api@internal` and `forwardAuth`:* tested, not closed. `k8s.sh` is shared with Module 4, and `deployer` needs routes for its work. So no
      IngressRoute may name a service `…@internal`, and no Middleware may use `forwardAuth`; the README says both and why. It stays open that
      `deployer` *could* make such a route: this line sees it only at the next check. Closing it for good needs an admission policy: a candidate for 9.5.
@@ -823,14 +827,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Accepted gaps: a DNS rule without a target that opens only UDP (TCP is asked); ports other than those asked; data hidden in names that the
    cluster's DNS passes on; the CA's key encrypted in a file of its own in Git; two `from` blocks instead of one, if the
    first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
-   of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: HTTPRoute, with a Gateway of the learner's own.
-
-   To be run first: `full.sh`, then every must-fail and must-pass case, kills at 12 moments in 2 ways, broken setups, the tutorial, a
-   push, a bad version, the database's new pod and the pager's helpers behind the walls, and the points of the review of PR 107. The scripts are ready.
-   Questions for the first run: is a closed way refused or timed out; does an unknown page under `/api` answer with `"status":404`; does
-   `/api/..;/actuator/prometheus` stay closed with an IngressRoute too; does Traefik send to Services of the type ExternalName, or to a Service whose
-   endpoints somebody wrote by hand (then the check refuses them); does the API server's proxy follow a redirect of the pod, for GET and POST.
-   Most unsure: does Alpine's `nc -lk -e` of the tutorial's kitchen serve many requests; how a mistake in the DNS rule looks in the shop's log (hint 2).
+   of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: a Gateway of the learner's own (an HTTPRoute at the Gateway of k3s is asked).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
