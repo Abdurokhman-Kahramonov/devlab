@@ -552,23 +552,36 @@ devlab_cap_shop_settings() {
 # registry has under the same tag. Says what it did, with info() of check.sh. Non-zero: k3s has stopped pods
 # and starts none, so a check would only do harm.
 devlab_cap_shop_room() {
-  local used tag images
+  local used tag images cache count=0 gone=""
   used=$(devlab_cap_disk_used)
   if [ "$used" -gt 80 ]; then
-    docker builder prune -a -f --max-used-space 2GB >/dev/null 2>&1
+    # The last line of its answer: "Total:  1.2GB".
+    cache=$(docker builder prune -a -f --max-used-space 2GB 2>/dev/null | awk '$1 == "Total:" { print $2 }')
     if images=$(devlab_hello_images); then
       while read -r tag; do
-        if grep -qxF -- "$tag" <<<"$images"; then docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$tag" >/dev/null 2>&1; fi
+        if grep -qxF -- "$tag" <<<"$images" && docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$tag" >/dev/null 2>&1; then
+          count=$((count + 1))
+        fi
       done < <(docker image ls --format '{{.Tag}}' "ci:3000/$DEVLAB_CAP_SHOP" | grep -xE '[0-9a-f]{40}')
     fi
-    info "The VM's disk was $used percent full, so the check has removed old build cache of Docker and old copies of the shop's images; the registry still has them. Now it is $(devlab_cap_disk_used) percent."
+    if [ -n "$cache" ] && [ "$cache" != 0B ]; then gone="$cache of Docker's old build cache"; fi
+    if [ "$count" -gt 0 ]; then
+      gone="${gone:+$gone and }$count of Docker's copies of the shop's images (the registry still has them)"
+    fi
+    if [ -n "$gone" ]; then
+      info "The VM's disk was $used percent full, so the check has removed $gone. Now it is $(devlab_cap_disk_used) percent."
+    else
+      info "The VM's disk is $used percent full, and the check found nothing that it could remove. What takes the room: df -h / and docker system df"
+    fi
   fi
-  if kubectl --request-timeout=10s get nodes -o json 2>/dev/null |
-    jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null; then
-    info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
-    return 1
-  fi
+  if devlab_cap_disk_pressure; then return 1; fi
   return 0
+}
+# devlab_cap_disk_pressure: true, with an INFO, when k3s says that the disk is too full.
+devlab_cap_disk_pressure() {
+  kubectl --request-timeout=10s get nodes -o json 2>/dev/null |
+    jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null || return 1
+  info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
 }
 devlab_cap_disk_used() { df --output=pcent / | tail -n 1 | tr -dc 0-9; }
 

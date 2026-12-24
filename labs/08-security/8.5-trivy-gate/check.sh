@@ -66,7 +66,7 @@ export REPO=$DEVLAB_CHECK_DIR/hello
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 120 push)
 export HEAD_SHA HEAD_RUN
-export -f devlab_hello_images devlab_gitea_api
+export -f devlab_hello_images devlab_registry_list devlab_gitea_api
 export DEVLAB_GITEA_STATE DEVLAB_GITEA_URL
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
 if [ "$HEAD_RUN" != success ]; then

@@ -132,6 +132,12 @@ all_ready() {
     and .status.observedGeneration == .metadata.generation and .status.replicas == $n
     and .status.updatedReplicas == $n and .status.readyReplicas == $n' >/dev/null
 }
+# database_starts: true while the database's pod is ending or younger than 90 seconds. Then the shop needs
+# more time: a check that was killed at the wrong moment, or the learner, may just have replaced it.
+database_starts() {
+  kube get pod postgres-0 --ignore-not-found -o json 2>/dev/null | jq -e '.metadata.deletionTimestamp != null
+    or now - (.metadata.creationTimestamp | fromdate) < 90' >/dev/null 2>&1
+}
 # answers <seconds>: waits until all pods are ready and the shop has answered five times in a row.
 answers() {
   local until=$(($(now) + $1)) row=0
@@ -217,7 +223,7 @@ if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
 fi
 if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   check "the cluster answers" 'false'
-  info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+  devlab_cap_disk_pressure || info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
   finish
 fi
 devlab_hello_check_trap cleanup
@@ -241,10 +247,13 @@ export HEAD_RUN
 check "the newest run on main is green" 'test "$HEAD_RUN" = success'
 run_info "the newest commit on main" "$HEAD_RUN" "$HEAD_SHA"
 
-# The run may have been green before the last pod was ready.
+# The run may have been green before the last pod was ready. And while a new pod of the database starts, the
+# shop's pods may not be ready either.
 if tagged "$(running)" "$HEAD_SHA"; then
-  for _ in $(seq 30); do
-    if all_ready; then break; fi
+  WAIT=$(now)
+  until all_ready; do
+    SPENT=$(($(now) - WAIT))
+    if [ "$SPENT" -ge 60 ] || { [ "$SPENT" -ge 30 ] && ! database_starts; }; then break; fi
     sleep 1
   done
 fi
@@ -492,14 +501,9 @@ leaks() {
 
 export ANSWERS=no
 WORKS=no
-# database_starts: true while the database's pod is ending or younger than 90 seconds. Then the shop needs
-# more time: a check that was killed at the wrong moment, or the learner, may just have replaced it.
-database_starts() {
-  kube get pod postgres-0 --ignore-not-found -o json 2>/dev/null | jq -e '.metadata.deletionTimestamp != null
-    or now - (.metadata.creationTimestamp | fromdate) < 90' >/dev/null 2>&1
-}
-WAITED=20
+WAITED=0
 if [ "$READY" -gt 0 ]; then
+  WAITED=20
   if answers 20; then
     ANSWERS=yes
   elif database_starts; then
@@ -510,7 +514,9 @@ fi
 if [ "$ANSWERS$NEWEST" = yesyes ]; then WORKS=yes; fi
 if [ -n "$DEPLOYMENT" ]; then
   check "the shop answers on http://$DEVLAB_CAP_SHOP_NAME/api/products" 'test "$ANSWERS" = yes'
-  if [ "$ANSWERS" != yes ]; then
+  if [ "$ANSWERS" != yes ] && [ "$WAITED" = 0 ]; then
+    info "No pod of the Deployment shop is ready. Look at: kubectl -n shop get pods, and kubectl -n shop logs deployment/shop"
+  elif [ "$ANSWERS" != yes ]; then
     info "The check waited $WAITED seconds for the answer 200 and for a Deployment whose pods are all ready. Look at: kubectl -n shop get pods,services,ingresses, and kubectl -n shop logs deployment/shop"
   fi
 fi
@@ -986,6 +992,9 @@ for page in $(seq 10); do
       done < <(jq -r '.jobs[]? | "\(.id) \(.conclusion)"' <<<"$JOBS")
     done
   done <<<"$RUNS"
+  if [ "$page" = 10 ] && [ "$(wc -l <<<"$RUNS")" = 50 ]; then
+    info "There are many runs: the check has looked into the logs of the newest 500 only."
+  fi
 done
 LEFT=$((BEGIN + 530 - $(now)))
 if [ "$LEFT" -gt 60 ]; then LEFT=60; elif [ "$LEFT" -lt 10 ]; then LEFT=10; fi

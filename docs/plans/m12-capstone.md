@@ -699,12 +699,16 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Faults that the tests found:
    - *A full disk.* Every push leaves about 130 MB, and at about 90 percent k3s stops pods (after some 90 runs here). Now setup
      removes Docker's build cache (61 → 36 percent on the full VM), and above 80 percent the check removes old build cache and the
-     runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it touches
-     anything: before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
+     runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it pushes or
+     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
    - *`hello-repo.sh`, for Modules 5 and 8 too:* a bare `return` in an EXIT trap gives the status from before the trap, so after a
      **failed** check its images and its state stayed. A cancelled job lives on for up to 3 seconds and still does its
-     `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner has no job. The list of images
-     was one page of 50.
+     `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner works on none of
+     the check's runs. After 30 seconds it stops with an INFO, and the next check goes on. The list of images was one page of 50.
+   - *Found by CI, not here:* lab 5.2 failed on 4cee49b. `check` runs its command in a new bash, which knows only exported functions, and
+     `devlab_hello_images` had got an inner function that 5.2 and 8.5 don't export. So "the registry has the image" failed, and the
+     lines "gets no image" passed without looking. Both labs export it now. Shown in a plain bash with a stubbed Gitea: with the old
+     exports a present image is not found, with the new ones it is, and a missing one isn't. A search through every `check.sh` found no other lab with this gap.
    - The check began while a rollout was still going on (`kubectl wait` in the pipeline): now it waits up to 30 seconds. With a new
      database pod it waits 60 seconds for the shop, not 20.
    - A log could say `devlab-check-login: deployer`. Now only the Deployment itself proves that login.
@@ -712,7 +716,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    *Accepted gap:* what a wrong pipeline pushes under another image name stays in the registry when its tag isn't the check's commit. It
    can't be told apart from the learner's own images, so nothing is deleted.
 
-   **Not tested:** Modules 5 and 8 with the changed `hello-repo.sh` (their VM was not started; labs-e2e runs them), arm64, the lab in devlab's
+   **Not tested:** Modules 5 and 8 with the changed `hello-repo.sh` in a VM here (labs-e2e runs them; on 4cee49b, 5.2 failed, see above), arm64, the lab in devlab's
    own pages and with the CLI, the job in CI.
 
    Decided while writing (on the owner's behalf, for review):
