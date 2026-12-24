@@ -547,23 +547,26 @@ devlab_cap_shop_settings() {
 
 # devlab_cap_shop_room: makes room when the VM's disk is more than 80 percent full, for a check. Every push
 # leaves about 130 MB: the build cache, the runner's copy of the image and the one in the registry. At about
-# 90 percent, k3s stops pods. Only what can be had again goes: the build cache, and the runner's copies of
-# images that the registry has under the same tag. Says what it did, with info() of check.sh.
+# 90 percent, k3s stops pods. Only what can be had again goes: old build cache (the newest 2 GB stay, or an
+# image that is built with Maven would download everything again), and the runner's copies of images that the
+# registry has under the same tag. Says what it did, with info() of check.sh. Non-zero: k3s has stopped pods
+# and starts none, so a check would only do harm.
 devlab_cap_shop_room() {
   local used tag images
   used=$(devlab_cap_disk_used)
   if [ "$used" -gt 80 ]; then
-    docker builder prune -a -f >/dev/null 2>&1
+    docker builder prune -a -f --max-used-space 2GB >/dev/null 2>&1
     if images=$(devlab_hello_images); then
       while read -r tag; do
         if grep -qxF -- "$tag" <<<"$images"; then docker image rm "ci:3000/$DEVLAB_CAP_SHOP:$tag" >/dev/null 2>&1; fi
       done < <(docker image ls --format '{{.Tag}}' "ci:3000/$DEVLAB_CAP_SHOP" | grep -xE '[0-9a-f]{40}')
     fi
-    info "The VM's disk was $used percent full, so the check has removed Docker's build cache and old copies of the shop's images; the registry still has them. Now it is $(devlab_cap_disk_used) percent."
+    info "The VM's disk was $used percent full, so the check has removed old build cache of Docker and old copies of the shop's images; the registry still has them. Now it is $(devlab_cap_disk_used) percent."
   fi
   if kubectl --request-timeout=10s get nodes -o json 2>/dev/null |
     jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null; then
-    info "k3s says that the disk is too full (DiskPressure), and has stopped pods. A few minutes after there is room again, it starts them by itself. What takes the room: df -h / and docker system df"
+    info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
+    return 1
   fi
   return 0
 }

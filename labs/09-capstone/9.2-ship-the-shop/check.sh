@@ -221,7 +221,10 @@ if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   finish
 fi
 devlab_hello_check_trap cleanup
-devlab_cap_shop_room
+if ! devlab_cap_shop_room; then
+  check "there is room on the VM's disk" 'false'
+  finish
+fi
 if ! devlab_hello_clone 2>/dev/null; then
   check "the repository acme/shop can be cloned" 'false'
   info "The Git server didn't give out acme/shop. If the VM has just started, check again in a moment."
