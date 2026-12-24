@@ -489,12 +489,26 @@ leaks() {
 
 export ANSWERS=no
 WORKS=no
-if [ "$READY" -gt 0 ] && answers 20; then ANSWERS=yes; fi
+# database_starts: true while the database's pod is ending or younger than 90 seconds. Then the shop needs
+# more time: a check that was killed at the wrong moment, or the learner, may just have replaced it.
+database_starts() {
+  kube get pod postgres-0 --ignore-not-found -o json 2>/dev/null | jq -e '.metadata.deletionTimestamp != null
+    or now - (.metadata.creationTimestamp | fromdate) < 90' >/dev/null 2>&1
+}
+WAITED=20
+if [ "$READY" -gt 0 ]; then
+  if answers 20; then
+    ANSWERS=yes
+  elif database_starts; then
+    WAITED=60
+    if answers 40; then ANSWERS=yes; fi
+  fi
+fi
 if [ "$ANSWERS$NEWEST" = yesyes ]; then WORKS=yes; fi
 if [ -n "$DEPLOYMENT" ]; then
   check "the shop answers on http://$DEVLAB_CAP_SHOP_NAME/api/products" 'test "$ANSWERS" = yes'
   if [ "$ANSWERS" != yes ]; then
-    info "The check waited 20 seconds for the answer 200 and for a Deployment whose pods are all ready. Look at: kubectl -n shop get pods,services,ingresses, and kubectl -n shop logs deployment/shop"
+    info "The check waited $WAITED seconds for the answer 200 and for a Deployment whose pods are all ready. Look at: kubectl -n shop get pods,services,ingresses, and kubectl -n shop logs deployment/shop"
   fi
 fi
 
