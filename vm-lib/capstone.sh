@@ -585,6 +585,12 @@ devlab_cap_disk_pressure() {
     jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null || return 1
   info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
 }
+# devlab_cap_database_starts: true while the database's pod is ending or younger than 90 seconds. Then the shop's pods
+# need more time.
+devlab_cap_database_starts() {
+  timeout 15 kubectl -n shop get pod postgres-0 --ignore-not-found -o json 2>/dev/null |
+    jq -e '.metadata.deletionTimestamp != null or now - (.metadata.creationTimestamp | fromdate) < 90' >/dev/null 2>&1
+} 9>&-
 devlab_cap_disk_used() { df --output=pcent / | tail -n 1 | tr -dc 0-9; }
 
 # devlab_cap_shop_secret <name>: a secret of acme/shop for its pipeline; the value comes from stdin, so it

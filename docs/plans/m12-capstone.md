@@ -720,7 +720,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *A full disk.* Every push leaves about 130 MB, and at about 90 percent k3s stops pods (after some 90 runs here). Now setup
      removes Docker's build cache (61 → 36 percent on the full VM), and above 80 percent the check removes old build cache and the
      runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it pushes or
-     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
+     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 call `devlab_cap_shop_room` too: 9.3 and 9.4 push
+     nothing, but take pods away, which would not come back.
    - *`hello-repo.sh`, for Modules 5 and 8 too:* a bare `return` in an EXIT trap gives the status from before the trap, so after a
      **failed** check its images and its state stayed. A cancelled job lives on for up to 3 seconds and still does its
      `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner works on none of

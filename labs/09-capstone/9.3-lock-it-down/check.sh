@@ -65,7 +65,7 @@ if ! devlab_gitea_wait 60 >/dev/null 2>&1; then
 fi
 if ! devlab_k8s_wait 60 >/dev/null 2>&1; then
   check "the cluster answers" 'false'
-  info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
+  devlab_cap_disk_pressure || info "Look at it with: kubectl get pods -A. After a restart of the VM it needs up to a minute."
   finish
 fi
 devlab_check_alone
@@ -76,6 +76,10 @@ if ! cleanup; then
 fi
 trap 'cleanup || info "The check could not put everything back, because the Git server or the cluster did not answer. The next check does it first."' EXIT
 
+if ! devlab_cap_shop_room; then
+  check "there is room on the VM's disk" 'false'
+  finish
+fi
 if ! devlab_cap_infra_clone; then
   check "the branch main of acme/infra can be cloned" 'false'
   info "The check got no main from http://ci:3000/acme/infra. Is the repository still there, with a branch main?"
@@ -94,14 +98,24 @@ devlab_cap_as_learner 10 bash -c 'printf "%s\n" "$TF_HTTP_PASSWORD"; for name in
 
 HEAD_SHA=$(git -C "$PRIVATE/shop" rev-parse main 2>/dev/null)
 HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" 60 push)
-IMAGE="" READY=0 ANSWERED=no
-if DEPLOYMENT=$(kube -n shop get deployment shop --ignore-not-found -o json 2>/dev/null); then
-  ANSWERED=yes
-  if [ -n "$DEPLOYMENT" ]; then
-    IMAGE=$(jq -r '.spec.template.spec.containers[0].image' <<<"$DEPLOYMENT")
-    READY=$(jq -r '[.status.readyReplicas // 0, .status.updatedReplicas // 0] | min' <<<"$DEPLOYMENT")
+# After a restart of the VM, or after a check that was stopped, a pod may still be on its way.
+WAIT=$(passed)
+while :; do
+  IMAGE="" READY=0 ANSWERED=no
+  if DEPLOYMENT=$(kube -n shop get deployment shop --ignore-not-found -o json 2>/dev/null); then
+    ANSWERED=yes
+    if [ -n "$DEPLOYMENT" ]; then
+      IMAGE=$(jq -r '.spec.template.spec.containers[0].image' <<<"$DEPLOYMENT")
+      # Ready and new: as long as old pods are there, some of the ready ones are old.
+      READY=$(jq -r 'if (.status.observedGeneration // 0) < .metadata.generation then 0
+        else [([.status.readyReplicas // 0, .status.updatedReplicas // 0] | min) - ((.status.replicas // 0) - (.status.updatedReplicas // 0)), 0] | max end' <<<"$DEPLOYMENT")
+    fi
   fi
-fi
+  if [ "$ANSWERED" = yes ] && { [ "${IMAGE%@sha256:*}" != "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" ] || [ "$READY" -ge 2 ]; }; then break; fi
+  SPENT=$(($(passed) - WAIT))
+  if [ "$SPENT" -ge 60 ] || { [ "$SPENT" -ge 30 ] && ! devlab_cap_database_starts; }; then break; fi
+  sleep 1
+done
 export HEAD_RUN READY NEWEST=no
 if [ "${IMAGE%@sha256:*}" = "ci:3000/$DEVLAB_CAP_SHOP:$HEAD_SHA" ]; then NEWEST=yes; fi
 check "the newest run on main of acme/shop is green, and two pods of the shop run its image" \
