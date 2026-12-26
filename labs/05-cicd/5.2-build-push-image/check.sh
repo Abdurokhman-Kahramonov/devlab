@@ -79,9 +79,12 @@ export SCANNED=yes
     [ -n "$run" ] || continue
     for attempt in $(seq "$attempts"); do
       JOBS=$(devlab_hello_jobs "$run" "$attempt") || SCANNED=no
-      for job in $(jq -r '.jobs[]?.id' <<<"$JOBS"); do
-        devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs"
-      done
+      while read -r job result; do
+        [ -n "$job" ] || continue
+        # A job that was skipped, or stopped before it began, has no log.
+        devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs" ||
+          [[ "$result" != success && "$result" != failure ]] || SCANNED=no
+      done < <(jq -r '.jobs[]? | "\(.id) \(.conclusion)"' <<<"$JOBS")
     done
   done < <(jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1)"' <<<"$RUNS")
 } >"$DEVLAB_CHECK_DIR/text" 2>/dev/null
