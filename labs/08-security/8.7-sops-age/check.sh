@@ -4,7 +4,8 @@
 # repository, adds an entry for a registry that doesn't exist, encrypts it for the same keys and pushes
 # it to main. Only the pipeline can bring it into the cluster. The login that counts stays in it, so
 # the app goes on running. Afterwards main, the image and the cluster's Secret are as before; the Secret
-# is kept in $RESTORE until it is back, so the next check repairs a killed one.
+# is kept in $RESTORE until it is back, so the next check repairs a killed one. $MINE is what the check
+# brings there: a Secret with another login in it holds work of the learner's, and only the check's entry goes.
 # shellcheck disable=SC2016
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
@@ -13,6 +14,7 @@ source /opt/devlab/lib/hello-repo.sh
 
 STATE=/var/lib/devlab/8.7-sops-age
 RESTORE=$STATE/secret-before.json
+MINE=$STATE/secret-of-check.json
 FILE=k8s/registry.yaml
 # The entry that the check adds: it also tells the check's Secret from the learner's.
 MARK=devlab-check.invalid
@@ -28,27 +30,55 @@ entry() {
     | if .password then "\(.username):\(.password)" else (.auth | @base64d) end' 2>/dev/null
 }
 
+# marked: true if the Secret on stdin (plain or base64) has the check's entry.
+marked() {
+  jq -e --arg r "$MARK" '(.stringData[".dockerconfigjson"] // (.data[".dockerconfigjson"] | @base64d))
+    | fromjson | .auths | has($r)' >/dev/null 2>&1
+}
+# put_back: what the Secret in the cluster (on stdin, with the check's entry) has to become. The check changes
+# only the login, so only that goes back; everything else stays as it is. Is it the login that the check
+# has brought there, compared as JSON, then the one from before the check comes back; otherwise only the
+# check's entry goes, and so also when $MINE is missing. The resourceVersion stays: kubectl replace then
+# refuses if somebody changes the Secret at the same moment.
+put_back() {
+  cat - "$RESTORE" "$MINE" 2>/dev/null | jq -s --arg r "$MARK" '
+    ".dockerconfigjson" as $key
+    | def login: .stringData[$key] // (.data[$key] | @base64d) | fromjson;
+    .[0] as $now | .[1].data[$key] as $before | .[2] as $mine
+    | $now | .data[$key] |= if $before != null and $mine != null and ($now | login) == ($mine | login) then $before
+        else (@base64d | fromjson | del(.auths[$r]) | tojson | @base64) end'
+}
 secret_restore() {
-  local now
-  if [ ! -s "$RESTORE" ]; then
-    rm -f "$RESTORE"
-    return 0
-  fi
+  local now error try
+  [ -s "$RESTORE" ] || return 0
   devlab_k8s_wait 60 >/dev/null 2>&1 || return 1
-  now=$(cluster_secret) || return 1
-  # Without the check's entry, the learner has changed it since: that one stays.
-  if [ -n "$(entry "$MARK" <<<"$now")" ]; then
-    kubectl replace -f "$RESTORE" >/dev/null 2>&1 || return 1
-  fi
-  rm -f "$RESTORE"
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 1
+    now=$(cluster_secret) || return 1
+    # Without the check's entry (or without the Secret), it is the learner's: that stays.
+    marked <<<"$now" || return 0
+    if error=$(put_back <<<"$now" | kubectl replace -f - 2>&1 >/dev/null); then return 0; fi
+    if [[ "$error" == *"field is immutable"* ]]; then
+      info "The Secret registry in the cluster can't be changed any more (immutable), so the entry $MARK of an interrupted check stays in it."
+      return 0
+    fi
+  done
+  return 1
 }
 cleanup() {
   local status=0
   devlab_k8s_check_cleanup
   # First the runs end and main goes back, or a run could still apply the check's value.
   devlab_hello_check_cleanup || status=$?
-  # With 1, a run may still be going on: the copy of the Secret stays for the next check then.
-  if [ "$status" != 1 ] && ! secret_restore && [ "$status" = 0 ]; then status=1; fi
+  # With 1, a run may still be going on: both files stay for the next check then. With 2 too, because the
+  # check's commit is still on main, and the next run brings its value again.
+  if [ "$status" != 1 ]; then
+    if ! secret_restore; then
+      if [ "$status" = 0 ]; then status=1; fi
+    elif [ "$status" = 0 ]; then
+      rm -f "$RESTORE" "$MINE" "$RESTORE.new" "$MINE.new"
+    fi
+  fi
   return "$status"
 }
 # Right after a boot, the server needs a moment.
@@ -155,6 +185,9 @@ elif [ -z "$PLAIN" ]; then
 elif [ "$NAME" = "Secret registry" ] && [ "$LOGIN" != "$EXPECTED" ]; then
   info "The Secret needs the key .dockerconfigjson with the user and the token for the registry ci:3000. kubectl create secret docker-registry makes one."
 fi
+if marked <<<"$PLAIN"; then
+  info "$FILE on main still has the entry $MARK of an interrupted check. Take it out with sops edit, then commit and push. (git revert ends in a conflict if you have changed the file since.)"
+fi
 
 # --- The rules: what sops makes of a new Secret in this folder, without any option ---
 RULE_VALUES=no RULE_NAMES=no RULE_KEYS=""
@@ -221,15 +254,18 @@ fi
 MAIN_RUN=none ARRIVED=no
 if [ "$HEAD_RUN" = success ] && [ -n "$PLAIN" ] && [ -n "$KEYS" ] && [ "$VALUES" = yes ]; then
   VALUE=check:$(openssl rand -hex 16)
-  # On disk before anything changes; whole or not at all.
-  (umask 077 && cluster_secret | jq -e 'select(.kind == "Secret") | del(.metadata.resourceVersion,
-    .metadata.uid, .metadata.creationTimestamp, .metadata.managedFields)' >"$RESTORE.new") &&
-    mv "$RESTORE.new" "$RESTORE"
   jq --arg r "$MARK" --arg v "$VALUE" '
     def add: fromjson | .auths[$r] = {auth: ($v | @base64)} | tojson;
     if .stringData[".dockerconfigjson"] then .stringData[".dockerconfigjson"] |= add
     else .data[".dockerconfigjson"] |= (@base64d | add | @base64) end' <<<"$PLAIN" >"$DEVLAB_CHECK_DIR/next.json"
-  if [ -s "$RESTORE" ] && (cd "$DEVLAB_CHECK_DIR" && with_sops "" encrypt --age "$KEYS" \
+  # On disk before anything changes; each whole or not at all.
+  rm -f "$MINE"
+  (umask 077 && jq -e 'select(.kind == "Secret")' "$DEVLAB_CHECK_DIR/next.json" >"$MINE.new") &&
+    mv "$MINE.new" "$MINE"
+  (umask 077 && cluster_secret | jq -e 'select(.kind == "Secret") | del(.metadata.resourceVersion,
+    .metadata.uid, .metadata.creationTimestamp, .metadata.managedFields)' >"$RESTORE.new") &&
+    mv "$RESTORE.new" "$RESTORE"
+  if [ -s "$RESTORE" ] && [ -s "$MINE" ] && (cd "$DEVLAB_CHECK_DIR" && with_sops "" encrypt --age "$KEYS" \
     --encrypted-regex '^(data|stringData)$' --input-type json --output-type yaml next.json) >"$DEVLAB_CHECK_DIR/next.yaml"; then
     cp "$DEVLAB_CHECK_DIR/next.yaml" "$REPO/$FILE"
     devlab_hello_main_push "a new value" 180
