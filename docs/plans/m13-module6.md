@@ -1,0 +1,361 @@
+# Plan: M13 — Module 6, AWS & GCP → v0.9
+
+Status: **written on the owner's behalf (2026-12-27), for review.** Nothing has run in a VM yet; step 2 is the spike.
+Fixed by the owner: everything is simulated on the learner's computer and free; no cloud account, card, token or sign-up;
+no LocalStack; real-cloud exercises only as optional extras that are never checked; build without waiting for approval of
+this plan. The architect decided the rest (D81–D92, project.md §17). Publishing v0.9.0 needs the owner's own yes.
+
+How sure a statement is:
+- **[web]** read on 2026-12-27 at the page in "Sources". The long pages were read through a tool that summarises, so step 2
+  reads the few sentences a lab depends on again, in the original.
+- **[assumed]** not checked anywhere.
+- **(a)**, **(b)** … is measured by that question of step 2.
+
+## Goal
+The learner meets the cloud without a bill: accounts and rights, servers, files, a managed database, a network with a load
+balancer that heals itself, the monthly bill, and the same ideas on Google Cloud. They use the real tools (`aws`, OpenTofu with the
+`aws` and `google` providers) against an emulator inside a VM. Each lab says what the emulator doesn't do. Eight labs, about 8 hours.
+
+**Done when:**
+- 6.1–6.8 pass the real-VM cycle `start → check FAIL → solve → check PASS → reset → check FAIL` in `labs-e2e` and locally
+  (Windows/HCS); all other modules stay green;
+- `devlab lint` and shellcheck are green; every lab has `TUTORIAL.md`, `README.md`, 3 hints and `solution/`; every tutorial
+  `run` command was run on a real VM as `learner`;
+- every README has a section "What is different in the real cloud", and no check line claims more than the emulator really does;
+- each lab's wrong solutions fail only their own lines, its other valid solutions pass, and a check killed at three moments is
+  repaired by the next one;
+- 6.1–6.8 start, solve and check with the VM's internet cut (after its first boot), and nothing needs an account;
+- `tester` and `code-reviewer` have seen every PR, `security-reviewer` steps 2, 3 and the release;
+- v0.9.0 is **prepared**. It is tagged only after the owner's yes.
+
+## Which emulator
+What the labs need: machines that really run a program, a firewall that really closes a port, rights that are really refused, a
+load balancer that really forwards, a real PostgreSQL. A tool that only remembers API calls can't show any of this.
+
+| Tool | Licence, version | What really runs | Rights (IAM) | Verdict |
+|---|---|---|---|---|
+| **Floci** [web] | MIT; 2.7.0 (2026-12-15); a release every two weeks, 32,700 stars | EC2 = a Docker container that runs the user data, with SSH keys and the metadata address; security groups filter packets **if switched on**; ALB forwards HTTP and checks health; Auto Scaling starts and replaces; RDS is a real PostgreSQL | enforced **if switched on**: identity, resource, boundary and session policies, conditions | **chosen** (D81) |
+| AWS Emulator, from AWS itself [web] | CC0; 1.0.x since 2026-11-11, several releases a day | API first; its guide says fidelity of what services *do* varies. Nothing found that EC2 instances run | the guide says: not evaluated as on AWS, bucket policies not checked, "don't use it to test security" | no: 6.1–6.3 would teach something false. Telemetry is on by default. Look again before v1.0 |
+| MiniStack [web] | MIT; 1.5.x | RDS and ALB; `run-instances` gives a container's address. Security groups: nothing found | with `AUTH=true`; details not found | **plan B** if the spike rejects Floci |
+| LocalEmu [web] | Apache-2.0, a fork of LocalStack; 15 commits, 237 stars, no release on its page | EC2 as containers, packet filter | with a setting | no: too young, nothing to pin |
+| Moto, server mode [web] | Apache-2.0 [assumed]; 5.2.7, image 107 MB | nothing; it answers API calls | "very basic", after a number of free calls | no: no machine, no traffic |
+| LocalStack [web] | needs an account and a token since 2026-03 | — | — | out (owner) |
+
+| For Google Cloud | What it offers | Verdict |
+|---|---|---|
+| Google's own emulators [web, a second-hand list] | Pub/Sub, Firestore, Datastore, Bigtable, Spanner. No machines, no Cloud Storage, no IAM | no: for programmers, not for this module |
+| **floci-gcp** [web] | MIT; 0.16.0 (2026-12-16), 77 MB. Cloud Storage and Cloud Run (a real container), IAM enforced for both if switched on (Cloud Run: only its management). Compute Engine as containers, optional. **Not there:** managed instance groups, load-balancer traffic, firewall filtering, traffic splitting, the "who may call" check of Cloud Run | **chosen, for one lab** (D82) |
+
+What speaks against Floci, and what we do about it:
+- It is young and fast. Its security page shows 10 advisories on the first of 4 pages, 4 of them "high" (9 of the 10 published 2026-12-15, the day of 2.7.0; that 2.7.0
+  has the fixes is [assumed]). Only the newest release gets fixes. So: pinned, bumped before each devlab release, reachable only inside
+  a throwaway VM, its web console off (one of the advisories).
+- An action that it doesn't know is **allowed**, and the key `test` is always allowed [web]. So a check never trusts one "allowed", and
+  every refusal is tried for real (D86).
+- Its author says that it sends no telemetry [web, a blog post]. (l) looks at the traffic.
+
+## What can be taught truthfully
+| Topic of the old outline | Here |
+|---|---|
+| 6.1 MFA, budget alert, IAM | IAM users, groups, roles, keys: real, 6.1. MFA: 6.1 if (c) is good, else reading. **Budget alert: reading only**, because the emulator stores budgets but has no costs, so no alert can ever come |
+| 6.2 EC2 and security groups | real, 6.2 |
+| 6.3 S3 and RDS for shop | real, two labs: 6.3 and 6.4. **Not real:** Multi-AZ, and security groups in front of the database (written down, not filtered) |
+| 6.4 Terraform basics | dropped: 9.1 teaches them. 6.5 has a short start |
+| 6.5 VPC, ASG, ALB | real, 6.5. **Not real:** security groups in front of the ALB, private subnets (every machine gets out), scaling by load, "unhealthy" machines being replaced (only missing ones are) |
+| 6.6 Compute Engine with an instance group | dropped: floci-gcp has no instance groups, and Google's load balancer carries no traffic there. Instead 6.7: Cloud Storage, a service account and Cloud Run |
+| 6.7 a managed data or AI service | data: 6.4. **AI: dropped**; a fake model teaches nothing |
+| new | 6.6: the bill and the clean-up; 6.8: a boss fight |
+
+## Decisions
+All: *decided on the owner's behalf 2026-12-27, for review.*
+
+**D81 — AWS is Floci 2.7.0,** as a container pinned by index digest, from Docker Hub, then `mirror.gcr.io` if it has the digest (l).
+*Instead:* its program for Linux from GitHub: no Docker Hub, but 413 MB, not 101. AWS's own emulator has the best name, but says itself that it
+isn't for testing rights.
+
+**D82 — Google Cloud is one lab,** with floci-gcp 0.16.0. Cloud Storage, a service account, Cloud Run; no Compute Engine. The tutorial has a table
+AWS ↔ Google Cloud. *Instead:* no Google lab at all (then the module's name is wrong), or two labs on an emulator below version 1.0
+that can't carry them.
+
+**D83 — One new VM, `cloud`,** fixed 2 CPU / 3 GB / 20 GB on both profiles; (h) can make it 4 GB. *Instead:* `docker` has 2 GB, and older
+`docker` VMs would download 0.7 GB at every Start (the problem of D65); `cap` is full and takes 10 to 18 minutes to create.
+
+**D84 — Tools:** AWS CLI v2, 2.44.8, from AWS's versioned address (Ubuntu 24.04 has no package [assumed]). AWS publishes a PGP signature, no checksum: the bump PR
+checks the signature (key `FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C`, valid until 2027-07-01 [web]) and pins the SHA-256. OpenTofu as in D70, with
+the providers `aws` 6.75.0 and `google` 8.12.0 in OpenTofu's builds, in the offline mirror of D71. **No `gcloud`:** a big download, and it wants a login; 6.7
+uses OpenTofu and `curl`. *Instead:* only OpenTofu and no `aws`: but the CLI is what people use to look at things.
+
+**D85 — One machine image of our own.** Floci lets a file map an AMI id to a Docker image (`FLOCI_SERVICES_EC2_IMAGE_CATALOG_OVERLAY_PATH` [web]). `ami-devlab`
+is built in `clean` from D28's `eclipse-temurin:21-jre-noble` (Ubuntu 24.04) with `openssh-server`, `curl`, `jq`, `go-hello`, `shop.jar` and a small
+`s3get <bucket>/<key>`, which takes the machine's own role from the metadata address and signs with `curl --aws-sigv4`. So no machine
+downloads anything when it starts. *Instead:* the stock images: then each user data runs `apt install`, slowly and only with internet.
+
+**D86 — What is real, and what isn't.** Three words, the same in every README and check: **works** (the emulator does it, the check
+tries it), **written down** (stored, but has no effect here; a check may read it, and its line says "as written"), **not here** (only read about).
+Switched on: rights (`FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED`), S3's rules (`FLOCI_SERVICES_S3_ENFORCE_AUTH`), signatures
+(`FLOCI_AUTH_VALIDATE_SIGNATURES`), and in 6.2 and 6.3 the packet filter (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`); 6.5 and 6.8 only
+if (e) is good. Before a check believes any "refused", a user of its own without rights must be refused, a stranger's request must be refused, and the root must be let in, all
+at the same moment. Otherwise the line **fails** with "the test itself didn't work". *Instead:* everything as Floci comes: then every IAM lab passes with wrong rights.
+
+**D87 — Topics left out:** budget alerts, scaling by load, Multi-AZ, NAT gateways, AI services, Kubernetes in the cloud, serverless functions. The
+tutorials name the first four with what they do for real. *Instead:* labs whose check only reads back what was typed in.
+
+**D88 — Place in the course, and OpenTofu.** Module 6 stands between 5 and 7 in `course.yaml`, as its number says. OpenTofu's lesson is 9.1, which many haven't seen by
+then. So 6.1–6.4 use only the `aws` command, and 6.5's tutorial has two cards with what it needs (a block, a reference, `init`, `plan`, `apply`, `destroy`); state in a team,
+locks, imports and drift stay in 9.1, and 6.5 says so. *Instead:* put the module after the Capstone (a boss before the lessons), or `requires: 9.1`
+(sends beginners to the hardest module).
+
+**D89 — The real cloud is an extra, in words only.** The last step of a tutorial may say "If you have an account of your own", in plain text without
+Run button: what else to do there, what it can cost, how to delete it. Never needed, never checked. The READMEs say: **never type a real key
+into this VM.** *Instead:* optional labs with checks: somebody pays when a clean-up fails.
+
+**D90 — How the checks prove it.** As D48/D56/D66/D78, by result: real requests from inside machines, with the learner's own users and roles; a machine
+started by the check from the learner's template; values that setup made at random; a machine taken away and waited for. What a check makes carries the
+tag `devlab-check`, is noted on disk before, and is taken back in a `trap` or by the next check. A solved check takes at most 5 minutes
+(D80). *Instead:* reading the configuration, which can look right and not work.
+
+**D91 — The emulator is only inside the VM.** Port 4566 (and 4588 of floci-gcp) on 127.0.0.1, so no guard page (D51) and no link in the lesson are needed. Its
+Docker socket makes whoever controls it root on the VM, but `learner` has `sudo` anyway. The web console is off. `AWS_ENDPOINT_URL` stands in
+`/etc/environment`, so `aws` and OpenTofu go to the emulator without thinking [web: the provider reads it]. *Instead:* open to the
+browser: a console that had an advisory this month.
+
+**D92 — CI and release.** One Module 6 job, split only above 60 minutes (D42). v0.9.0 is prepared, tagged only after the owner's yes. The course has no
+gap in its numbers then.
+
+## The VM `cloud`
+| Part | Pin | Download, amd64 |
+|---|---|---|
+| Docker Engine | D27 | ~130 MB [assumed] |
+| Floci 2.7.0, `floci/floci` | index `sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687`, amd64 and arm64 | 101 MB [web] |
+| floci-gcp 0.16.0, `floci/floci-gcp` | index `sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921`, amd64 and arm64 | 77 MB [web] |
+| Floci's helpers: `alpine/socat`, the packet filter's helper image | (g) finds out which, and pins them | ~20 MB [assumed] |
+| `eclipse-temurin:21-jre-noble`, `postgres:17-alpine` | D28 | 103 + 120 MB |
+| Packages for `ami-devlab`; `go-hello`, `shop.jar` | Ubuntu; `apps-v0.4.0`, `apps-v0.1.0` | ~60 MB [assumed] |
+| OpenTofu 1.13.13 | D71 | 35 MB |
+| provider `aws` 6.75.0 | below | 174 MB [web] |
+| provider `google` 8.12.0 | below | 42 MB [web] |
+| AWS CLI 2.44.8 | SHA-256 from the spike | ~70 MB [assumed] |
+
+Sum: **about 0.95 GB** once, half of `cap`. Estimated first boot: 6 to 10 minutes.
+
+| Pin (github.com/opentofu) | amd64 | arm64 |
+|---|---|---|
+| `terraform-provider-aws_6.75.0_linux_*.zip` | `165a8e11567121976a305d34aad552e5ee0a1f971b74f005e0afd0492b0062be` | `3bbc7c2777b9cd86aa56a8c5c7fe6c2eb5db3fcfdca3b4b4325e369ba59e0062` |
+| `terraform-provider-google_8.12.0_linux_*.zip` | `3d9eee56fd44148a429baee37fb6f631f5cba86b1c2f3072da9bcc2d75f7eb5c` | `c56ee8ff838446f2fea6de4676e219919c1771fef64d8b70f0b1486cfb0c4e7d` |
+
+**Memory** (3 GB; all [assumed] but the shop and PostgreSQL): system and Docker 0.5, Floci 0.2, provider `aws` during a plan 0.8, shop 0.33 (m8), PostgreSQL 0.06
+(m10), four small machines 0.1: **~2.0 GB**. **Disk:** ~6 GB of 20 [assumed]. The development computer has ~30 GB free: one spike VM at a time, deleted at the end.
+
+**After a restart of the VM** (closing the laptop, D13's resume) the learner's cloud must still be there. Floci keeps its data on disk with
+`FLOCI_STORAGE_MODE=persistent` [web]; whether the machines come back is (i).
+
+```
+learner's terminal:  aws / tofu ──► 127.0.0.1:4566  Floci ──Docker socket──► containers
+                                                      ├─ EC2: ami-devlab, one container per machine
+                                                      ├─ ALB: a port of Floci itself
+                                                      └─ RDS: postgres:17-alpine
+6.7 only:            tofu / curl ─► 127.0.0.1:4588  floci-gcp ──► a container for Cloud Run
+```
+
+## Labs (refined §13 table)
+All on `cloud`; setup 600 s, check 600 s as the hard limit. The company is "Acme", region `us-east-1`. **Setup** removes what an older lab left, starts an empty Floci with this
+lab's settings, and fills the account.
+
+| ID | Level / min | Needs | Task | Check verifies | Only written down, or not here |
+|---|---|---|---|---|---|
+| 6.1-who-may-do-what | easy / 50 | 1.3 | Everybody at Acme uses the root key. Make a group that may only read one bucket, a user in it, and a role `deployer` that this user can take on; take away the old, leaked key of `ci-old` | With the learner's own keys: the user reads `reports`, can't write it and can't read `salaries`; as `deployer` writing to `releases` works, IAM and `salaries` don't; the leaked key is refused; no user has `*` on `*` | MFA (unless (c) is good), budget alert |
+| 6.2-first-server | medium / 60 | 2.4, 6.1 | A launch template `web`: image, key pair, user data that starts the app, a security group: port 8080 for everybody, SSH only from the machine `office`; start one server | The server answers with setup's random word; from `office` SSH opens, from `visitor` it doesn't, and 8080 does; a second machine that the **check** starts from the template answers too, without a hand; no key or password in the user data | user data runs once as a script, without cloud-init and systemd; no real virtual machine |
+| 6.3-files-without-keys | medium / 55 | 6.2 | The bucket `acme-price-lists` is open to the world, and a program has a key in its settings. Close the bucket, switch versions on, bring a deleted file back, let the server read with its role instead of the key; hand out one file by a link that ends | A stranger's request got the file at the start, now it is refused, and a public policy can't be put on again; the restored file equals the original (SHA-256); on a new machine from the template the role reads `prices/` and not `contracts/`; the old key is refused; the link opens exactly one file | encryption at rest, storage classes, copies in another region |
+| 6.4-managed-database | medium / 65 | 6.2, 2.7 | The shop's data must survive its server: make an RDS PostgreSQL, connect the shop, take a snapshot, bring back a table that a colleague deletes, protect the database from deletion | An order made by the check survives a **new** shop server; the learner's snapshot, restored by the check into a database of its own, has setup's rows; the lost table is back, with the orders made after the snapshot still there; deleting the database is refused | Multi-AZ, automatic failover; the security group in front of the database (its line says "as written") |
+| 6.5-network-in-code | hard / 80 | 6.2, 2.10 | Module 2's load balancer again, in OpenTofu: a VPC with two zones, an ALB, two servers in an Auto Scaling group. Then version 2, by a changed template | `plan` from a copy of the code is empty; the ALB answers from two machines in two zones, both version 2; the check takes one machine away: the ALB goes on answering, and a new machine serves within 90 s; the servers' group allows only the ALB's group (as written, or tried if (e) is good) | NAT gateway and private subnets, scaling by load, replacing machines that are only "unhealthy", HTTPS certificates |
+| 6.6-the-bill | medium / 45 | 6.2 | The bill has doubled. With a given price list (round numbers, made up): find what nobody uses (disks, addresses, snapshots, a stopped and a forgotten machine, in two regions), write down the most expensive and the sum, delete it, and give the rest owner tags | The answers equal what the check counts itself; everything unused is gone, also in the second region; everything in use is the same as before (same ids); each remaining machine, disk and bucket has the tag `owner` | the bill itself: the emulator has no costs; budget alerts |
+| 6.7-the-same-on-google | medium / 60 | 6.1, 6.5 | With OpenTofu on Google Cloud: a private bucket, a service account that may only read it, and the app on Cloud Run | `plan` is empty; with a token of the service account: reading 200, writing and the other bucket 403; a stranger: refused; the Cloud Run address answers with the right version; the service account is no `editor` or `owner` | who may *call* Cloud Run, scaling to zero, traffic splitting; machines, firewall and load balancer of Google Cloud |
+| 6.8-shop-window-down (B) | boss / 75 | 6.1–6.5 | "The site is down since the evening's change." Five faults (below); repair them **in the code**, short note `~/postmortem.md` | The ALB answers with setup's random text; after the check takes one machine away, the new one answers too; SSH isn't open to the world; the leaked key is refused; `plan` is empty; the bucket isn't public; the machines' role can read only what it needs | as 6.2, 6.3, 6.5 |
+
+`requires` uses the full ids: `1.3-users-permissions`, `2.4-apps-behind-nginx`, `2.7-postgres-remote`, `2.10-load-balancer`, and 6.x as above.
+
+### What must fail, and what must pass
+**6.1** Must fail: the user with `AdministratorAccess`; `s3:*` on `*`; the leaked key only "inactive" passes (it is refused), a second forgotten key of
+`ci-old` fails; the rights given to the user as `deployer` without the role; a role that everybody may take on. Must pass: managed or inline policies; an explicit
+`Deny`; rights by prefix. The keys are read from the learner's profiles `reader` and `deployer` in `~/.aws/config` (names fixed by the README).
+
+**6.2** Must fail: app started by hand over SSH (the check's own machine doesn't answer); SSH from `0.0.0.0/0`, or from the whole network; 8080 closed; the setup's word written
+into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by a rule for `office`'s group. Every "closed" has a
+counterpart on the same machine that is open at the same moment.
+
+**6.3** Must fail: object deleted and uploaded again without versions; the key moved from the settings into the user data; a role that reads the whole bucket; the bucket private
+only because its file is gone. Must pass: block public access, or no public policy and the block for the account; copying the old version or removing the
+delete marker. Whether the link really *ends* is (d); if not, the line reads the link's own end time and says "as written".
+
+**6.4** Must fail: shop still on its built-in database (the order is gone with the server); snapshot taken after the accident; the whole database put back (later orders lost).
+Must pass: `pg_dump` from the restored copy, or `INSERT … SELECT`. The learner restores into a second database first, as on AWS: a snapshot never overwrites.
+
+**6.5** Must fail: both machines in one zone; machines without the group (the one taken away doesn't come back); version 2 only on new machines; something made with `aws` and not in the
+code; `ignore_changes` on the template. Must pass: files or modules, `count` or `for_each`, an instance refresh or a group made new. The state is a local
+file here; the README says why that is wrong at work, and points to 9.1.
+
+**6.6** Must fail: an address in use released; the snapshot named `keep-until-audit` deleted; only one region looked at. Setup marks "in use" in ways the
+learner can see: attached, running and asked for, or named in the file `~/inventory.md`.
+
+**6.7** Must fail: `roles/editor`; the role on the project, not on the bucket; `allUsers`. An unknown role gives nothing in floci-gcp [web], so the check has a control: its own
+service account with the right role must be let in.
+
+**6.8, the faults:** (1) a typing error in the user data of the newest template: new machines don't start the app; (2) the target group sends to the wrong
+port; (3) the role lost the right to the settings' new place; (4) SSH was opened to the world by hand, so the code doesn't say so: `plan` shows it; (5) the
+key that did it, of a user `helper`, is still active. The path of the health check isn't a fault: with no healthy target an ALB sends to all, on AWS too.
+
+### Time of a solved check (estimates; the plan is updated with measured numbers)
+| Lab | Seconds | Lab | Seconds |
+|---|---|---|---|
+| 6.1 | 20 | 6.5 | 150 |
+| 6.2 | 50 | 6.6 | 25 |
+| 6.3 | 60 | 6.7 | 45 |
+| 6.4 | 120 | 6.8 | 160 |
+
+Auto Scaling looks every 10 s, and health checks run every 5 s at the fastest [web], so a new machine should serve after about 30 s; the limit is 90.
+
+### Hints and tutorials
+Three hints each: where to look; which command shows it; nearly the whole answer without the values. Tutorials work in a "tea shop" of their own (own buckets, own network), so the task
+stays untouched. Each ends with "What is different in the real cloud", and, if it fits, the optional extra of D89.
+
+| Lab | Tutorial |
+|---|---|
+| 6.1 | What an account is; root; user, group, role, policy; reading a policy line by line; "not allowed" against "forbidden"; taking on a role; keys and why they leak; MFA and a budget alert for a real account (reading) |
+| 6.2 | Region and zone; image, type, template; user data and its log; the metadata address; security groups: only "allow", and answers always get back |
+| 6.3 | Buckets aren't folders; four ways a bucket gets public; versions and the delete marker; links with an end; a role instead of a key |
+| 6.4 | What "managed" does for you and what not; snapshot, restore, new address; point in time; Multi-AZ (reading) |
+| 6.5 | OpenTofu in two cards; a drawing of the network; groups that name groups; the ALB and its target group; an Auto Scaling group; reading a plan before you say yes; private subnets and NAT (reading) |
+| 6.6 | What costs money while it sleeps; tags; looking into every region; a budget alert (reading) |
+| 6.7 | The table AWS ↔ Google Cloud; project, service account, role; Cloud Run |
+| 6.8 | Short: from the outside to the inside: balancer, target, machine, log, right |
+
+## Files
+- create: `labs/06-cloud/6.1-who-may-do-what/` … `6.8-shop-window-down/`
+- create: `vms/cloud.yaml`, `vms/cloud-cloud-init.yaml`
+- create: `vm-lib/cloud.sh` — pins, install, `ami-devlab`, start and reset of Floci and floci-gcp with a lab's settings, self-test; check helpers
+- change: `vm-lib/tofu.sh` — a list of providers (`DEVLAB_TOFU_PROVIDERS`, default `kubernetes`, so `cap` stays as it is)
+- change: `labs/course.yaml` (`id: 6`, `dir: 06-cloud`, `{ en: "AWS & GCP", uz: "AWS va GCP" }`, between 5 and 7; in step 3)
+- change: `.github/scripts/labs-e2e-modules.py` — owner 6 for `cloud.sh`, `vms/cloud*.yaml`; 6 added to `tofu.sh` and `sectools.sh`; its self-test expects `["9"]` for
+  `tofu.sh` today and `["6", "9"]` from step 3 on
+- change: `project.md`, `docs/plans/roadmap.md` (this PR); `README.md`, `docs/releases/v0.9.0.md` (step 11)
+- no Java, no UI: ids may have gaps or not, and the map takes any module (D68)
+
+Helpers in `cloud.sh` (signatures only):
+```
+devlab_cloud_provision                       # cloud-init: everything into `clean`
+devlab_cloud_start [setting=value ...]       # an empty Floci with this lab's settings; waits until it answers
+devlab_gcp_start
+devlab_cloud_root <aws arguments>            # as the account's root, for setups and checks
+devlab_cloud_as <profile> <aws arguments>    # with the learner's own keys
+devlab_cloud_enforced                        # D86's control: 0 works, 1 the test itself doesn't work
+devlab_cloud_from <instance> <command>       # runs inside a machine
+devlab_cloud_check_back                      # takes back all that is tagged devlab-check
+```
+
+## Steps (one PR each, in order)
+1. **This plan, project.md, roadmap.md** (architect). *Done when:* the docs PR is merged.
+2. **Spike: `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`, the list in `tofu.sh`, the owners in
+   `labs-e2e-modules.py`. Module 6 has no lab until step 3, so CI doesn't test `cloud` here, and the PR says so; `tofu.sh` runs Module 9's job. Results go below the table.
+
+   | | Question | If the answer is bad |
+   |---|---|---|
+   | a | **IAM.** With the three switches on: is a user without rights refused in S3, EC2, IAM, RDS, ELB, Auto Scaling? Do `Allow`, `Deny`, a prefix, a role that is taken on, and a machine's role work? Is a wrong secret with a right key refused? Which actions that the labs use are unknown to Floci, and so allowed? | An unknown action: no lab checks its refusal. S3 or roles not enforced: **stop, plan B** |
+   | b | **Machines.** Does `run-instances` with `ami-devlab` from a *local* image work offline? Does user data run, once, with its log? Metadata v2 and the role's keys? Does a change by hand inside survive a stop and start? | No local image: a registry on the VM's loopback (as D37). No user data: **stop, plan B** |
+   | c | **MFA.** Can a virtual device be switched on with `oathtool`, and does a rule with `aws:MultiFactorAuthPresent` refuse without it? | Reading only |
+   | d | **S3.** Public at first and then refused; is a new public policy refused; versions and delete marker; does a link stop working after its time? | The line for the link says "as written" |
+   | e | **Packet filter.** With it on: SSH from one machine and not from another; port 8080 from the VM's terminal, and at which address? **Does the ALB still reach its machines** if their group allows only the ALB's group? Does Floci need more rights for it (`NET_ADMIN`, a kernel module)? | Doesn't filter: 6.2 loses its main point; **stop, plan B**. ALB cut off: filter off in 6.5 and 6.8, groups there "as written" |
+   | f | **ALB and Auto Scaling.** Seconds from `terminate-instances` until a new machine serves (also when its container is only killed); requests that fail meanwhile; two zones; instance refresh to version 2; does the ALB stop sending to a dead target? | Over 90 s: a longer limit within D80. Killed container isn't seen: the check uses `terminate-instances` |
+   | g | **Offline.** After the first boot, the internet cut: everything of (a) to (f), and RDS. Which images does Floci pull or build by itself (socat, filter helper, PostgreSQL)? Can each be there before, pinned, and be named by a setting? | An image that can't be pinned: built or tagged by us under the name Floci looks for |
+   | h | **Memory, disk, time.** `tofu plan` and `apply` of 6.5's code with the `aws` provider: seconds, memory at the lowest moment. First boot: seconds, bytes | Under 400 MB free: 4 GB. Plan over 40 s: smaller code, `-parallelism` |
+   | i | **Restart.** VM restarted, and Docker killed: are account, buckets, machines, ALB and database back? Restore of `clean`, reset on a used VM: seconds; are all containers, networks and volumes of the old lab gone? | A unit starts the machines again; if that fails, the README of the lab says "Reset after a restart" |
+   | j | **RDS.** PostgreSQL 17 by a setting; seconds to create, to snapshot, to restore; the shop on a machine reaches it, by which name; deletion protection of an *instance* (the docs name clusters) | Over 60 s each: the check restores only once. No protection: that line goes, reading instead |
+   | k | **OpenTofu.** With `AWS_ENDPOINT_URL` and no endpoints in the code: `apply`, then is the second `plan` **empty**, three times? `destroy` leaves nothing? Which settings (`skip_…`, path style) are needed? The same for `google` against 4588 | A plan that is never empty: another resource for it, or a documented `ignore_changes` in the given code. `google` can't: 6.7 with `curl` |
+   | l | **Outside world.** `ss -ltn`: is anything open that isn't on 127.0.0.1? Does Floci connect to anywhere (`tcpdump` for ten minutes)? Does `mirror.gcr.io` have both digests? cosign for the image; PGP for the AWS CLI; does 2.7.0 fix the advisories of 2026-12-15? | A port open to the outside: a drop rule before Docker's (as D59). Telemetry: blocked. No mirror: Docker Hub, then the program from GitHub for Floci |
+   | m | **Google.** Cloud Run from a local image, offline; its address from the VM; a service account's token: 200 and 403 as in 6.7; the bucket for strangers | Cloud Run needs a registry: ours on the loopback. IAM doesn't hold: 6.7 without the 403 lines is worthless, so 6.7 is dropped and the module named "AWS" (owner is told) |
+
+   **Order:** a, b, e, g first: each of them can stop the plan. **Plan B** is MiniStack with the same questions, one day at most. If that fails too: no labs on fakes. The
+   module shrinks to what works (6.1, 6.3, 6.4, 6.6 need no packet filter), and the owner is told before more is built.
+3. **Lab 6.1** and `course.yaml`; the first run of the Module 6 job (security-reviewer: keys, the controls of D86).
+4. **Lab 6.2.**
+5. **Lab 6.3.**
+6. **Lab 6.4.**
+7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
+8. **Lab 6.6.**
+9. **Lab 6.7.**
+10. **Lab 6.8.**
+11. **Prepare v0.9.0** (release-engineer; security-reviewer: everything since v0.8.0): newest Floci with (a), (e), (g), (k) repeated; notes; README; 6.2 and 6.5 by
+    hand with the packaged app on Windows. **No tag without the owner's yes.**
+
+Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases tried, the check killed at three moments, setup on a
+solved VM, once with the internet cut, once after a restart of the VM; `tester` and `code-reviewer` before the merge.
+
+If time gets short, 6.6 and 6.7 can be left for later without touching the others.
+
+## CI time (estimates; step 3 on measures them)
+| Part | Minutes |
+|---|---|
+| Runner, Multipass, disk clean-up, creating `cloud` | 9–13 |
+| 6.1, 6.6, 6.7: 2–3 each | 6–9 |
+| 6.2, 6.3: 3–4 each | 6–8 |
+| 6.4, 6.5, 6.8: 5–7 each | 15–21 |
+| **sum** | **36–51** |
+
+Under D42's 60 minutes. Disk: one VM of about 7 GB of the runner's 39 GB. `course.yaml` is shared, so step 3 runs all modules once.
+
+## Tests (for `tester`)
+- Per lab: "Check verifies", "Must fail", "Must pass" above are the list. Each wrong solution fails its own lines and no other; an INFO names the reason.
+- **The controls:** switch each of the four settings of D86 off by hand in a solved VM: every line that depends on it must fail with "the test itself didn't work", never pass.
+- Floci stopped, Docker stopped, `AWS_ENDPOINT_URL` unset or pointing elsewhere: a FAIL with its reason, no hang, and no request leaves the VM.
+- A real-looking key (`AKIA…`) in the learner's profile is never printed.
+- Kill the check (`kill -KILL`) while its own user, machine, database or a missing group member exists: the next check passes, and nothing with `devlab-check` is left.
+- Learner's work outside the task (own buckets, own machines, the tutorial's tea shop) survives a check and doesn't fail it; 6.6 is the exception, and its README says so.
+- `tofu.sh`: with the default list, `cap`'s files are the same as before; wrong SHA-256 refused; `init` offline for all three providers.
+- `labs-e2e-modules.py self-test`; a change of `vm-lib/cloud.sh` selects module 6 only.
+- Time and memory of each check against the tables above; the numbers go into this plan.
+- No outside account: `grep` the module for hosts other than the lab's; `tcpdump` during one lab with the internet on.
+
+## Risks
+1. **The emulator is wrong somewhere**, and a learner believes it. Hence D86's three words, "What is different" in each README, and checks only on behaviour that the spike has seen.
+2. **Floci changes fast** and may stop, as LocalStack did. The version is pinned and MIT; an old one goes on working offline. A bump repeats four of the spike's questions.
+3. **"Unknown action = allowed"**: a learner's policy can look too narrow for AWS and still work here. The checks test what the task names; the README says that AWS is stricter.
+4. **Machines are containers:** no systemd, no kernel, no `reboot` lesson. Module 2 taught those on real VMs.
+5. **The `aws` provider is big** (174 MB packed): memory and seconds of `plan` are (h).
+6. **Docker Hub** is the only confirmed source of the emulators' images; it was slow before (D28, D67). (l) looks for a second one.
+7. **AWS CLI's signing key ends on 2027-07-01**; only a bump after that needs the new one.
+8. **arm64** isn't tried on real hardware (D25). All pins have arm64 builds.
+9. **Two emulators, one maker:** if the project stops, both go. For one Google lab that is accepted.
+
+## For the owner's review
+Nothing here blocks the work; each can be changed later at the cost named.
+1. **Floci, not AWS's own emulator** (D81). Floci can refuse and run things; AWS's has the better name but says it isn't for rights. Change: the check code of all labs.
+2. **Google Cloud is one lab, without machines** (D82). More isn't truthful today. If you'd rather have none, 6.7 goes and the module is called "AWS".
+3. **No AI service, no working budget alert, no scaling by load** (D87). They would only be typed in and read back.
+4. **The module stands between 5 and 7** and teaches OpenTofu in two cards (D88), although 9.1 has the real lesson. The other way is to put it last.
+5. **A new VM of 3 GB with ~0.95 GB of downloads** (D83), instead of a heavier `docker` VM.
+6. **Images from Docker Hub by a young project with many advisories** (D81, D91). Accepted because it runs only inside a throwaway VM, on 127.0.0.1.
+7. **The price list in 6.6 is made up.** Real prices change and differ by region; a wrong "real" price would be worse.
+8. **If the spike says no** to rights or the packet filter in both Floci and MiniStack, the module gets smaller instead of faked. You would hear before that.
+
+## Sources (read 2026-12-27)
+Floci: [README](https://github.com/floci-io/floci) · [releases](https://github.com/floci-io/floci/releases) · [image](https://hub.docker.com/r/floci/floci) ·
+[EC2](https://floci.io/floci/services/ec2/) · [IAM](https://floci.io/floci/services/iam/) · [ELB](https://floci.io/floci/services/elb/) ·
+[Auto Scaling](https://floci.io/floci/services/autoscaling/) · [RDS](https://floci.io/floci/services/rds/) · [S3](https://floci.io/floci/services/s3/) ·
+[budgets](https://floci.io/floci/services/budgets/) · [settings](https://floci.io/floci/configuration/environment-variables/) ·
+[storage](https://floci.io/floci/configuration/storage/) · [Docker](https://floci.io/floci/configuration/docker/) ·
+[advisories](https://github.com/floci-io/floci/security/advisories) ·
+["no telemetry" (author's post)](https://dev.to/hectorvent/meet-floci-a-fast-free-no-strings-aws-emulator-no-auth-token-no-quotas-2gdh)
+
+floci-gcp: [README](https://github.com/floci-io/floci-gcp) · [Compute](https://floci.io/floci-gcp/services/compute/) ·
+[IAM](https://floci.io/floci-gcp/services/iam/) · [Cloud Run](https://floci.io/floci-gcp/services/cloud-run/) ·
+[Cloud Storage](https://floci.io/floci-gcp/services/gcs/) · [image](https://hub.docker.com/r/floci/floci-gcp)
+
+Others: [AWS Emulator, guide](https://docs.aws.amazon.com/emulator/latest/userguide/what-is-service.html), its
+[security page](https://docs.aws.amazon.com/emulator/latest/userguide/security.html), [fidelity](https://docs.aws.amazon.com/emulator/latest/userguide/fidelity.html) and
+[code](https://github.com/aws/aws-emulator) · [MiniStack](https://github.com/ministackorg/ministack) · [LocalEmu](https://github.com/localemu/localemu) ·
+[Moto, IAM](https://docs.getmoto.org/en/latest/docs/iam.html), [server mode](https://docs.getmoto.org/en/latest/docs/server_mode.html),
+[releases](https://github.com/getmoto/moto/releases) · [LocalStack's change (secondary)](https://www.buildmvpfast.com/blog/localstack-archived-github-account-required-open-source-2026) ·
+[Google's emulators (secondary)](https://antifailure.dev/docs/guides/gcp)
+
+Tools: [`aws` provider builds](https://github.com/opentofu/terraform-provider-aws/releases) · [`google` provider builds](https://github.com/opentofu/terraform-provider-google/releases) ·
+[`AWS_ENDPOINT_URL` in the provider](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/guides/custom-service-endpoints.html.markdown) ·
+[AWS CLI, versions and signature](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-version.html) · [its changelog](https://github.com/aws/aws-cli/blob/v2/CHANGELOG.rst)
