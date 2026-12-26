@@ -26,7 +26,7 @@ balancer that heals itself, the monthly bill, and the same ideas on Google Cloud
 - each lab's wrong solutions fail only their own lines, its other valid solutions pass, and a check killed at three moments is
   repaired by the next one;
 - 6.1–6.8 start, solve and check with the VM's internet cut (after its first boot), and nothing needs an account;
-- `tester` and `code-reviewer` have seen every PR, `security-reviewer` steps 2b, 3 and the release;
+- `tester` and `code-reviewer` have seen every PR, `security-reviewer` steps 2a, 2b, 3 and the release;
 - v0.9.0 is **prepared**. It is tagged only after the owner's yes.
 
 ## Which emulator
@@ -48,8 +48,8 @@ load balancer that really forwards, a real PostgreSQL. A tool that only remember
 | **floci-gcp** [web] | MIT; 0.16.0 (2026-12-16), 77 MB. Cloud Storage and Cloud Run (a real container), IAM enforced for both if switched on (Cloud Run: only its management). Compute Engine as containers, optional. **Not there:** managed instance groups, load-balancer traffic, firewall filtering, traffic splitting, the "who may call" check of Cloud Run | **chosen, for one lab** (D82) |
 
 What speaks against Floci, and what we do about it:
-- It is young and fast, and has had many holes: 38 advisories, 9 of them critical, one of these a way around the enforcement of rights [review]. The nine of
-  2026-12-15 are fixed in 2.7.0 [web], so **2.7.0 is the lowest version allowed**. Only the newest release gets fixes. So: pinned, bumped before each devlab
+- It is young and fast, and has had many holes: 38 advisories, 9 of them critical, one of these a way around the enforcement of rights [review]. The 18 of
+  2026-12-15 (3 critical, that way around among them) are fixed in 2.7.0 [review], so **2.7.0 is the lowest version allowed**. Only the newest release gets fixes. So: pinned, bumped before each devlab
   release, reachable only inside a throwaway VM, its web console off (one of the advisories).
 - A machine **without** a role gets the all-powerful `test` keys in its environment [review]. So `s3get` and the checks take keys only from the metadata address (D86).
 - An action that it doesn't know is **allowed**, and the key `test` is always allowed [web]. So a check never trusts one "allowed", and
@@ -92,7 +92,7 @@ uses OpenTofu and `curl`. *Instead:* only OpenTofu and no `aws`: but the CLI is 
 **D85 — One machine image of our own.** Floci lets a file map an AMI id to a Docker image (`FLOCI_SERVICES_EC2_IMAGE_CATALOG_OVERLAY_PATH` [web]). `ami-devlab`
 is built in `clean` from D28's `eclipse-temurin:21-jre-noble` (Ubuntu 24.04) with `openssh-server`, `socat`, `ca-certificates`, `curl`, `jq`,
 `go-hello`, `shop.jar` and a small `s3get <bucket>/<key>`, which signs with `curl --aws-sigv4`. `s3get` takes its keys **only** from the machine's role at the metadata address, never from the
-environment; without a role it fails. Without `openssh-server`, `socat` and `ca-certificates` Floci would run `apt-get` in each machine [review]. So no machine downloads anything when it starts. *Instead:* the stock images: then each user data runs `apt install`, slowly and only with internet.
+environment; without a role it fails. Without an SSH server, `socat` or `curl` Floci would run `apt-get` in each machine [review]; `ca-certificates` is there for the learner's own HTTPS. So no machine downloads anything when it starts. *Instead:* the stock images: then each user data runs `apt install`, slowly and only with internet.
 
 **D86 — What is real, and what isn't.** Three words, the same in every README and check: **works** (the emulator does it, the check
 tries it), **written down** (stored, but has no effect here; a check may read it, and its line says "as written"), **not here** (only read about).
@@ -172,7 +172,7 @@ lab's settings, and fills the account.
 
 | ID | Level / min | Needs | Task | Check verifies | Only written down, or not here |
 |---|---|---|---|---|---|
-| 6.1-who-may-do-what | easy / 50 | 1.3 | Everybody at Acme uses the root key. Make a group that may only read one bucket, a user in it, and a role `deployer` that only this user can take on, and only with a second factor (MFA); take away the old, leaked key of `ci-old` | With the learner's own keys: the user reads `reports`, can't write it, can't read `salaries` and, **without the role, can't write `releases`**; without a code the role is refused; as `deployer` writing to `releases` works, IAM and `salaries` don't; **a user made by the check can't take on `deployer`**; the leaked key is refused and **`ci-old` has no active key**; no user has `*` on `*` | budget alert |
+| 6.1-who-may-do-what | medium / 60 | 1.3 | Everybody at Acme uses the root key. Make a group that may only read one bucket, a user in it, and a role `deployer` that only this user can take on, and only with a second factor (MFA); take away the old, leaked key of `ci-old` | With the learner's own keys: the user reads `reports`, can't write it, can't read `salaries` and, **without the role, can't write `releases`**; without a code the role is refused; as `deployer` writing to `releases` works, IAM and `salaries` don't; **a user made by the check can't take on `deployer`**; the leaked key is refused and **`ci-old` has no active key**; no user has `*` on `*` | budget alert |
 | 6.2-first-server | medium / 60 | 2.4, 6.1 | A launch template `web`: image, key pair, user data that starts the app, a security group: port 8080 for everybody, SSH only from the machine `office`; start one server | The server answers with setup's random word; from `office` SSH opens, from `visitor` it doesn't, and 8080 does; a second machine that the **check** starts from the template answers too, without a hand; no key or password in the user data | user data runs once as a script, without cloud-init and systemd; no real virtual machine |
 | 6.3-files-without-keys | medium / 55 | 6.2 | The bucket `acme-price-lists` is open to the world, and a program has a key in its settings. Somebody "saved money" by suspending the versions, and then a file was deleted. Close the bucket, bring the file back, switch versions on again, let the server read with its role instead of the key; hand out one file by a link that ends | A stranger's request is refused now, and a public policy can't be put on again; the file is back and equals the original (SHA-256); versions are on: a file that the check writes twice has two; on a new machine from the template the role reads `prices/` and not `contracts/`; the old key is refused; the link opens exactly one file | encryption at rest, storage classes, copies in another region |
 | 6.4-managed-database | medium / 65 | 6.2, 2.7 | The shop's data must survive its server: make an RDS PostgreSQL, connect the shop, load the table `vouchers` from a file, take the snapshot `before-friday`, run `~/friday.sh` (the accident), bring `vouchers` back, protect the database from deletion | An order made by the check survives a **new** shop server; the snapshot, restored by the check into a database of its own, has all vouchers; in the real database `vouchers` is back with the same rows and its primary key, and Friday's orders are still there; deleting the database is refused | Multi-AZ, automatic failover; the security group in front of the database (its line says "as written") |
@@ -188,7 +188,10 @@ lab's settings, and fills the account.
 everybody may take on; a role without the condition for MFA. Must pass: managed or inline policies; an explicit `Deny`; rights by prefix; the leaked keys deleted, or only inactive. The keys are read from the
 learner's profiles `reader` and `deployer` in `~/.aws/config`, and the seed of the second factor from `~/.aws/mfa-seed` (mode 600; in real life it is in a phone), because the check needs a code. All names are fixed by the README.
 **How "nobody else" is tried:** the check's own user may call `sts:AssumeRole` on everything and gives a right code of a device of its own; so only the role's own rule can refuse it. Without that, the
-refusal would prove nothing. A role that trusts the whole account fails here; the README asks for this one user by name.
+refusal would prove nothing. A role that trusts the whole account fails here; the README asks for this one user by name. The counterpart, at the same moment: the same user, with the same device, takes on a role that the check made with the same condition for MFA. If that fails, the test itself didn't work.
+**The code.** Floci takes a code of the step before, now or after, but only one that is later than the last one used, and only taking on a role uses one up [review]. So the check tries the code of now; if it was already used, it
+waits for the next step (30 s at most) and tries once more. It never sends the next step's code early, or the learner's own next code would be refused. It takes on `deployer` **once** and keeps that session for all its lines,
+with `sts assume-role --serial-number --token-code`: the profile would ask on a terminal, and a check has none. A refused code has its own message and is never reported as "the role refuses you".
 
 **6.2** Must fail: app started by hand over SSH (the check's own machine doesn't answer); SSH from `0.0.0.0/0`, or from the whole network; 8080 closed; the setup's word written
 into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by a rule for `office`'s group. Every "closed" has a
@@ -203,9 +206,12 @@ link really *ends* is (d), tried with a short one of the check's own; if not, th
 
 **6.4, the accident.** The lost table is `vouchers`, a table of its own that the shop doesn't use: `orders.product_id` points to `products`, so with either of these the foreign key would have to come back too, and 2.8 has
 taught that already. No other table points to `vouchers`, so there is no foreign key to bring back; its primary key (`code`) must be back. The parts:
-- `~/shop/vouchers.sql`: makes and fills the table with codes that setup draws at random. The learner loads it into the new database. Setup keeps the right rows in a file for root only, and the check compares with that.
-- `~/friday.sh` (run by the learner after the snapshot): stops with a clear message, and changes nothing, unless the shop's tables and `vouchers` are there **and** the snapshot `before-friday` is ready. Then it adds three orders and
+- `~/shop/vouchers.sql`: makes and fills the table with codes that setup draws at random. The learner loads it into the new database, **after** the shop's first start: Flyway refuses a database that has tables but no history of its own. So the file stops with a clear message if the table `products` isn't there. It also writes the time of loading
+  into the table's comment. Setup keeps the right rows in a file for root only, and the check compares with that.
+- `~/friday.sh` (run by the learner after the snapshot): stops with a clear message, and changes nothing, unless the shop's tables and `vouchers` are there **and** the snapshot `before-friday` is ready **and** younger than the loading of `vouchers`: an older one has no vouchers, and after the accident nothing could bring them back. Then it adds three orders and
   drops `vouchers`, deletes `vouchers.sql` (otherwise loading it again would be the easy way around the snapshot), and notes the orders' ids in a file for root only. A second run says that Friday is over.
+- **The login:** the README fixes the database's identifier, name and user, and setup writes them with a random password into `~/shop/db.env` (mode 600). The learner makes the database with them; `friday.sh` and the check log in with them. A login
+  that fails gets its own message.
 - **If it never ran**, the lines about the accident fail with "Friday hasn't happened yet: run ~/friday.sh after your snapshot"; the other lines are judged as usual.
 
 Must fail: shop still on its built-in database (the order is gone with the server); the whole database put back or replaced by the copy (Friday's orders lost); rows of `vouchers` missing or changed; `vouchers` back without its key. Must pass: `pg_dump` from
@@ -238,7 +244,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 ### Time of a solved check (estimates; the plan is updated with measured numbers)
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
-| 6.1 | 25 | 6.5 | 170 |
+| 6.1 | 25, or 55 just after the learner used a code | 6.5 | 170 |
 | 6.2 | 50 | 6.6 | 25 |
 | 6.3 | 60 | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
@@ -268,7 +274,7 @@ stays untouched. Each ends with "What is different in the real cloud", and, if i
   folder. Each provider gets its pins and its form: zip (`kubernetes`) or unpacked (`aws`, `google`), where the SHA-256 of the unpacked program is pinned too, because the zip is gone after the install. Self-test for each
 - change: `labs/course.yaml` (`id: 6`, `dir: 06-cloud`, `{ en: "AWS & GCP", uz: "AWS va GCP" }`, between 5 and 7; in step 3)
 - change: `.github/scripts/labs-e2e-modules.py` — owner 6 for `cloud.sh`, `vms/cloud*.yaml`; 6 added to `tofu.sh` and `sectools.sh`; its self-test expects `["9"]` for
-  `tofu.sh` today and `["6", "9"]` from step 2a on
+  `tofu.sh`, also after step 2a, because only modules in `course.yaml` are chosen; step 3 changes that line to `["6", "9"]`
 - change: `project.md`, `docs/plans/roadmap.md` (this PR); `README.md`, `docs/releases/v0.9.0.md` (step 11)
 - no Java, no UI: ids may have gaps or not, and the map takes any module (D68)
 
@@ -287,7 +293,7 @@ devlab_cloud_check_back                      # takes back all that is tagged dev
 ## Steps (one PR each, in order)
 1. **This plan, project.md, roadmap.md** (architect). *Done when:* the docs PR is merged.
 2. Two PRs:
-   - **2a. The providers in `tofu.sh` and the owners in `labs-e2e-modules.py`** (lab-author), nothing else. That script is shared, so **CI runs all modules**, once, for a small change. *Done when:* all are green, and `cap`'s
+   - **2a. The providers in `tofu.sh` and the owners in `labs-e2e-modules.py`** (lab-author; security-reviewer: a CI script, pinned downloads), nothing else. That script is shared, so **CI runs all modules**, once, for a small change. *Done when:* all are green, and `cap`'s
      files are the same as before.
    - **2b. Spike: `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`. Module 6 has no lab until step 3, so CI tests nothing of it, and the PR says so. Results go
      below the table.
@@ -296,7 +302,7 @@ devlab_cloud_check_back                      # takes back all that is tagged dev
    |---|---|---|
    | a | **IAM.** With the three switches on: is a user without rights refused in S3, EC2, IAM, RDS, ELB, Auto Scaling? Do `Allow`, `Deny`, a prefix, a role that is taken on, and a machine's role work? Is a wrong secret with a right key refused? Which keys does a machine without a role see, in its environment and at the metadata address? Which actions that the labs use are unknown to Floci, and so allowed? | An unknown action: no lab checks its refusal. S3 or roles not enforced: **stop, plan B** |
    | b | **Machines.** Does `run-instances` with `ami-devlab` from a *local* image work offline? Does user data run, once, with its log? Metadata v2 and the role's keys? Does a change by hand inside survive a stop and start? | No local image: a registry on the VM's loopback (as D37). No user data: **stop, plan B** |
-   | c | **MFA.** Can a virtual device be switched on with `oathtool`, and does a rule with `aws:MultiFactorAuthPresent` refuse without it? Expected: yes. Is a code refused when it is used twice (the check would have to wait 30 s)? | Reading only; 6.1 loses those lines |
+   | c | **MFA.** Can a virtual device be switched on with `oathtool`, and does a rule with `aws:MultiFactorAuthPresent` refuse without it? Expected: yes, and a code that was used is refused; does the check's way (6.1, "The code") work right after the learner's? | Reading only; 6.1 loses those lines |
    | d | **S3.** Public at first and then refused; is a new public policy refused; versions on, suspended, file deleted: is the old version still there, and can it come back? Does a link stop working after its time? | The line for the link says "as written" |
    | e | **Packet filter.** With it on: SSH from one machine and not from another; port 8080 from the VM's terminal, and at which address? **Does the ALB still reach its machines** if their group allows only the ALB's group? Does Floci need more rights for it (`NET_ADMIN`, a kernel module)? | Doesn't filter: 6.2 loses its main point; **stop, plan B**. The ALB: the plan already has the filter off in 6.5 and 6.8; a good answer makes those lines real tests |
    | f | **ALB and Auto Scaling.** Seconds from `terminate-instances` until a new machine serves (also when its container is only killed); requests that fail meanwhile; two zones; instance refresh to version 2; does the ALB stop sending to a dead target? | Over 90 s: a longer limit within D80. Killed container isn't seen: the check uses `terminate-instances` |
@@ -341,10 +347,11 @@ Under D42's 60 minutes. Disk: one VM of about 8.5 GB of the runner's 39 GB. `lab
 - Per lab: "Check verifies", "Must fail", "Must pass" above are the list. Each wrong solution fails its own lines and no other; an INFO names the reason.
 - **The controls:** switch each of the four settings of D86 off by hand in a solved VM: every line that depends on it must fail with "the test itself didn't work", never pass.
 - Floci stopped, Docker stopped, `AWS_ENDPOINT_URL` unset or pointing elsewhere: a FAIL with its reason, no hang, and no request leaves the VM.
-- A real-looking key (`AKIA…`) in the learner's profile is never printed.
+- A real-looking key (`AKIA…`) in the learner's profile, the seed of the second factor and the database's password are never printed.
+- 6.1: Check directly after the learner took on `deployer`, and twice in a row: both pass, and the learner's next code works.
 - Kill the check (`kill -KILL`) while its own user, machine, database or a missing group member exists: the next check passes, and nothing with `devlab-check` is left.
 - A machine without a role, whose environment has the `test` keys: every line about its rights fails.
-- 6.4: Check before `~/friday.sh`; `friday.sh` without a snapshot, before the shop's tables exist, and twice; Check with the protection off: the database is still there afterwards.
+- 6.4: Check before `~/friday.sh`; `vouchers.sql` before the shop's first start; `friday.sh` without a snapshot, with one that is older than `vouchers`, before the shop's tables exist, and twice; a wrong password; Check with the protection off: the database is still there afterwards.
 - Learner's work outside the task (own buckets, own machines, the tutorial's tea shop) survives a check and doesn't fail it; 6.6 is the exception, and its README says so.
 - `tofu.sh`: with the default list, `cap`'s files are the same as before; wrong SHA-256 refused; `init` offline for all three providers.
 - `labs-e2e-modules.py self-test`; a change of `vm-lib/cloud.sh` selects module 6 only.
