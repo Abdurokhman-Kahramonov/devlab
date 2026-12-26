@@ -1949,8 +1949,8 @@ devlab_cap_now() { date +%s.%N; }
 devlab_cap_pages() {
   local rc
   systemctl is-active --quiet pager || return 2
-  # With a limit: whoever breaks into Alertmanager could make the file very long.
-  timeout -k 2 10 python3 -I - "$1" "$2" /var/lib/pager/messages <<'PY'
+  # With limits (seconds, and 1 GB of addresses): whoever breaks into Alertmanager could make the file very long.
+  (ulimit -v 1000000 && exec timeout -k 2 10 python3 -I - "$1" "$2" /var/lib/pager/messages) <<'PY'
 import datetime, json, os, sys
 # Python ends with 1 after an error, and that would mean "none".
 sys.excepthook = lambda *_: os._exit(2)
@@ -2086,22 +2086,32 @@ devlab_cap_pod() {
     | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty' <<<"$answer" || return 2
 }
 
-# devlab_cap_ask <namespace> <pod> <port> <path> <seconds> <bytes>: prints what a pod answers to a GET, asked through the API
-# server: the node goes through every wall. Only status 200 is an answer, and never more than so many bytes.
-# Not with `kubectl get --raw`: it follows a redirect to any address, as root and from this VM. So a pod that somebody has broken into
-# could send out what it knows, past all NetworkPolicies.
+# devlab_cap_ask <namespace> <pod> <port> <path> <seconds> <bytes> [POST]: prints what a pod answers to a GET (or an empty
+# POST), asked through the API server: the node goes through every wall. Only status 200 is an answer, and never more than
+# so many bytes. 2: status 404, there is no such page or pod. 1: no answer, or another status.
+# Not with `kubectl get --raw` or `kubectl create --raw`: they follow a redirect to any address, as root and from this VM. So
+# a pod that somebody has broken into could send out what it knows, past all NetworkPolicies.
 devlab_cap_ask() {
-  local folder server code rc=1
-  folder=$(mktemp -d) || return 1 # only root can read it
+  local folder server code rc=1 parent=/run/devlab-cap-ask
+  local -a method=()
+  # An empty body, and no word about its type.
+  if [ "${7:-GET}" = POST ]; then method=(-X POST -d "" -H "Content-Type:"); fi
+  # In memory, and only for root: the administrator's key is in it for a moment. What a killed check left goes here.
+  install -d -m 700 "$parent" || return 1
+  find "$parent" -mindepth 1 -maxdepth 1 -mmin +5 -exec rm -rf {} + 2>/dev/null
+  folder=$(mktemp -d -p "$parent") || return 1
   if timeout 10 kubectl config view --raw --minify -o json >"$folder/config" 2>/dev/null &&
     server=$(jq -er '.clusters[0].cluster.server' "$folder/config") &&
     jq -er '.clusters[0].cluster["certificate-authority-data"]' "$folder/config" | base64 -d >"$folder/ca" &&
     jq -er '.users[0].user["client-certificate-data"]' "$folder/config" | base64 -d >"$folder/cert" &&
     jq -er '.users[0].user["client-key-data"]' "$folder/config" | base64 -d >"$folder/key" &&
     code=$(curl -q -s -g --noproxy '*' --proto '=https' -m "$5" --max-filesize "$6" --cacert "$folder/ca" --cert "$folder/cert" \
-      --key "$folder/key" -o "$folder/answer" -w '%{http_code}' "$server/api/v1/namespaces/$1/pods/$2:$3/proxy$4" 2>/dev/null) &&
-    [ "$code" = 200 ]; then
-    if [ ! -e "$folder/answer" ] || cat "$folder/answer"; then rc=0; fi
+      --key "$folder/key" "${method[@]}" -o "$folder/answer" -w '%{http_code}' "$server/api/v1/namespaces/$1/pods/$2:$3/proxy$4" 2>/dev/null); then
+    if [ "$code" = 404 ]; then
+      rc=2
+    elif [ "$code" = 200 ]; then
+      if [ ! -e "$folder/answer" ] || cat "$folder/answer"; then rc=0; fi
+    fi
   fi
   rm -rf "$folder"
   return "$rc"
@@ -2119,12 +2129,7 @@ devlab_cap_shop_container() {
 # devlab_cap_chaos <pod> <path and query>: POST to the shop's /chaos in this pod. Through the API server:
 # from outside, 9.3 closes that path, and the node may always reach its pods. 2: there is no such page (the
 # shop runs without CHAOS_ENABLED) or no such pod. 1: no answer.
-devlab_cap_chaos() {
-  local said
-  said=$(timeout 15 kubectl create --raw "/api/v1/namespaces/shop/pods/$1:8080/proxy/chaos/$2" -f /dev/null 2>&1 >/dev/null) && return 0
-  if grep -q '(NotFound)' <<<"$said"; then return 2; fi
-  return 1
-}
+devlab_cap_chaos() { devlab_cap_ask shop "$1" 8080 "/chaos/$2" 10 100000 POST >/dev/null; }
 
 # devlab_cap_errors_on <percent>: so many of the requests to one of the shop's pods fail. It ends with
 # devlab_cap_errors_off, or by itself after four minutes: so also when a check is killed. Only this pod's
@@ -2135,8 +2140,9 @@ devlab_cap_errors_on() {
   pod=$(devlab_cap_pod shop shop) || return $?
   id=$(devlab_cap_shop_container "$pod") && [ -n "$id" ] || return 1
   devlab_cap_change errors <<<"$pod $id" || return 1
+  # shellcheck disable=SC2016 # expands in the unit
   devlab_cap_later devlab-cap-errors-off 240 \
-    kubectl create --raw "/api/v1/namespaces/shop/pods/$pod:8080/proxy/chaos/reset" -f /dev/null || return 1
+    bash -c '. /opt/devlab/lib/capstone.sh && { devlab_cap_chaos "$1" reset || [ $? = 2 ]; }' errors "$pod" || return 1
   devlab_cap_chaos "$pod" "errors?percent=$1"
 } 9>&-
 

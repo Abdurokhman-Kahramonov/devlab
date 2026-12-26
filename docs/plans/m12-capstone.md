@@ -631,9 +631,9 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
    - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
      until the next check, whose first step brings it back.
-   - `kubectl create --raw` (a POST, as `devlab_cap_errors_on` uses it) does **not** follow a redirect that the learner's pod answers.
-     `kubectl get --raw` does, to any address and as root: a pod that somebody has broken into could send data out of the VM that way. So
-     the checks ask pods only with `devlab_cap_ask` (since 9.4; 9.3 too), which never follows.
+   - `kubectl get --raw` follows a redirect that the learner's pod answers, to any address and as root: a pod that somebody has broken into
+     could send data out of the VM that way. `kubectl create --raw` (a POST) does it too, after 301, 302 and 303 (corrected 2026-12-27: this
+     plan said that it doesn't). So the checks ask pods only with `devlab_cap_ask` (since 9.4; 9.3 too), which never follows, for a GET and a POST.
 
    For the authors of 9.4 and 9.5:
    - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
@@ -854,7 +854,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      Prometheus → shop is a resource of its own (`prometheus_to_shop`), so 9.5 can leave it out of the code (its fourth broken joint).
    - *Fixed names:* only the Deployments, Services and ports in `monitoring`, and the pager's address with `/page`.
    - *Time of "the shop is gone":* 40 s was no room; the estimate is 50 now, and the sum stays honest: 245 s solved, 460 s at worst. The windows in the
-     task stay as in 7.6. The errors begin before second 200, the shop goes away before second 370; later the check says that it was too slow.
+     task stay as in 7.6. The errors begin before second 230 (200, and what old alerts need to end), the shop goes away before second 370; later the check says that it was too slow.
    - *The rules* are the ones that Prometheus has loaded. The made-up numbers are **all** that it has at that moment, and only the shop's are changed: so a
      rule may use any number, for example `absent(jvm_info)`. "Away for 10 seconds" is played twice: the targets don't answer, and they are gone.
      An alert that already fires with healthy numbers is named as that, and then nothing is broken for real: it would swallow the page. In the
@@ -902,15 +902,17 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    Found in the VM or by the reviews, and changed:
    - *An alert that only Alertmanager still has:* after an outage and a `tofu apply`, the new Prometheus never tells Alertmanager that the old alert is
      over. It stays for about 4 minutes and swallows the next page, so a right solution failed. `devlab_cap_forgotten` ends such alerts before the first
-     fault (an INFO says it), and only those that Prometheus doesn't know as firing.
+     fault (only when that isn't certain and the pager stays silent, an INFO says so), and only those that Prometheus doesn't know as firing.
    - *Two alerts with the same labels* are one for Alertmanager: it reports only the end of the later one. `devlab_cap_pages` counts that for both.
    - *Numbers of pods that are gone* stay in Prometheus for some minutes; the made-up numbers leave them out, or the shop would never be away.
-   - *Questions to a pod* go through `devlab_cap_ask`: `kubectl get --raw` follows a redirect of the pod to any address, as root of the VM. Limits: no
-     redirects, only status 200, seconds and bytes. 9.3 uses it, too.
+   - *Questions to a pod*, and turning its errors on and off, go through `devlab_cap_ask`: `kubectl get --raw` and `create --raw` follow a redirect of
+     the pod to any address, as root of the VM. Limits: no redirects, only status 200, seconds and bytes. 9.3 uses it, too.
    - *Names of alerts with spaces, quotes or commas:* `amtool` gets every value in quotes. Without them it prints a warning in front of the receiver, and an
      alert that calls the pager was taken for one that doesn't; `alert add` could even make a new alert.
 
    One more accepted gap: a rule that looks back 5 minutes (`[5m]`) passes. It rings and it ends in time, so it does what the task asks.
+   And an older one: the pager (`mon.sh`, Module 7) has no limit for its file, so whoever breaks into Alertmanager could fill the VM's disk. The
+   check reads the file with limits of time and memory.
    Not tested: arm64, an 8 GB computer.
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This

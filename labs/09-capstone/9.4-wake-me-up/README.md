@@ -86,7 +86,7 @@ Prometheus has no web page for you: it has no login, and a door for the browser 
 
 (The check takes **about three minutes**, and the shop is really gone for about one of them. Push before you click Check, end your own
 experiments, and run no `tofu` and no push while it works. If it is stopped in the middle, the errors and the missing pods end by themselves
-after a few minutes. Only when the VM was restarted meanwhile, they don't: click Check again, and it puts everything back first.)
+after a few minutes. Only when the VM was restarted meanwhile, the pods stay away: click Check again, and it puts everything back first.)
 
 ## Commands you'll use
 `promtool check rules`, `promtool check config`, `promtool test rules`, `promtool query instant`, `amtool check-config`, `tofu plan`, `tofu apply`,

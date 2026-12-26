@@ -436,7 +436,7 @@ for how in ("silent", "gone"):
     said["long_" + how] = sorted(fires(away(how, False)) - always - quiet)
 # 3 % of very many answers, with some 404; 8 % of very few. So the number of errors says the opposite of their share:
 # in 30 seconds and two pods 360 errors that are few, and 10 that are many. The real ones later are about 60.
-for name, numbers in (("few", (970, 30, 200)), ("many", (9.2, 0.8, 0))):
+for name, numbers in (("few", (770, 30, 200)), ("many", (9.2, 0.8, 0))):
     made = answers(*numbers)
     said[name] = None if made is None else sorted(fires(made) - always - quiet)
 print(json.dumps(said))
@@ -524,7 +524,7 @@ else
       if [ -z "$FEW" ] && [ -n "$MANY" ]; then SHARE=yes; fi
       check "made-up numbers: 3 % errors wake nobody, 8 % do" 'test "$SHARE" = yes'
       if [ -n "$FEW" ]; then
-        info "Fires with 3 % errors when the shop is very busy (480 answers a second, some of them \"not found\", 404): $(list <<<"$FEW"). It has to be the share of 5xx among all answers, not their number."
+        info "Fires with 3 % errors when the shop is very busy (400 answers a second, some of them \"not found\", 404): $(list <<<"$FEW"). It has to be the share of 5xx among all answers, not their number."
       fi
       if [ -z "$MANY" ]; then info "With 8 % errors for some minutes, at a quiet hour (4 answers a second), no alert that calls $PAGER fires. Does it count errors, is its limit too high, or does it wait too long (for)?"; fi
     fi
