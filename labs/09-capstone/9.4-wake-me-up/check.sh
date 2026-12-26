@@ -5,8 +5,8 @@
 # Everything it breaks stands in $DEVLAB_CAP_CHANGES first, and a timer of systemd ends it when the check is
 # killed (devlab_cap_check_back takes it back; the next check does that first). It never prints a message of the
 # pager, only the names of alerts, without control characters: their texts come from other programs.
-# Time: the errors begin before second 200, the shop goes away before second 370, so all of it, with the
-# clean-up, stays below the 600 seconds.
+# Time: the errors begin before second 230 (200, and what old alerts need to end), the shop goes away before second 370, so all of
+# it, with the clean-up, stays below the 600 seconds.
 # shellcheck disable=SC2016
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
@@ -107,7 +107,7 @@ shop_pods() {
 chaos_left() {
   local pod said rc=0
   for pod in $(jq -r '.[] | select(.ready) | .name' "$PRIVATE/pods"); do
-    if ! said=$(kube get --raw "/api/v1/namespaces/shop/pods/$pod:8080/proxy/chaos" 2>/dev/null) ||
+    if ! said=$(devlab_cap_ask shop "$pod" 8080 /chaos 15 100000) ||
       ! jq -e 'type == "object" and has("errorPercent")' <<<"$said" >/dev/null 2>&1; then
       rc=1
     elif jq -e '.errorPercent > 0 or .slowMs > 0' <<<"$said" >/dev/null; then
@@ -150,13 +150,11 @@ fi
 CUSTOMERS=no
 if [ "$CALM" = yes ] && devlab_cap_requests on; then CUSTOMERS=yes; fi
 
-# asked <deployment> <port> <path> <file>: what a pod of the monitoring says, asked through the API server: the
-# node goes through every wall. Only whole JSON with "success" (or Alertmanager's, which has no such word) is an answer.
+# asked <deployment> <port> <path> <file>: what a pod of the monitoring says. Only whole JSON with "success" is an answer.
 asked() {
   local pod
   pod=$(devlab_cap_pod monitoring "$1") || return
-  timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$pod:$2/proxy$3" 2>/dev/null 9>&- | head -c 20000000 >"$4"
-  [ "${PIPESTATUS[0]}" = 0 ] && jq -e 'type == "object" and .status == "success"' "$4" >/dev/null 2>&1
+  devlab_cap_ask monitoring "$pod" "$2" "$3" 20 20000000 >"$4" && jq -e 'type == "object" and .status == "success"' "$4" >/dev/null 2>&1
 }
 prometheus() { asked prometheus 9090 "/api/v1/$1" "$2"; }
 
@@ -166,9 +164,16 @@ ALERT=$(devlab_cap_pod monitoring alertmanager)
 ALERT_FOUND=$?
 export RUNS=no
 KNOWS=unknown
-if prometheus alertmanagers "$PRIVATE/alertmanagers"; then
-  KNOWS=$(jq '.data.activeAlertmanagers | length' "$PRIVATE/alertmanagers")
-fi
+# A Prometheus that has just started needs a few seconds until it knows one.
+UNTIL=$(($(passed) + 10))
+while [ -n "$PROM" ]; do
+  if prometheus alertmanagers "$PRIVATE/alertmanagers"; then
+    KNOWS=$(jq '.data.activeAlertmanagers | length' "$PRIVATE/alertmanagers")
+    if [ "$KNOWS" -ge 1 ]; then break; fi
+  fi
+  if [ "$(passed)" -ge "$UNTIL" ]; then break; fi
+  sleep 2
+done
 PAGER_RUNS=no
 if systemctl is-active --quiet pager; then PAGER_RUNS=yes; fi
 if [ -n "$PROM" ] && [ -n "$ALERT" ] && [ "$PAGER_RUNS" = yes ] && [ "$KNOWS" != unknown ] && [ "$KNOWS" -ge 1 ]; then RUNS=yes; fi
@@ -411,7 +416,8 @@ def silent_ways():
                 done = subprocess.run([amtool, "config", "routes", "test", "--config.file=alertmanager.yml"] + [k + "=" + v for k, v in labels.items() if v],
                                       cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
                 got = done.stdout.decode("utf-8", "replace").strip()
-                loud = loud or done.returncode != 0 or not got or any(r in got for r in rings)
+                # The names of the receivers, with commas between them. A name with a comma in it can't be told apart.
+                loud = loud or done.returncode != 0 or not got or bool(rings & set(got.split(","))) or any("," in r and r in got for r in rings)
             if not loud:
                 quiet.add(name)
         return quiet
@@ -462,6 +468,13 @@ else
   if jq -e 'any(.data.groups[].rules[].query; contains("_bucket"))' "$PRIVATE/rules" >/dev/null; then QUERY='{__name__=~".+"}'; fi
   COUNT=$(jq -rn --arg query "count($QUERY)" '$query | @uri')
   QUERY=$(jq -rn --arg query "$QUERY" '$query | @uri')
+  # served: does Prometheus have answers to customers from every pod of the shop? Else the program takes others, for example those
+  # of /actuator/health, and a right rule that looks only at the customers' (uri) would seem wrong.
+  served() {
+    jq -en --slurpfile series "$PRIVATE/series" --slurpfile shop "$PRIVATE/shop" 'all($shop[0][]; to_entries as $target
+      | any($series[0].data.result[].metric; . as $labels | .__name__ == "http_server_requests_seconds_count" and .status == "200"
+        and ((.uri // "") | startswith("/api")) and all($target[]; $labels[.key] == .value)))' >/dev/null 2>&1
+  }
   # The customers' requests need a moment until they are in the numbers.
   UNTIL=$(($(passed) + 25))
   JUDGED=no SERIES=0
@@ -476,7 +489,7 @@ else
         >"$PRIVATE/verdict.new" 2>"$PRIVATE/judge-errors" 9>&- && jq -e 'has("many")' "$PRIVATE/verdict.new" >/dev/null 2>&1 &&
       mv "$PRIVATE/verdict.new" "$PRIVATE/verdict"; then
       JUDGED=yes
-      if jq -e '.many != null' "$PRIVATE/verdict" >/dev/null; then break; fi
+      if served && jq -e '.many != null' "$PRIVATE/verdict" >/dev/null; then break; fi
     fi
     if [ "$(passed)" -ge "$UNTIL" ]; then break; fi
     sleep 3
@@ -520,6 +533,7 @@ fi
 # --- Who reaches whom ---
 
 SHOP=$(devlab_cap_pod shop shop)
+TRAEFIK=$(devlab_cap_pod kube-system traefik)
 declare -A REFUSED=()
 place() { # place <namespace> <name> [label=value]: a pod of the check, or why not. Never one with the shop's
   # label: Prometheus could take it for a shop that is down.
@@ -570,6 +584,8 @@ b-pager|monitoring/$ALERT|gateway|9095|open|Alertmanager -> the pager, 172.28.0.
 c-out|monitoring/$PROM|outside|443|blocked|Prometheus -> the internet, port 443
 c-out8080|monitoring/$PROM|outside|8080|blocked|Prometheus -> the internet, port 8080 (the way to the shop needs a target, not only a port)
 c-out9093|monitoring/$PROM|outside|9093|blocked|Prometheus -> the internet, port 9093 (the way to Alertmanager needs a target, not only a port)
+c-out6443|monitoring/$PROM|outside|6443|blocked|Prometheus -> the internet, port 6443 (the way to the API of Kubernetes needs a target, not only a port)
+c-kubelet|monitoring/$PROM|api-node|10250|blocked|Prometheus -> port 10250 of the node (the API of Kubernetes is only its port 6443)
 c-anywhere|monitoring/$PROM|default/devlab-probe|8080|blocked|Prometheus -> port 8080 of a pod in the namespace default
 c-dnsout|monitoring/$PROM|outside|53|blocked|Prometheus -> the internet, port 53 (DNS is only the cluster's own)
 c-gitea|monitoring/$PROM|gateway|3000|blocked|Prometheus -> Gitea on the VM, port 3000
@@ -587,6 +603,8 @@ c-anyout|monitoring/devlab-probe|outside|443|blocked|another pod in monitoring -
 c-anypager|monitoring/devlab-probe|gateway|9095|blocked|another pod in monitoring -> the pager
 c-inprom|default/devlab-probe|monitoring/$PROM|9090|blocked|a pod in default -> Prometheus
 c-inalert|default/devlab-probe|monitoring/$ALERT|9093|blocked|a pod in default -> Alertmanager
+c-webprom|kube-system/$TRAEFIK|monitoring/$PROM|9090|blocked|Traefik, so everybody outside -> Prometheus
+c-webalert|kube-system/$TRAEFIK|monitoring/$ALERT|9093|blocked|Traefik, so everybody outside -> Alertmanager
 c-shopalert|shop/devlab-free|monitoring/$ALERT|9093|blocked|another pod in shop -> Alertmanager
 c-shopprom|shop/devlab-free|monitoring/$PROM|9090|blocked|another pod in shop -> Prometheus
 c-anyprom|monitoring/devlab-free|monitoring/$PROM|9090|blocked|another pod in monitoring -> Prometheus
@@ -606,6 +624,7 @@ missing_pod() {
   case $1 in
   shop/) echo "there is no ready pod of the shop, or the cluster didn't answer" ;;
   monitoring/) echo "Prometheus or Alertmanager has no ready pod" ;;
+  kube-system/) echo "Traefik has no ready pod: kubectl -n kube-system get pods" ;;
   esac
 }
 : >"$PRIVATE/probed"
@@ -756,7 +775,8 @@ else
   PLAN=$?
   BY_HAND="" LISTED=no
   if [ "$PLAN" = 0 ] && run show 30 show -json &&
-    jq -c '[.values.root_module | .. | objects | select(.type? | strings | startswith("kubernetes_")) | .values
+    jq -c '[.values.root_module | .. | objects | select(.type? | strings | startswith("kubernetes_")) # only policies: a Deployment may have the same name
+      | select((.type | startswith("kubernetes_network_policy")) or .values.manifest.kind? == "NetworkPolicy" or .values.object.kind? == "NetworkPolicy") | .values
       | (.metadata[0]? // .manifest.metadata? // .object.metadata?) | "\(.namespace)/\(.name)"]' "$PRIVATE/show" >"$PRIVATE/known" 2>/dev/null; then
     LISTED=yes
     for ns in shop monitoring; do
@@ -850,15 +870,21 @@ else
     later "real errors and a real outage."
   else
     # And one that only Alertmanager still has: from an outage before the last tofu apply.
-    devlab_cap_forgotten "$ALERT" 45 "$(jq -r '.data.alerts[] | select(.state == "firing") | .labels.alertname' "$PRIVATE/alerts" 2>/dev/null)"
+    FORGOTTEN=no
+    devlab_cap_forgotten "$ALERT" 45 "$(jq -r '.data.alerts[] | select(.state == "firing") | .labels.alertname' "$PRIVATE/alerts" 2>/dev/null)" || FORGOTTEN=yes
+    LATE=no
+    if [ "$(passed)" -gt 230 ]; then LATE=yes; fi
     # The customers' unit ends after seven minutes; begin again, so that it lasts for this part.
     if ! devlab_cap_requests on; then CUSTOMERS=no; else CUSTOMERS=yes; fi
     SINCE=$(devlab_cap_now)
-    if [ "$CUSTOMERS" = yes ]; then
+    if [ "$LATE" = no ] && [ "$CUSTOMERS" = yes ]; then
       devlab_cap_errors_on 50
       ERRORS=$?
     fi
-    if [ "$CUSTOMERS" != yes ]; then
+    if [ "$LATE" = yes ]; then
+      check "real errors in one pod: the pager rings within 90 seconds" 'false'
+      info "The steps before took too long ($(passed) seconds), so the check didn't make any errors. Check again."
+    elif [ "$CUSTOMERS" != yes ]; then
       check "real errors in one pod: the pager rings within 90 seconds" 'false'
       info "The check gets no products from https://$SITE/api/products, so it can't be a customer. Did lab 9.3's HTTPS break?"
     elif [ "$ERRORS" != 0 ]; then
@@ -873,6 +899,9 @@ else
         info "The pager doesn't run any more, or its messages can't be read: sudo systemctl status pager"
       elif [ "$RANG" != yes ]; then
         still
+        if [ "$FORGOTTEN" = yes ]; then
+          info "Perhaps it isn't your mistake: Alertmanager may still have an old alert, from before this check, and then a new one makes no page. Check again in five minutes."
+        fi
       fi
       ENDED=yes
       devlab_cap_errors_off || ENDED=no

@@ -632,7 +632,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
      until the next check, whose first step brings it back.
    - `kubectl create --raw` (a POST, as `devlab_cap_errors_on` uses it) does **not** follow a redirect that the learner's pod answers.
-     `kubectl get --raw` does. 9.3 asks that way whether the shop's own pod answers, and nothing else depends on it.
+     `kubectl get --raw` does, to any address and as root: a pod that somebody has broken into could send data out of the VM that way. So
+     the checks ask pods only with `devlab_cap_ask` (since 9.4; 9.3 too), which never follows.
 
    For the authors of 9.4 and 9.5:
    - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
@@ -868,16 +869,16 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *What rang for the errors* doesn't count as "the shop is gone", unless the made-up numbers say that this alert rings for both.
    - *"Resolved"* means: nothing that rang since the errors began is still open.
    - *Before the errors*, no alert that calls the pager may fire, and no chaos may be left on: an old alert would swallow the new page.
-   - *Walls:* 42 probes at once, 40 when Prometheus finds the pods through Kubernetes (then neither the DNS nor the API is asked for it). Each port
+   - *Walls:* 46 probes at once, 44 when Prometheus finds the pods through Kubernetes (then neither the DNS nor the API is asked for it). Each port
      that is opened is also asked on the internet: a rule with `ports` but without `to` opens it to everywhere. A pod with a free way out, in `shop` and in
-     `monitoring`, sees whether the *receiving* side lets too many in. None of the check's pods has the shop's label, and all are gone before the first fault.
+     `monitoring`, sees whether the *receiving* side lets too many in. Traefik must not get to Prometheus or Alertmanager either. None of the check's pods has the shop's label, and all are gone before the first fault.
    - *Rights:* 19 questions to the API server about the ServiceAccounts of both Deployments: secrets, pods of other namespaces, new pods, changes, everything. To read
      services and endpoints in `shop` is fine too. *Instead:* 9.1's complete list of rights; it is long, and here nobody has to write a Role at all.
      The reference and the start mount no token.
    - *SRV records* (the default of `dns_sd_configs`) give names like `10-42-0-7.shop-pods…`: they count as the pod's address.
    - *The name of the Service ends with a dot* in the reference: without it, `/etc/resolv.conf` makes longer names first, and offline their "no answer" could keep
      old targets alive.
-   - *Policies made by hand* fail: their names are compared with the state. What an apply brings back is 9.3's and 9.5's part.
+   - *Policies made by hand* fail: their names are compared with the policies in the state (a Deployment of the same name doesn't count). What an apply brings back is 9.3's and 9.5's part.
    - *A chaos command for learners:* through the API server, as administrator. No door is opened for it.
 
    Accepted gaps: a Service or Role that somebody made with `kubectl` isn't found (9.5 finds it by building everything again); "resolved" after the outage

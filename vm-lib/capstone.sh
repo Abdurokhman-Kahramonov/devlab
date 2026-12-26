@@ -1947,13 +1947,16 @@ devlab_cap_now() { date +%s.%N; }
 # the address /page counts: a ticket wakes nobody. 0: there are some. 1: none. 2: the pager doesn't run, or
 # its file can't be read.
 devlab_cap_pages() {
+  local rc
   systemctl is-active --quiet pager || return 2
-  python3 -I - "$1" "$2" /var/lib/pager/messages <<'PY'
+  # With a limit: whoever breaks into Alertmanager could make the file very long.
+  timeout -k 2 10 python3 -I - "$1" "$2" /var/lib/pager/messages <<'PY'
 import datetime, json, os, sys
 # Python ends with 1 after an error, and that would mean "none".
 sys.excepthook = lambda *_: os._exit(2)
 since, what = float(sys.argv[1]), sys.argv[2]
 alerts = {}  # the labels of an alert, and when it began -> its messages, in order
+starts = {}  # the labels of an alert -> when it began, each time
 try:
     with open(sys.argv[3], encoding="utf-8", errors="replace") as lines:
         for line in lines:
@@ -1965,11 +1968,15 @@ try:
                     began = datetime.datetime.fromisoformat(alert["startsAt"]).timestamp()
                     if began > since:
                         key = (json.dumps(alert["labels"], sort_keys=True), began)
-                        alerts.setdefault(key, (str(alert["name"]), []))[1].append(alert["status"])
+                        if key not in alerts:
+                            alerts[key] = (str(alert["name"]), [])
+                            starts.setdefault(key[0], []).append(began)
+                        alerts[key][1].append(alert["status"])
                         # Alertmanager makes one alert of two with little time between, and tells the end only of the later one.
-                        for (labels, start), (_, seen) in alerts.items():
-                            if alert["status"] == "resolved" and labels == key[0] and start < began:
-                                seen.append("resolved")
+                        if alert["status"] == "resolved":
+                            for start in starts[key[0]]:
+                                if start < began:
+                                    alerts[key[0], start][1].append("resolved")
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass  # half a line, or not from this pager
 except OSError:
@@ -1981,6 +1988,9 @@ for name, seen in alerts.values():
 print("\n".join(sorted(names)))
 sys.exit(0 if names else 1)
 PY
+  rc=$?
+  if [ "$rc" -gt 1 ]; then rc=2; fi
+  return "$rc"
 }
 
 # devlab_cap_page_wait <since> <firing|resolved> <seconds>: the same, but waits for the first one.
@@ -1999,27 +2009,33 @@ devlab_cap_page_wait() {
 # devlab_cap_forgotten <pod of Alertmanager> <seconds> [alerts that fire in Prometheus, one per line]: ends all others that
 # Alertmanager still has. When Prometheus starts again (every tofu apply with a new rule does that), it doesn't know any more
 # what has fired, and never says that it is over. Alertmanager then keeps the alert for four more minutes, and new
-# trouble of the same name makes no page. Waits until the pager has heard of the end. 1: no answer, or one is still open.
+# trouble of the same name makes no page. Waits until the pager has heard of the end. 1: no answer, or one may still be open.
 devlab_cap_forgotten() {
-  local list one start names open deadline=$((SECONDS + $2)) first=""
+  local list one start names open deadline=$((SECONDS + $2)) first="" rc=0
   local -a labels
-  list=$(timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$1:9093/proxy/api/v2/alerts?active=true" 2>/dev/null) || return 1
+  list=$(devlab_cap_ask monitoring "$1" 9093 "/api/v2/alerts?active=true" 15 1000000) || return 1
   list=$(jq -c --arg keep "${3:-}" '($keep | split("\n")) as $keep | [.[] | select(.labels.alertname as $name | any($keep[]; . == $name) | not)]
     | sort_by(.startsAt)[:20][]' <<<"$list") || return 1
   [ -n "$list" ] || return 0
   while IFS= read -r one; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
     start=$(jq -r .startsAt <<<"$one")
     first=${first:-$start}
+    # Alertmanager takes any name for a label, amtool only these.
+    if ! jq -e 'all(.labels | keys[]; test("\\A[A-Za-z_][A-Za-z0-9_]*\\z"))' <<<"$one" >/dev/null; then
+      rc=1
+      continue
+    fi
     mapfile -d '' labels < <(jq -j '.labels | to_entries[] | "\(.key)=\(.value)\u0000"' <<<"$one")
     timeout 15 kubectl -n monitoring exec "$1" -- amtool --alertmanager.url=http://127.0.0.1:9093 alert add \
-      --start="$start" --end="$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${labels[@]}" </dev/null >/dev/null 2>&1 || return 1
+      --start="$start" --end="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -- "${labels[@]}" </dev/null >/dev/null 2>&1 || rc=1
   done <<<"$list"
   names=$(jq -r '.labels.alertname[:60]' <<<"$list" | sort -u)
   first=$(($(date -d "$first" +%s) - 1)) || return 1
   while :; do
     # Only what has rung there and isn't over: a ticket, or an alert without send_resolved, isn't waited for longer than this.
     open=$(devlab_cap_pages "$first" open)
-    if ! grep -qxFf <(printf '%s\n' "$names") <<<"$open"; then return 0; fi
+    if ! grep -qxFf <(printf '%s\n' "$names") <<<"$open"; then return "$rc"; fi
     if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
     sleep 1
   done
@@ -2068,6 +2084,27 @@ devlab_cap_pod() {
     | select(.metadata.deletionTimestamp == null and any(.status.conditions[]?; .type == "Ready" and .status == "True"))]
     | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty' <<<"$answer" || return 2
 }
+
+# devlab_cap_ask <namespace> <pod> <port> <path> <seconds> <bytes>: prints what a pod answers to a GET, asked through the API
+# server: the node goes through every wall. Only status 200 is an answer, and never more than so many bytes.
+# Not with `kubectl get --raw`: it follows a redirect to any address, as root and from this VM. So a pod that somebody has broken into
+# could send out what it knows, past all NetworkPolicies.
+devlab_cap_ask() {
+  local folder server code rc=1
+  folder=$(mktemp -d) || return 1 # only root can read it
+  if timeout 10 kubectl config view --raw --minify -o json >"$folder/config" 2>/dev/null &&
+    server=$(jq -er '.clusters[0].cluster.server' "$folder/config") &&
+    jq -er '.clusters[0].cluster["certificate-authority-data"]' "$folder/config" | base64 -d >"$folder/ca" &&
+    jq -er '.users[0].user["client-certificate-data"]' "$folder/config" | base64 -d >"$folder/cert" &&
+    jq -er '.users[0].user["client-key-data"]' "$folder/config" | base64 -d >"$folder/key" &&
+    code=$(curl -q -s -g --noproxy '*' --proto '=https' -m "$5" --max-filesize "$6" --cacert "$folder/ca" --cert "$folder/cert" \
+      --key "$folder/key" -o "$folder/answer" -w '%{http_code}' "$server/api/v1/namespaces/$1/pods/$2:$3/proxy$4" 2>/dev/null) &&
+    [ "$code" = 200 ]; then
+    if [ ! -e "$folder/answer" ] || cat "$folder/answer"; then rc=0; fi
+  fi
+  rm -rf "$folder"
+  return "$rc"
+} 9>&-
 
 # devlab_cap_shop_container <pod>: the ID of the running shop in it; nothing when the pod is gone.
 # Non-zero: the cluster doesn't answer.

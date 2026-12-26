@@ -84,7 +84,7 @@ Prometheus has no web page for you: it has no login, and a door for the browser 
 **The code**
 - `tofu plan` in a fresh clone of `main` changes nothing, and every NetworkPolicy in `shop` and `monitoring` is in the code.
 
-(The check takes **about four minutes**, and the shop is really gone for about one of them. Push before you click Check, end your own
+(The check takes **about three minutes**, and the shop is really gone for about one of them. Push before you click Check, end your own
 experiments, and run no `tofu` and no push while it works. If it is stopped in the middle, the errors and the missing pods end by themselves
 after a few minutes. Only when the VM was restarted meanwhile, they don't: click Check again, and it puts everything back first.)
 
