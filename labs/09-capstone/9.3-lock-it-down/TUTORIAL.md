@@ -150,7 +150,7 @@ machine, also "this is your bank". You will name the CA for one command at a tim
 It takes three commands. First the CA itself, a key and a certificate that it signs for itself:
 
 ```run
-mkdir -p ca && cd ca && umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 30 -addext 'nameConstraints=critical,permitted;DNS:test' -keyout ca.key -out ca.crt -subj "/CN=Office CA"; ls -l
+mkdir -p ca && cd ca && umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 90 -addext 'nameConstraints=critical,permitted;DNS:test' -keyout ca.key -out ca.crt -subj "/CN=Office CA"; ls -l
 ```
 
 `umask 077` means: only you may read the new files. `nameConstraints` is a second lock: this CA counts only for names that end in

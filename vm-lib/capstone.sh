@@ -217,7 +217,7 @@ devlab_cap_reset() {
   rm -rf /home/learner/infra /home/learner/shop /home/learner/secrets /home/learner/backup \
     /home/learner/ca /home/learner/runbook.md /home/learner/.terraform.d /home/learner/.config/sops \
     /home/learner/.config/opentofu /home/learner/.config/infra.env /home/learner/.docker/config.json \
-    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}"
+    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}" "${DEVLAB_CAP_WALLS_LEFT:?}"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1364,20 +1364,21 @@ devlab_cap_owner() {
 }
 
 # devlab_cap_put <file with an object's JSON and managedFields>: the object in the cluster gets this
-# content, under the name of the same owner; it is made if it isn't there.
+# content, under the name of the same owner; it is made if it isn't there. No call waits without an end, and none keeps
+# the lock of the walls (file 8) when the check is killed.
 devlab_cap_put() {
   local how who object verb=create
   read -r how who < <(devlab_cap_owner "$1")
   object=$(jq -c 'del(.status, .metadata.managedFields, .metadata.uid, .metadata.resourceVersion,
     .metadata.creationTimestamp, .metadata.generation)' "$1") || return 1
   if [ "$how" = Apply ]; then
-    kubectl apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
+    timeout 20 kubectl --request-timeout=15s apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
     # Not a bare `return`: in an EXIT trap, that gives the status from before the trap.
     return $?
   fi
-  if kubectl get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
-  kubectl "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
-}
+  if timeout 20 kubectl --request-timeout=15s get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
+  timeout 20 kubectl --request-timeout=15s "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
+} 8>&-
 
 # ---------------------------------------------------------------------------------------------
 # Check helpers for 9.3 to 9.5: the pager, faults in the shop, and who reaches whom (D76-D80).
@@ -1657,6 +1658,9 @@ devlab_cap_shop_back() {
 
 # --- The learner's walls, taken away for a moment ---
 
+# The names of those that did not come back, one <namespace>/<name> per line.
+DEVLAB_CAP_WALLS_LEFT=/var/lib/devlab/check-walls-left
+
 # devlab_cap_policies <namespace>: the learner's NetworkPolicies there, as a list in JSON. Non-zero: no answer.
 devlab_cap_policies() {
   timeout 20 kubectl --request-timeout=15s -n "$1" get networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" --show-managed-fields -o json 2>/dev/null
@@ -1727,7 +1731,15 @@ devlab_cap_policies_put_now() {
       [ "$now" = "$(cat "$place/uid")Active" ] || continue
       now=$(devlab_cap_policies "$ns") && now=$(jq -r '.items[].metadata.name' <<<"$now") || return 1
       # One that the check didn't save: the learner has built other walls since.
-      if [ -n "$(for name in $now; do [ -e "$place/$name.json" ] || echo other; done)" ]; then continue; fi
+      # Then the saved ones stay away, and the next check names them.
+      if [ -n "$(for name in $now; do [ -e "$place/$name.json" ] || echo other; done)" ]; then
+        for file in "$place"/*.json; do
+          [ -e "$file" ] || continue
+          name=$(basename "$file" .json)
+          grep -qxF -- "$name" <<<"$now" || echo "$ns/$name" >>"$DEVLAB_CAP_WALLS_LEFT"
+        done
+        continue
+      fi
       for file in "$place"/*.json; do
         [ -e "$file" ] || continue
         name=$(basename "$file" .json)

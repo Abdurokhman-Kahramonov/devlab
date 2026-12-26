@@ -775,12 +775,25 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    pipeline takes its logins off the runner; the images of a killed check under another name go too.
    *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
    run); logins of the cluster are searched only as they are, not in base64.
-7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Results so far** (2026-12-24, VM `spike-cap`, Windows 11, HCS):
+7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Results** (2026-12-24 to 26, VM `spike-cap`, Windows 11, HCS):
    setup 89 and 147 s, on the solved VM 163 s; the check before the solution 40 s, FAIL with a reason on each line; `solve.sh` 59 and 69 s;
    the solved check 29 to 33 s, four times in the full cycles and once after a restart of the VM; a second `solve.sh` 3 s, and still green.
    Every command of the tutorial ran as the learner. Two were changed: right after "Ready" the Service gave no answer (5 of 5 times), and `wget`
-   was finished before `kubectl` could connect (5 of 6 times). *Not run yet:* the series of wrong and of other right solutions, a killed
-   check, a full disk, planted keys, a broken cluster.
+   was finished before `kubectl` could connect (5 of 6 times).
+
+   | Series | Result |
+   |---|---|
+   | 38 wrong solutions and faults, 13 routes around the walls | each fails only its own lines, with a reason |
+   | 13 other right solutions | pass: seven policies as `kubernetes_manifest`, `ipBlock`, redirect, IngressRoute, RSA, a passphrase, an intermediate CA, `stringData`, a new database pod, a rollout that goes on |
+   | killed (`kill -KILL`) at 12 moments, the group and the script alone | the next check passes, all as before (30 to 38 s). When nobody checks, the walls are back after three minutes |
+   | full disk, 14 planted keys, 9 broken VMs | the check stops before it touches anything; each key found with its place; a good start each time, 135 to 152 s (241 s with the base image gone) |
+   | behind the walls | a push, a bad version and its way back (no request fails), an order in the database, the pager |
+
+   What the last series and the two reviews of the final state changed: the walls come back also when only port 80 is silent; the check waits up
+   to 45 s for two ready pods; a name in a route such as `3232235777` made `curl` leave the VM (it reads it as an address), so the check
+   asks with `--connect-to` and refuses such names; a rule with anything but `Host`, `HostRegexp`, `Path` and `PathPrefix` fails with that
+   reason instead of being skipped; a list of routes that is cut off counts as none; limits for the number of names, the size of all logs and each
+   call that puts a policy back. Policies that the check doesn't put back, because the learner has built others meanwhile, are named.
 
    Answers of this cluster: a closed way says "connection refused" at once. Traefik refuses `ExternalName` services. It **does** follow
    endpoints written by hand, also to Gitea on the VM: a known gap, and the README says so. The pipeline's `deployer` may not
@@ -824,7 +837,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *The server's key* is encrypted from `~/ca` straight into `k8s/tls.yaml`; open, it never lies in the repository.
    - Lines that need walls print "Not tested yet" (INFO) while there are none (D80).
 
-   Accepted gaps: a DNS rule without a target that opens only UDP (TCP is asked); ports other than those asked; data hidden in names that the
+   Accepted gaps: policies with `generate_name` fail, because they come back under another name; a DNS rule without a target that opens only UDP (TCP is asked); ports other than those asked; data hidden in names that the
    cluster's DNS passes on; the CA's key encrypted in a file of its own in Git; two `from` blocks instead of one, if the
    first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
    of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: a Gateway of the learner's own (an HTTPRoute at the Gateway of k3s is asked).

@@ -63,7 +63,7 @@ names, the kind of key, Ingress or a route of Traefik: you decide.
 **HTTPS**
 - `https://shop.test/api/products` answers for somebody who trusts only `~/ca/ca.crt`. The certificate has this name
   in its `subjectAltName` (browsers look only there), is good for at least 30 more days, and is not the certificate of the
-  CA itself.
+  CA itself. The one of the CA is good for at least 30 more days, too.
 - The server has a key of its own, not the one of the CA.
 - `~/ca/ca.key` belongs to `~/ca/ca.crt`, and only you can read it.
 - The certificate that the server shows is the one in `k8s/tls.yaml`. The file is encrypted, and the pipeline's key and
@@ -72,7 +72,8 @@ names, the kind of key, Ingress or a route of Traefik: you decide.
 **From outside**
 - Over plain HTTP, the shop gives out nothing. "Not found" is fine, and so is a redirect to HTTPS.
 - `/actuator`, `/chaos` and all other pages are closed from outside, also in disguise (`//chaos`, `/api/../chaos`).
-  Under another name than `shop.test`, nothing answers: the check also asks for every name in your routes.
+  Under another name than `shop.test`, nothing answers: the check also asks for every name in your routes. So write your
+  routes in a form that it can read: an Ingress, or `Host` with `Path` or `PathPrefix`, without patterns.
 - No route opens Traefik's own pages (services that end in `@internal`), no Middleware uses `forwardAuth`, and there is no
   route for plain TCP or UDP (`IngressRouteTCP`, `IngressRouteUDP`).
 

@@ -52,6 +52,12 @@ put_back() {
     sleep 2
   done
 }
+# What did not come back, because the learner has built other walls meanwhile (devlab_cap_policies_put).
+tell_left() {
+  if [ ! -s "$DEVLAB_CAP_WALLS_LEFT" ]; then return; fi
+  info "The check had deleted these NetworkPolicies and has not put them back, because it found new ones beside them that it doesn't know: $(sort -u "$DEVLAB_CAP_WALLS_LEFT" | paste -sd ' ' - | printable). If you still need them, make them again, best in ~/infra."
+  rm -f "$DEVLAB_CAP_WALLS_LEFT"
+}
 cleanup() {
   local rc=0
   devlab_cap_stop_left
@@ -85,7 +91,8 @@ if ! cleanup; then
   info "The Git server or the cluster didn't answer. The next check tries again."
   finish
 fi
-trap 'cleanup || info "The check could not put everything back, because the Git server or the cluster did not answer. The next check does it first."' EXIT
+trap 'cleanup || info "The check could not put everything back, because the Git server or the cluster did not answer. The next check does it first."; tell_left' EXIT
+tell_left
 
 if ! devlab_cap_shop_room; then
   check "there is room on the VM's disk" 'false'
@@ -505,8 +512,10 @@ from_outside() {
   if [ "$scheme" = http ]; then port=80; fi
   SEEN="unknown"
   if [ "$SLOW" -ge 3 ] || [ "$(passed)" -ge "$UNTIL" ]; then return; fi
-  code=$(curl -sk -m 5 --max-filesize 2000000 --path-as-is -o "$PRIVATE/answer" -w '%{http_code}' \
-    --resolve "$host:$port:127.0.0.1" "$@" "$scheme://$host$path" 2>/dev/null 9>&-)
+  # --connect-to and not --resolve: that one has no effect for a name that curl reads as a number (2130706434), and curl
+  # would leave the VM.
+  code=$(curl -gsk -m 5 --max-filesize 2000000 --path-as-is -o "$PRIVATE/answer" -w '%{http_code}' \
+    --connect-to "::127.0.0.1:$port" "$@" "$scheme://$host$path" 2>/dev/null 9>&-)
   rc=$?
   if [ -n "$code" ] && [ "$code" != 000 ]; then
     if grep -q priceCents "$PRIVATE/answer" 2>/dev/null; then
@@ -540,27 +549,33 @@ if CRDS=$(kube get crd -o name 2>/dev/null); then
     tlsroutes.gateway.networking.k8s.io udproutes.gateway.networking.k8s.io; do
     if grep -qxF "customresourcedefinition.apiextensions.k8s.io/$kind" <<<"$CRDS"; then KINDS="$KINDS,$kind"; fi
   done
-  ROUTE_LIST=$(kube get "$KINDS" -A -o json 2>/dev/null |
-    jq -c '[.items[] | select(.metadata.namespace != "kube-system" or .metadata.labels["app.kubernetes.io/managed-by"] != "Helm")]' 2>/dev/null) &&
+  # Two steps: when one kind gets no answer, kubectl still gives the others, and only its status says so.
+  ROUTE_LIST=$(kube get "$KINDS" -A -o json 2>/dev/null) &&
+    ROUTE_LIST=$(jq -c '[.items[] | select(.metadata.namespace != "kube-system" or .metadata.labels["app.kubernetes.io/managed-by"] != "Helm")]' <<<"$ROUTE_LIST" 2>/dev/null) &&
     [ -n "$ROUTE_LIST" ] && ROUTED=yes
 fi
 # The names and paths in them, one "<ours|far> <host> <path>" per line: ours are the routes in shop and monitoring. A "*" at
 # the beginning of a name becomes a made-up one; a rule without a name is asked as devlab-check.test. "?": a name or
-# path that the check can't read, for example a real pattern in HostRegexp.
-NAMED=""
+# path that the check can't read, for example a real pattern in HostRegexp, a rule with more than Host, HostRegexp, Path and
+# PathPrefix, or a name that curl reads as an address. No more than 2000 lines: hosts times paths can be millions.
+NAMED="" MANY=no
 if [ "$ROUTED" = yes ]; then
-  NAMED=$(jq -r '
+  NAMED=$( (ulimit -v 1000000 && timeout 20 jq -r '
     def hosts: if length == 0 then ["devlab-check.test"] else map(ascii_downcase | sub("^\\*"; "devlab-check")) end;
-    def calls($name): [scan("(?:^|[^A-Za-z])" + $name + "\\(([^)]*)\\)")[0] | scan("[`\"]([^`\"]*)[`\"]")[0]];
-    def pattern: [scan("HostRegexp\\(\\s*[`\"]([^`\"]*)[`\"]")[0] | sub("^\\^"; "") | sub("\\$$"; "") | gsub("\\\\\\."; ".")];
-    .[] | (if .metadata.namespace == "shop" or .metadata.namespace == "monitoring" then "ours" else "far" end) as $where
+    def calls($name): [scan("(?:^|[^A-Za-z])" + $name + "\\s*\\(([^)]*)\\)"; "i")[0] | scan("[`\"]([^`\"]*)[`\"]")[0]];
+    def readable: (contains("!") | not) and ([scan("([A-Za-z]+)\\s*\\(")[0] | ascii_downcase] - ["host", "hostregexp", "path", "pathprefix"] == []);
+    def pattern: [scan("HostRegexp\\s*\\(\\s*[`\"]([^`\"]*)[`\"]"; "i")[0] | sub("^\\^"; "") | sub("\\$$"; "") | gsub("\\\\\\."; ".")];
+    limit(2000; .[] | (if .metadata.namespace == "shop" or .metadata.namespace == "monitoring" then "ours" else "far" end) as $where
     | (if .kind == "Ingress" then .spec.rules[]? | {hosts: [.host // empty], paths: [.http.paths[]?.path // "/"]}
-       elif .kind == "IngressRoute" then .spec.routes[]?.match // "" | {hosts: (calls("Host") + pattern), paths: (calls("PathPrefix") + calls("Path"))}
+       elif .kind == "IngressRoute" then .spec.routes[]?.match // "" | {hosts: (calls("Host") + pattern), paths: (if readable then calls("PathPrefix") + calls("Path") else ["?"] end)}
        elif .kind == "HTTPRoute" then {hosts: (.spec.hostnames // []), paths: [.spec.rules[]?.matches[]?.path.value // "/"]}
        else empty end)
     | .paths as $paths | .hosts | hosts[] as $host | ($paths + ["/"] | unique[]) as $path
-    | if ($host | test("^[a-z0-9.-]+$")) and ($path | test("^/[A-Za-z0-9/._~%-]*$")) then "\($where) \($host) \($path)" else "?" end' \
-    <<<"$ROUTE_LIST" 2>/dev/null | LC_ALL=C sort -u) || ROUTED=no
+    | if ($host | test("\\A[a-z0-9][a-z0-9.-]*\\z") and (test("(\\A|[.])([0-9]+|0x[0-9a-f]*)[.]?\\z") | not))
+        and ($path | test("\\A/[A-Za-z0-9/._~%-]*\\z")) then "\($where) \($host) \($path)" else "?" end)' \
+    <<<"$ROUTE_LIST" 2>/dev/null)) || ROUTED=no
+  if [ "$(wc -l <<<"$NAMED")" -ge 2000 ]; then MANY=yes; fi
+  NAMED=$(LC_ALL=C sort -u <<<"$NAMED")
 fi
 
 # Plain HTTP. That it is closed counts only when the way through Traefik to the shop is there, over HTTPS.
@@ -620,7 +635,7 @@ if [ "$INSIDE" = yes ]; then
   ASK=$(while read -r where host path; do
     if [ -z "$path" ]; then continue; fi
     if [ "$host" != "$SITE" ]; then
-      printf "$where $host %s\n" "$path" /api/products /actuator/prometheus /chaos
+      printf "%s\n" "$where $host $path" "$where $host /api/products" "$where $host /actuator/prometheus" "$where $host /chaos"
     elif [[ "$path" != / && "$path" != /api && "$path" != /api/* ]]; then
       echo "$where $host $path"
     fi
@@ -637,10 +652,10 @@ if [ "$INSIDE" = yes ]; then
   done < <(head -n 80 <<<"$ASK")
   if [ "$ROUTED" != yes ]; then
     ASK_WHY="The cluster didn't give the list of Traefik's routes. Check again in a moment."
-  elif [ "$(wc -l <<<"$ASK")" -gt 80 ]; then
+  elif [ "$MANY" = yes ] || [ "$(wc -l <<<"$ASK")" -gt 80 ]; then
     ASK_WHY="There are more names and paths in Traefik's routes than the check can ask. Delete the routes that the shop doesn't need."
   elif grep -qxF '?' <<<"$NAMED"; then
-    ASK_WHY="A route has a pattern or an unusual sign in its host or path, so the check can't ask for it. Name the host itself: $SITE"
+    ASK_WHY="A route has a pattern, a rule or a name that the check can't ask for. Use only Host and Path or PathPrefix (or an Ingress), name the host itself, $SITE, and write the path without a pattern."
   fi
   if [ -z "$OPEN$MISSING$STRANGE$UNSEEN$NAMES$ASK_WHY" ]; then ONLY=yes; fi
 fi
@@ -672,7 +687,7 @@ ROUTES=""
 if [ "$ROUTED" = yes ]; then
   ROUTES=$(jq -r '.[] | select(.kind != "Ingress" and .kind != "HTTPRoute")
     | "\(.kind) \(.metadata.name) in \(.metadata.namespace)" as $what
-    | if .kind == "Middleware" then select(.spec.forwardAuth) | "\($what) (forwardAuth)"
+    | if .kind == "Middleware" and .spec.forwardAuth then "\($what) (forwardAuth)"
       elif .kind | test("(TCP|UDP|TCPRoute|UDPRoute|TLSRoute)$") then "\($what) (plain TCP or UDP)"
       else select(any(.spec | .. | objects | .name? | strings; endswith("@internal"))) | "\($what) (a page of Traefik itself)" end' <<<"$ROUTE_LIST" 2>/dev/null) || ROUTED=no
   if [ "$ROUTED" = yes ] && [ -z "$ROUTES" ]; then AROUND=yes; fi
@@ -903,6 +918,11 @@ for page in $(seq 11); do
       esac
       if ! JOBS=$(jq -r '.jobs[]? | .id' "$PRIVATE/jobs" 2>/dev/null); then SEARCHED=no; fi
       for job in $JOBS; do
+        # Together no more than 500 MB: the disk isn't the check's alone.
+        if [ $(($(passed) - LOGS_BEGIN)) -gt 60 ] || [ "$(du -sm "$PRIVATE/logs" | cut -f 1)" -gt 500 ]; then
+          SEARCHED=late
+          break 4
+        fi
         # A job that was skipped, or stopped before it began, has no log.
         from_gitea "actions/jobs/$job/logs" "$PRIVATE/logs/run $number, job $job"
         case $? in 1) SEARCHED=no ;; 3) CUT="$CUT $number" ;; esac
@@ -919,7 +939,7 @@ check "there is no private key in a commit of acme/infra or acme/shop, or in a l
 if [ -n "$FOUND" ]; then
   info "Everybody who may read the repository can read a private key: $(head -n 4 <<<"$FOUND" | paste -sd ';' - | sed 's/;/; /g' | printable). A new commit doesn't take it out of the history. In real life you would make new keys; here, click Reset and start again."
 elif [ "$SEARCHED" = late ]; then
-  info "There are too many runs, or the check had no time left, so not all logs were read. If it stays like this, delete old runs on the page Actions."
+  info "There are too many runs, their logs are too long, or the check had no time left, so not all logs were read. If it stays like this, delete old runs on the page Actions."
 elif [ "$SEARCHED" = cut ]; then
   info "The logs of these runs are longer than 20 MB, and the check read only their beginning:$CUT. Delete these runs on the page Actions, and check again."
 elif [ "$SEARCHED" != yes ]; then
