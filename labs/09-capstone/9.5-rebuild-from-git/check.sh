@@ -598,6 +598,7 @@ ready_pod() {
 SHOP=$(ready_pod shop shop)
 PROM=$(ready_pod monitoring prometheus)
 ALERT=$(ready_pod monitoring alertmanager)
+TRAEFIK=$(ready_pod kube-system traefik)
 declare -A REFUSED=() UNSURE=()
 place() { # place <namespace> <name> [label=value]: a pod of the check, or why not
   local why
@@ -636,6 +637,8 @@ a-api|shop/$SHOP|api|443|blocked|the shop -> the API of Kubernetes
 a-dataout|shop/postgres-0|outside|443|blocked|the database -> the internet, port 443
 a-prom-out|monitoring/$PROM|outside|443|blocked|Prometheus -> the internet, port 443
 a-prom-port|monitoring/$PROM|outside|8080|blocked|Prometheus -> the internet, port 8080
+a-prom-port2|monitoring/$PROM|outside|9093|blocked|Prometheus -> the internet, port 9093
+a-prom-port3|monitoring/$PROM|outside|6443|blocked|Prometheus -> the internet, port 6443
 a-prom-gitea|monitoring/$PROM|gateway|3000|blocked|Prometheus -> Gitea on the VM
 a-prom-data|monitoring/$PROM|shop/postgres-0|5432|blocked|Prometheus -> the database
 a-alert-out|monitoring/$ALERT|outside|443|blocked|Alertmanager -> the internet, port 443
@@ -643,6 +646,8 @@ a-alert-port|monitoring/$ALERT|outside|9095|blocked|Alertmanager -> the internet
 a-alert-gitea|monitoring/$ALERT|gateway|3000|blocked|Alertmanager -> Gitea on the VM
 a-to-prom|default/devlab-probe|monitoring/$PROM|9090|blocked|a pod in default -> Prometheus
 a-to-alert|default/devlab-probe|monitoring/$ALERT|9093|blocked|a pod in default -> Alertmanager
+a-web-prom|kube-system/$TRAEFIK|monitoring/$PROM|9090|blocked|Traefik, so everybody outside -> Prometheus
+a-web-alert|kube-system/$TRAEFIK|monitoring/$ALERT|9093|blocked|Traefik, so everybody outside -> Alertmanager
 a-shop-prom|shop/devlab-free|monitoring/$PROM|9090|blocked|a pod in shop -> Prometheus
 a-mon-prom|monitoring/devlab-free|monitoring/$PROM|9090|blocked|another pod in monitoring -> Prometheus
 a-prom-pager|monitoring/$PROM|gateway|9095|blocked|Prometheus -> the pager
@@ -829,8 +834,7 @@ fi
 prometheus() {
   local pod
   pod=$(devlab_cap_pod monitoring prometheus) || return 1
-  timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$pod:9090/proxy/api/v1/$1" 2>/dev/null 9>&- | head -c 20000000 >"$2"
-  [ "${PIPESTATUS[0]}" = 0 ] && jq -e 'type == "object" and .status == "success"' "$2" >/dev/null 2>&1
+  devlab_cap_ask monitoring "$pod" 9090 "/api/v1/$1" 20 20000000 >"$2" && jq -e 'type == "object" and .status == "success"' "$2" >/dev/null 2>&1
 }
 # watched <commit>: does Prometheus get numbers from two pods of the shop with this commit's image? 1: no. 2: no answer.
 watched() {
@@ -877,7 +881,8 @@ else
     BEFORE=""
     while BEFORE=$(firing) && [ -n "$BEFORE" ] && [ "$(passed)" -lt "$UNTIL" ]; do sleep 2; done
     # And one that only Alertmanager still has: from an experiment before the last tofu apply.
-    devlab_cap_forgotten "$ALERT" 20 "$BEFORE"
+    FORGOTTEN=no
+    devlab_cap_forgotten "$ALERT" 20 "$BEFORE" || FORGOTTEN=yes
     CUSTOMERS=no ERRORS=none
     if devlab_cap_requests on; then CUSTOMERS=yes; fi
     SINCE=$(devlab_cap_now)
@@ -907,6 +912,9 @@ else
         info "The pager doesn't run, or its messages can't be read: sudo systemctl status pager"
       elif [ "$RANG" != yes ]; then
         if [ -n "$BEFORE" ]; then info "Before the errors, these alerts fired already: $(list <<<"$BEFORE"). An alert that is ringing makes no new page."; fi
+        if [ "$FORGOTTEN" = yes ]; then
+          info "Perhaps it isn't your mistake: Alertmanager may still have an old alert, from before this check, and then a new one makes no page. Check again in five minutes."
+        fi
         if NOW=$(firing) && [ -n "$NOW" ]; then
           info "In Prometheus these fire: $(list <<<"$NOW"). The message has to get to Alertmanager and to $PAGER: kubectl -n monitoring logs deployment/alertmanager"
         elif [ -n "$(jq -r '.data.alerts[]?.state' "$PRIVATE/alerts" 2>/dev/null)" ]; then
