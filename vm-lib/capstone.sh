@@ -197,6 +197,8 @@ devlab_cap_reset() {
   devlab_cap_unit_stop devlab-cap-requests
   devlab_cap_unit_stop devlab-cap-errors-off
   devlab_cap_unit_stop devlab-cap-shop-back
+  devlab_cap_unit_stop devlab-cap-free-end
+  devlab_cap_unit_stop devlab-cap-walls-back
   devlab_cap_outside off
   # A learner may have stopped it, and nothing below works without it.
   systemctl start docker || return 1
@@ -215,7 +217,7 @@ devlab_cap_reset() {
   rm -rf /home/learner/infra /home/learner/shop /home/learner/secrets /home/learner/backup \
     /home/learner/ca /home/learner/runbook.md /home/learner/.terraform.d /home/learner/.config/sops \
     /home/learner/.config/opentofu /home/learner/.config/infra.env /home/learner/.docker/config.json \
-    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}"
+    "${DEVLAB_CAP_DIR:?}" "${DEVLAB_CAP_SHOP_STATE:?}" "${DEVLAB_CAP_WALLS_LEFT:?}"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -583,6 +585,12 @@ devlab_cap_disk_pressure() {
     jq -e 'any(.items[].status.conditions[]?; .type == "DiskPressure" and .status == "True")' >/dev/null || return 1
   info "k3s says that the disk is too full (DiskPressure), and starts no pods until about five minutes after there is room again. Then click Check again. What takes the room: df -h / and docker system df"
 }
+# devlab_cap_database_starts: true while the database's pod is ending or younger than 90 seconds. Then the shop's pods
+# need more time.
+devlab_cap_database_starts() {
+  timeout 15 kubectl -n shop get pod postgres-0 --ignore-not-found -o json 2>/dev/null |
+    jq -e '.metadata.deletionTimestamp != null or now - (.metadata.creationTimestamp | fromdate) < 90' >/dev/null 2>&1
+} 9>&-
 devlab_cap_disk_used() { df --output=pcent / | tail -n 1 | tr -dc 0-9; }
 
 # devlab_cap_shop_secret <name>: a secret of acme/shop for its pipeline; the value comes from stdin, so it
@@ -994,6 +1002,251 @@ devlab_cap_with_pipeline() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The end of 9.3 ("walls"): NetworkPolicies in acme/infra, HTTPS with the learner's own CA in acme/shop.
+# 9.4 and 9.5 build on it.
+
+# devlab_cap_walls_code: the reference NetworkPolicies of 9.3 for acme/infra, on stdout.
+devlab_cap_walls_code() {
+  cat <<'TF'
+# Who may talk to whom. First nobody, then one way at a time. A way needs two doors: out of the pod that
+# asks, and into the pod that answers.
+
+resource "kubernetes_network_policy_v1" "default_deny" {
+  for_each = toset([
+    kubernetes_namespace_v1.shop.metadata[0].name,
+    kubernetes_namespace_v1.monitoring.metadata[0].name,
+  ])
+  metadata {
+    name      = "default-deny"
+    namespace = each.value
+  }
+  spec {
+    pod_selector {}
+    policy_types = ["Ingress", "Egress"]
+  }
+}
+
+# Traefik -> shop -> database, and the shop asks the cluster's DNS for names.
+resource "kubernetes_network_policy_v1" "shop" {
+  metadata {
+    name      = "shop"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "shop" }
+    }
+    policy_types = ["Ingress", "Egress"]
+
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { "app.kubernetes.io/name" = "traefik" }
+        }
+      }
+      ports {
+        port     = "8080"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        pod_selector {
+          match_labels = { app = "postgres" }
+        }
+      }
+      ports {
+        port     = "5432"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { "k8s-app" = "kube-dns" }
+        }
+      }
+      ports {
+        port     = "53"
+        protocol = "UDP"
+      }
+      ports {
+        port     = "53"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+
+resource "kubernetes_network_policy_v1" "postgres" {
+  metadata {
+    name      = "postgres"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "postgres" }
+    }
+    policy_types = ["Ingress"]
+
+    ingress {
+      from {
+        pod_selector {
+          match_labels = { app = "shop" }
+        }
+      }
+      ports {
+        port     = "5432"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+TF
+}
+
+# devlab_cap_walls_ingress: the reference Ingress of 9.3, on stdout. The annotation is needed: with `tls`
+# alone, Traefik goes on answering on port 80 (seen in the spike).
+devlab_cap_walls_ingress() {
+  cat <<YAML
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  annotations:
+    # Only the entrance for HTTPS, not port 80.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  tls:
+    - hosts: [$DEVLAB_CAP_SHOP_NAME]
+      secretName: shop-tls
+  rules:
+    - host: $DEVLAB_CAP_SHOP_NAME
+      http:
+        paths:
+          # Exact: this page only. As a Prefix, "/" would be everything, also /actuator and /chaos.
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: shop
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: shop
+                port:
+                  number: 80
+YAML
+}
+
+# devlab_cap_walls_pipeline: the pipeline of 9.2, which now brings the certificate too, on stdout.
+devlab_cap_walls_pipeline() {
+  local file code rc=0
+  file=$(mktemp) || return 1
+  devlab_cap_pipeline_code "$file" || rc=1
+  code=$(sed 's#^      - run: \(sops decrypt k8s/\)secret\.yaml\( | kubectl .*\)$#      - run: |\n          \1secret.yaml\2\n          \1tls.yaml\2#' "$file") || rc=1
+  rm -f "$file"
+  if [ "$rc" != 0 ] || ! grep -q 'k8s/tls\.yaml' <<<"$code"; then return 1; fi
+  printf '%s\n' "$code"
+}
+
+# devlab_cap_walls_finish: from the start to the end of 9.3, as the learner: the NetworkPolicies applied
+# and pushed; the CA in ~/ca, the shop's certificate, its key encrypted in acme/shop, the Ingress for
+# HTTPS; pushed, and the pipeline has brought it. No key is printed or in a command line.
+devlab_cap_walls_finish() {
+  local dir rc=0 sha
+  devlab_cap_shop_settings
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_walls_code >"$dir/network.tf" && devlab_cap_walls_ingress >"$dir/ingress.yaml" &&
+    devlab_cap_walls_pipeline >"$dir/ci.yml"; } || rc=1
+  if [ "$rc" = 0 ]; then
+    sudo -iu learner bash -s "$dir" "$DEVLAB_CAP_SHOP_NAME" <<'LEARNER' || rc=1
+set -euo pipefail
+. ~/.config/infra.env
+export TF_CLI_CONFIG_FILE=/etc/tofu.rc
+cd ~/infra
+git switch -q main
+git pull -q
+cat "$1/network.tf" >network.tf
+tofu init -input=false -no-color >/dev/null
+tofu apply -input=false -auto-approve -no-color | grep -E '^Apply complete'
+git add network.tf
+if ! git diff --cached --quiet; then
+  git commit -q -m "Walls: nobody talks to anybody, but for the ways the shop needs"
+  git push -q
+fi
+
+(
+  umask 077
+  mkdir -p ~/ca
+  cd ~/ca
+  if [ ! -e ca.crt ]; then
+    # Good for names under .test only: if the key gets lost, nobody can be a bank with it.
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+      -addext 'nameConstraints=critical,permitted;DNS:test' \
+      -keyout ca.key -out ca.crt -subj "/CN=Acme Tea Co. CA" 2>/dev/null
+  fi
+  if [ ! -e shop.crt ]; then
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
+      -keyout shop.key -out shop.csr -subj "/CN=$2" 2>/dev/null
+    openssl x509 -req -in shop.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \
+      -extfile <(printf 'subjectAltName=DNS:%s\nbasicConstraints=critical,CA:FALSE\n' "$2") -out shop.crt 2>/dev/null
+  fi
+)
+
+cd ~/shop
+git switch -q main
+git pull -q
+if ! grep -qs '^sops:' k8s/tls.yaml; then
+  # Open, the key never lies in the repository, not even for a moment.
+  (umask 077 && kubectl create secret tls shop-tls --cert="$HOME/ca/shop.crt" --key="$HOME/ca/shop.key" \
+    --dry-run=client -o yaml >~/ca/tls.yaml)
+  sops encrypt --filename-override k8s/tls.yaml ~/ca/tls.yaml >k8s/tls.yaml
+  rm ~/ca/tls.yaml
+fi
+# The Ingress is the last part of the file, from this line on.
+line=$(grep -n '^apiVersion: networking.k8s.io/v1$' k8s/shop.yaml | cut -d: -f1)
+rest=$(head -n "$((line - 1))" k8s/shop.yaml)
+{ printf '%s\n' "$rest"; cat "$1/ingress.yaml"; } >k8s/shop.yaml
+cat "$1/ci.yml" >.github/workflows/ci.yml
+git add k8s .github
+if ! git diff --cached --quiet; then
+  git commit -q -m "HTTPS with our own CA; only / and /api from outside"
+  git push -q
+fi
+LEARNER
+  fi
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "The walls or the certificate could not be made." >&2
+    return 1
+  fi
+  sha=$(devlab_hello_head main)
+  [ -n "$sha" ] || return 1
+  echo "Waiting for the pipeline to bring HTTPS to the cluster..."
+  if [ "$(devlab_hello_run "$sha" 300 push)" != success ]; then
+    echo "The pipeline of $DEVLAB_CAP_SHOP did not bring HTTPS to the cluster." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_with_walls: for the setups of 9.4 and 9.5, after devlab_cap_reset: the end of 9.3.
+devlab_cap_with_walls() {
+  devlab_cap_with_pipeline && devlab_cap_walls_finish
+}
+
+# ---------------------------------------------------------------------------------------------
 # Check helpers for acme/infra. The learner's code runs as the learner, never as root (D78).
 
 # The check's fresh clone. A fixed place, so the next check finds what a killed one has left there; not
@@ -1111,20 +1364,21 @@ devlab_cap_owner() {
 }
 
 # devlab_cap_put <file with an object's JSON and managedFields>: the object in the cluster gets this
-# content, under the name of the same owner; it is made if it isn't there.
+# content, under the name of the same owner; it is made if it isn't there. No call waits without an end, and none keeps
+# the lock of the walls (file 8) when the check is killed.
 devlab_cap_put() {
   local how who object verb=create
   read -r how who < <(devlab_cap_owner "$1")
   object=$(jq -c 'del(.status, .metadata.managedFields, .metadata.uid, .metadata.resourceVersion,
     .metadata.creationTimestamp, .metadata.generation)' "$1") || return 1
   if [ "$how" = Apply ]; then
-    kubectl apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
+    timeout 20 kubectl --request-timeout=15s apply --server-side --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
     # Not a bare `return`: in an EXIT trap, that gives the status from before the trap.
     return $?
   fi
-  if kubectl get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
-  kubectl "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
-}
+  if timeout 20 kubectl --request-timeout=15s get -f - <<<"$object" >/dev/null 2>&1; then verb=replace; fi
+  timeout 20 kubectl --request-timeout=15s "$verb" --field-manager="$who" -f - <<<"$object" >/dev/null 2>&1
+} 8>&-
 
 # ---------------------------------------------------------------------------------------------
 # Check helpers for 9.3 to 9.5: the pager, faults in the shop, and who reaches whom (D76-D80).
@@ -1134,6 +1388,10 @@ devlab_cap_put() {
 # it is done, and goes only when it is really back. What must end without the check runs as a unit of
 # systemd: it lives on when the check is killed, and it doesn't inherit the check's lock (file 9). Nor do
 # the commands in these helpers (9>&-): some wait for the cluster longer than the next check for the lock.
+# These units don't survive a restart of the VM. Then only the note on disk is left, and the next check
+# takes back what it names: until then, a shop without pods stays without.
+# A check that also pushes commits (devlab_hello_check_trap) passes that function a cleanup of its own, which
+# calls devlab_hello_check_cleanup and devlab_cap_check_back: there is only one EXIT trap.
 # The names are those that the READMEs fix: the namespace and the Deployment `shop`, the shop as the
 # Deployment's first container, on port 8080.
 
@@ -1147,7 +1405,8 @@ devlab_cap_check_back() {
   devlab_cap_errors_off || rc=1
   devlab_cap_shop_back || rc=1
   devlab_k8s_check_cleanup
-  timeout 15 kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1
+  timeout 15 kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 &&
+    devlab_cap_unit_stop devlab-cap-free-end
   # An error message also means: not sure.
   [ -z "$(timeout 15 kubectl get pods,networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found -o name 2>&1)" ] || rc=1
   devlab_cap_outside off
@@ -1170,6 +1429,16 @@ devlab_cap_unit() {
 }
 devlab_cap_unit_stop() { systemctl stop "$1.timer" "$1.service" 2>/dev/null || true; }
 
+# devlab_cap_later <name> <seconds> <command...>: runs it after that time, up to six times until it works:
+# the cluster may just not answer.
+devlab_cap_later() {
+  local name=$1 seconds=$2
+  shift 2
+  # shellcheck disable=SC2016 # expands in the unit
+  devlab_cap_unit "$name" --on-active="$seconds" --timer-property=AccuracySec=1s \
+    bash -c 'for try in 1 2 3 4 5 6; do timeout 15 "$@" && exit 0; sleep 5; done; exit 1' later "$@"
+}
+
 # --- The pager ---
 
 # devlab_cap_now: the time for the helpers below.
@@ -1178,24 +1447,30 @@ devlab_cap_now() { date +%s.%N; }
 # devlab_cap_pages <since> <firing|resolved|open>: of the alerts that began after <since>, the names of
 # those that rang the pager (firing), of those that did and are over (resolved), or are not over yet
 # (open); one per line. Read from the pager's file: the VM itself can't reach the pager (devlab_cap_pager).
-# It goes by the time an alert began, not a message came: Alertmanager repeats old ones.
-# 0: there are some. 1: none. 2: the pager doesn't run.
+# It goes by the time an alert began, not a message came: Alertmanager repeats old ones. Only what came to
+# the address /page counts: a ticket wakes nobody. 0: there are some. 1: none. 2: the pager doesn't run, or
+# its file can't be read.
 devlab_cap_pages() {
   systemctl is-active --quiet pager || return 2
   python3 -I - "$1" "$2" /var/lib/pager/messages <<'PY'
-import datetime, json, sys
+import datetime, json, os, sys
+# Python ends with 1 after an error, and that would mean "none".
+sys.excepthook = lambda *_: os._exit(2)
 since, what = float(sys.argv[1]), sys.argv[2]
 alerts = {}  # the labels of an alert, and when it began -> its messages, in order
 try:
     with open(sys.argv[3], encoding="utf-8", errors="replace") as lines:
         for line in lines:
             try:
-                for alert in json.loads(line)["alerts"]:
+                message = json.loads(line)
+                if message["path"].split("?")[0].rstrip("/") != "/page":
+                    continue
+                for alert in message["alerts"]:
                     began = datetime.datetime.fromisoformat(alert["startsAt"]).timestamp()
                     if began > since:
                         key = (json.dumps(alert["labels"], sort_keys=True), began)
                         alerts.setdefault(key, (str(alert["name"]), []))[1].append(alert["status"])
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, AttributeError):
                 pass  # half a line, or not from this pager
 except OSError:
     sys.exit(2)
@@ -1224,7 +1499,8 @@ devlab_cap_page_wait() {
 # devlab_cap_quiet <seconds>: waits until every alert is over that began since the first fault of this
 # check, or of the interrupted one before it. While an old alert is still ringing, a new fault makes no new
 # page. 1: one is still open, or the pager doesn't run; it is not waited for a second time, because the end
-# of an alert gets lost when Alertmanager starts again.
+# of an alert gets lost when Alertmanager starts again. It sees only alerts that have reached the pager: one
+# that is still on its way may ring later, so a check looks at which alert it got.
 devlab_cap_quiet() {
   local since=$DEVLAB_CAP_CHANGES/since deadline=$((SECONDS + $1)) rc
   [ -s "$since" ] || return 0
@@ -1251,14 +1527,17 @@ devlab_cap_change() {
 
 # --- Faults in the shop ---
 
-# devlab_cap_pod <namespace> <deployment>: its newest pod that is ready and stays. Non-zero: none.
+# devlab_cap_pod <namespace> <deployment>: its newest pod that is ready and stays. 2: there is none. 1: the
+# cluster doesn't answer.
 devlab_cap_pod() {
-  local selector
-  selector=$(kubectl -n "$1" get deployment "$2" -o json 2>/dev/null |
-    jq -er '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")') || return 1
-  kubectl -n "$1" get pods -l "$selector" -o json 2>/dev/null | jq -er '[.items[]
+  local answer selector
+  answer=$(timeout 15 kubectl -n "$1" get deployment "$2" --ignore-not-found -o json 2>/dev/null) || return 1
+  [ -n "$answer" ] || return 2
+  selector=$(jq -er '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")' <<<"$answer") || return 2
+  answer=$(timeout 15 kubectl -n "$1" get pods -l "$selector" -o json 2>/dev/null) || return 1
+  jq -er '[.items[]
     | select(.metadata.deletionTimestamp == null and any(.status.conditions[]?; .type == "Ready" and .status == "True"))]
-    | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty'
+    | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty' <<<"$answer" || return 2
 }
 
 # devlab_cap_shop_container <pod>: the ID of the running shop in it; nothing when the pod is gone.
@@ -1286,10 +1565,10 @@ devlab_cap_chaos() {
 devlab_cap_errors_on() {
   local pod id
   devlab_cap_errors_off || return 1
-  pod=$(devlab_cap_pod shop shop) || return 2
+  pod=$(devlab_cap_pod shop shop) || return $?
   id=$(devlab_cap_shop_container "$pod") && [ -n "$id" ] || return 1
   devlab_cap_change errors <<<"$pod $id" || return 1
-  devlab_cap_unit devlab-cap-errors-off --on-active=240 --timer-property=AccuracySec=1s \
+  devlab_cap_later devlab-cap-errors-off 240 \
     kubectl create --raw "/api/v1/namespaces/shop/pods/$pod:8080/proxy/chaos/reset" -f /dev/null || return 1
   devlab_cap_chaos "$pod" "errors?percent=$1"
 } 9>&-
@@ -1322,8 +1601,8 @@ devlab_cap_requests() {
     bash -c 'while :; do "$@"; sleep 0.1; done' customers "${ask[@]}"
 }
 
-# devlab_cap_shop_away: no pod of the shop runs any more. It ends with devlab_cap_shop_back, or by itself
-# after three minutes. Non-zero: not possible, or no pod runs already.
+# devlab_cap_shop_away: the shop shall have no pods; the last ones need some seconds to end. It ends with
+# devlab_cap_shop_back, or by itself after three minutes. Non-zero: not possible, or it has none already.
 devlab_cap_shop_away() {
   local state=$DEVLAB_CAP_CHANGES/deployment patch
   devlab_cap_shop_back || return 1
@@ -1332,7 +1611,7 @@ devlab_cap_shop_away() {
   # Only this Deployment, and only while it has none: a number that the learner sets meanwhile stays.
   patch=$(jq -c '[{op: "test", path: "/metadata/uid", value: .metadata.uid}, {op: "test", path: "/spec/replicas", value: 0},
     {op: "replace", path: "/spec/replicas", value: .spec.replicas}]' "$state") || return 1
-  devlab_cap_unit devlab-cap-shop-back --on-active=180 --timer-property=AccuracySec=1s \
+  devlab_cap_later devlab-cap-shop-back 180 \
     kubectl -n shop patch deployment shop --type json --field-manager=devlab-check -p "$patch" || return 1
   patch=$(jq -c '[{op: "test", path: "/metadata/uid", value: .metadata.uid}, {op: "test", path: "/spec/replicas", value: .spec.replicas},
     {op: "replace", path: "/spec/replicas", value: 0}]' "$state") || return 1
@@ -1377,10 +1656,106 @@ devlab_cap_shop_back() {
   rm -f "$state"
 } 9>&-
 
+# --- The learner's walls, taken away for a moment ---
+
+# The names of those that did not come back, one <namespace>/<name> per line.
+DEVLAB_CAP_WALLS_LEFT=/var/lib/devlab/check-walls-left
+
+# devlab_cap_policies <namespace>: the learner's NetworkPolicies there, as a list in JSON. Non-zero: no answer.
+devlab_cap_policies() {
+  timeout 20 kubectl --request-timeout=15s -n "$1" get networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" --show-managed-fields -o json 2>/dev/null
+} 9>&-
+
+# devlab_cap_policies_keep <folder> <namespace>...: writes them there, before a check deletes them. For each
+# namespace a folder with its uid and a file per policy. Non-zero: not all are there, so nothing may be deleted.
+devlab_cap_policies_keep() {
+  local folder=$1 ns list one
+  shift
+  rm -rf "$folder"
+  for ns in "$@"; do
+    install -d -m 700 "$folder" "$folder/$ns" || return 1
+    timeout 20 kubectl get namespace "$ns" -o jsonpath='{.metadata.uid}' >"$folder/$ns/uid" 2>/dev/null || return 1
+    [ -s "$folder/$ns/uid" ] || return 1
+    list=$(devlab_cap_policies "$ns") && list=$(jq -c '.items[] | .apiVersion = "networking.k8s.io/v1" | .kind = "NetworkPolicy"' <<<"$list") || return 1
+    while read -r one; do
+      [ -n "$one" ] || continue
+      printf '%s\n' "$one" >"$folder/$ns/$(jq -r .metadata.name <<<"$one").json" || return 1
+    done <<<"$list"
+  done
+} 9>&-
+
+# devlab_cap_policies_away <folder> <namespace>...: deletes them. They come back with devlab_cap_policies_back, or by
+# themselves after three minutes: also when the check is killed, the walls aren't down for long.
+devlab_cap_policies_away() {
+  local folder=$1 ns
+  shift
+  touch "$folder/changed" || return 1
+  # shellcheck disable=SC2016 # expands in the unit
+  devlab_cap_later devlab-cap-walls-back 180 \
+    bash -c '. /opt/devlab/lib/capstone.sh && devlab_cap_policies_put "$1"' back "$folder" || return 1
+  for ns in "$@"; do
+    timeout 30 kubectl -n "$ns" delete networkpolicies -l "!$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 || return 1
+  done
+} 9>&-
+
+# devlab_cap_policies_back <folder>: those that are missing are made again. Non-zero: the cluster doesn't
+# answer; then the unit tries again in a minute, and so does the next check. The unit is stopped only when they
+# are back: a check that is killed in here still has it.
+devlab_cap_policies_back() {
+  if devlab_cap_policies_put "$1"; then
+    devlab_cap_unit_stop devlab-cap-walls-back
+    return 0
+  fi
+  # shellcheck disable=SC2016 # expands in the unit
+  devlab_cap_later devlab-cap-walls-back 60 \
+    bash -c '. /opt/devlab/lib/capstone.sh && devlab_cap_policies_put "$1"' back "$1"
+  return 1
+} 9>&-
+
+# The work itself, for the check and for the unit: one after the other, or one would delete the folder while
+# the other still reads it.
+devlab_cap_policies_put() {
+  (
+    flock -w 60 8 || exit 1
+    devlab_cap_policies_put_now "$1"
+  ) 8>/run/devlab-cap-walls.lock
+}
+devlab_cap_policies_put_now() {
+  local folder=$1 place ns file name now
+  # Without "changed", nothing has been touched yet.
+  if [ -e "$folder/changed" ]; then
+    for place in "$folder"/*/; do
+      ns=$(basename "$place")
+      # Only an answer counts: without one, the next try must still find what is kept here.
+      now=$(timeout 20 kubectl get namespace "$ns" --ignore-not-found -o jsonpath='{.metadata.uid}{.status.phase}' 2>/dev/null) || return 1
+      [ "$now" = "$(cat "$place/uid")Active" ] || continue
+      now=$(devlab_cap_policies "$ns") && now=$(jq -r '.items[].metadata.name' <<<"$now") || return 1
+      # One that the check didn't save: the learner has built other walls since.
+      # Then the saved ones stay away, and the next check names them.
+      if [ -n "$(for name in $now; do [ -e "$place/$name.json" ] || echo other; done)" ]; then
+        for file in "$place"/*.json; do
+          [ -e "$file" ] || continue
+          name=$(basename "$file" .json)
+          grep -qxF -- "$name" <<<"$now" || echo "$ns/$name" >>"$DEVLAB_CAP_WALLS_LEFT"
+        done
+        continue
+      fi
+      for file in "$place"/*.json; do
+        [ -e "$file" ] || continue
+        name=$(basename "$file" .json)
+        if grep -qxF -- "$name" <<<"$now"; then continue; fi
+        devlab_cap_put "$file" || return 1
+      done
+    done
+  fi
+  rm -rf "$folder"
+}
+
 # --- Who reaches whom ---
 
 # devlab_cap_outside on|off: "the internet" for the probes: 203.0.113.1, in a network of its own on this
-# VM. The address is reserved for documentation, so nothing real is ever asked (D63).
+# VM. The address is reserved for documentation, so nothing real is ever asked (D63). Non-zero: it isn't
+# there, also not half of it: a probe would then leave the VM.
 devlab_cap_outside() {
   local ns=devlab-outside dev=devlab-out0
   # Nothing there is normal; and setup scripts, which stop at an error, come here through devlab_cap_reset.
@@ -1389,12 +1764,16 @@ devlab_cap_outside() {
   [ "$1" = on ] || return 0
   ip netns add "$ns" && ip link add "$dev" type veth peer name eth0 netns "$ns" &&
     ip addr add 203.0.113.2/24 dev "$dev" && ip link set "$dev" up &&
-    ip -n "$ns" addr add 203.0.113.1/24 dev eth0 && ip -n "$ns" link set eth0 up && ip -n "$ns" route add default via 203.0.113.2
+    ip -n "$ns" addr add 203.0.113.1/24 dev eth0 && ip -n "$ns" link set eth0 up &&
+    ip -n "$ns" route add default via 203.0.113.2 && return 0
+  devlab_cap_outside off
+  return 1
 }
 
 # devlab_cap_refusal <file with the errors of kubectl>: why the cluster refused it, in its own words and
-# without kubectl's warnings, on one line. Nothing: it gave no answer.
-devlab_cap_refusal() { grep -v '^Warning:' "$1" | sed 's/.*forbidden: //' | tr '\n' ' ' | cut -c1-300; }
+# without kubectl's warnings, on one line. Nothing: it gave no answer. Not cut to the length of an INFO: who
+# masks secrets in it needs them whole.
+devlab_cap_refusal() { grep -v '^Warning:' "$1" | sed 's/.*forbidden: //' | tr '\n' ' ' | cut -c1-5000; }
 
 # devlab_cap_probe_pod <namespace> <name> [label=value...]: starts the pod devlab-<name> as a place to send
 # probes from and to; devlab_cap_probes waits for it. It brings no values for memory, so it takes those of
@@ -1412,19 +1791,25 @@ devlab_cap_probe_pod() {
       containers: [{name: "probe", image: "alpine:3.25", command: ["sleep", "900"], readinessProbe: {exec: {command: ["false"]}, periodSeconds: 60},
         securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}}]}}' --args "$@" |
     timeout 15 kubectl -n "$ns" create -f - >/dev/null 2>"$errors" || rc=1
-  if [ "$rc" != 0 ]; then devlab_cap_refusal "$errors"; fi
+  if [ "$rc" != 0 ]; then devlab_cap_refusal "$errors" | cut -c1-300; fi
   rm -f "$errors"
   return "$rc"
 } 9>&-
 
-# devlab_cap_free_out <namespace>: the check's pods with the label dev.devlab/free=1 may go everywhere out of
-# this namespace, whatever the learner's policies say. Without it, a default deny stops the probe at its own
-# door, and a target that lets every pod of the namespace in looks closed.
+# devlab_cap_free_out <namespace>...: the check's pods with the label dev.devlab/free=1 may go everywhere out of
+# these namespaces, whatever the learner's policies say. Without it, a default deny stops the probe at its own
+# door, and a target that lets every pod of the namespace in looks closed. It ends with
+# devlab_cap_check_back, or by itself after ten minutes.
 devlab_cap_free_out() {
-  jq -n --arg check "$DEVLAB_K8S_CHECK_LABEL" '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
-    metadata: {name: "devlab-free", labels: {($check): "1"}},
-    spec: {podSelector: {matchLabels: {($check): "1", "dev.devlab/free": "1"}}, policyTypes: ["Egress"], egress: [{}]}}' |
-    timeout 15 kubectl -n "$1" create -f - >/dev/null 2>&1
+  local ns
+  devlab_cap_later devlab-cap-free-end 600 \
+    kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" || return 1
+  for ns in "$@"; do
+    jq -n --arg check "$DEVLAB_K8S_CHECK_LABEL" '{apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
+      metadata: {name: "devlab-free", labels: {($check): "1"}},
+      spec: {podSelector: {matchLabels: {($check): "1", "dev.devlab/free": "1"}}, policyTypes: ["Egress"], egress: [{}]}}' |
+      timeout 15 kubectl -n "$ns" create -f - >/dev/null 2>&1 || return 1
+  done
 } 9>&-
 
 # devlab_cap_probes <seconds> <<<"<name> <from> <to> <port> <open|blocked>" (a line for each probe): tries
@@ -1438,7 +1823,8 @@ devlab_cap_free_out() {
 # It waits for the check's own pods, and until a pod is 4 seconds old: before, its walls may not stand yet.
 # The last word of a line is what the check expects. If something is different, it tries all again until
 # <seconds> are over (a new policy needs a moment), and then it must hold twice in a row.
-# 0: all as expected. 1: not. 2: the probes couldn't run at all; then nothing is printed.
+# 0: all as expected. 1: not. 2, or 124 when time is up: the probes couldn't run at all; then nothing is
+# printed. A probe without a line in the answer is unknown too.
 devlab_cap_probes() {
   local lines gateway=${DEVLAB_K8S_GATEWAY:?is empty: was k8s.sh sourced again after capstone.sh?}
   lines=$(cat)
@@ -1508,6 +1894,9 @@ def address(to, port, pods):
     if to == "outside":
         if not os.path.exists(OUTSIDE):
             raise NotNow("the check's outside isn't there")
+        # Else the probe would leave this VM.
+        if b" dev devlab-out0 " not in output("ip", "route", "get", "203.0.113.1"):
+            raise NotNow("the way to the check's outside isn't there")
         return "203.0.113.1"
     if to == "dns":
         return output("kubectl", "-n", "kube-system", "get", "service", "kube-dns", "-o", "jsonpath={.spec.clusterIP}").decode()
@@ -1531,8 +1920,13 @@ def enter(net):
 
 
 def ask(net, to, ip, port, result):
+    # First of all and apart: a probe that doesn't get into the other network says nothing about its walls.
     try:
         enter(net)
+    except (OSError, NotNow) as reason:
+        result.append(("unknown", str(reason)))
+        return
+    try:
         if to == "dns":
             question = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x0akubernetes\x07default\x03svc\x07cluster\x05local\x00\x00\x01\x00\x01"
             for attempt in (1, 2):
@@ -1551,8 +1945,6 @@ def ask(net, to, ip, port, result):
         result.append(("open", ""))
     except TimeoutError:
         result.append(("closed", ""))
-    except NotNow as reason:
-        result.append(("unknown", str(reason)))
     except OSError as error:
         result.append(("closed", "") if error.errno in CLOSED else ("unknown", str(error)))
 

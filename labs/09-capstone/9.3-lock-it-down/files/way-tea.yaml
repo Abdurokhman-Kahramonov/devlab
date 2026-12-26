@@ -1,0 +1,36 @@
+# For the tutorial: the way from the desk to the kitchen. Two doors: out of the desk, and into the kitchen.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: desk-out
+  namespace: office
+spec:
+  podSelector:
+    matchLabels:
+      app: desk
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kitchen
+      ports:
+        - { port: 8080, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kitchen-in
+  namespace: office
+spec:
+  podSelector:
+    matchLabels:
+      app: kitchen
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: desk
+      ports:
+        - { port: 8080, protocol: TCP }

@@ -171,7 +171,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 |---|---|---|---|
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
-| 9.3 | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
+| 9.3 (measured: 29 to 33, see step 7) | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
 | 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
 
@@ -254,8 +254,8 @@ container without values: limit 128 Mi, request 64 Mi. It has to hold 4 shop pod
 rollout, one that is just ending), PostgreSQL (256 Mi) and two pods of a check (128 Mi together): 2432 Mi.
 
 **How a check asks "from the shop".** It never starts a pod with the shop's labels: the Service would send customers to it.
-It takes the network of a real pod from the VM (`devlab_k8s_pod_pid`, then `nsenter -n` with `curl` or `dig`). Names don't
-resolve there, so it uses addresses, and asks the cluster's DNS server directly.
+`devlab_cap_probes` goes into the network of a real pod from the VM and asks from there, whatever the pod's image has in
+it. It uses addresses, and asks the cluster's DNS server directly.
 
 **A new pod is open for about a second** before the walls reach it (question c), so a probe from a pod of the check waits 4 s
 after "Ready" and tries again before it says "open".
@@ -623,6 +623,26 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    For 9.3 (1): `podSelector: {}` as the allowed source shows only from a pod in `shop` with the label `dev.devlab/free=1`, after
    `devlab_cap_free_out shop`. For 9.4 and 9.5: call `devlab_cap_quiet` before each fault, or an old alert's page may come in between.
 
+   After the review of PR 107 (written in 9.3's branch, and tried in the VM on 2026-12-24 with 9.3's walls standing: every point below did what it says):
+   - Only messages to the pager's address `/page` count; a ticket wakes nobody. An error inside the reader is "can't be read", not "none".
+   - A half-built "outside" is taken down again, and the probe asks first whether the way to it is there: it never leaves the VM.
+   - A probe that can't enter a pod's network is "unknown"; before, some of these errors counted as "blocked".
+   - The extra policies of `devlab_cap_free_out` (one or several namespaces) end by themselves after 10 minutes. All timers try up to six times.
+   - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
+   - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
+     until the next check, whose first step brings it back.
+   - `kubectl create --raw` (a POST, as `devlab_cap_errors_on` uses it) does **not** follow a redirect that the learner's pod answers.
+     `kubectl get --raw` does. 9.3 asks that way whether the shop's own pod answers, and nothing else depends on it.
+
+   For the authors of 9.4 and 9.5:
+   - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
+     middle of a check, click Check again.
+   - `devlab_cap_quiet` sees only alerts that have reached the pager. So 9.4 (4) looks at the name of what rang and at (3)'s
+     alert: a late error alert is no "shop is gone".
+   - No probe pod with the shop's label while the check waits for a page: Prometheus may take it for a shop that is down.
+   - 9.5 pushes commits too: it passes `devlab_hello_check_trap` a cleanup of its own that calls both `devlab_hello_check_cleanup` and
+     `devlab_cap_check_back`.
+
    **Not tested:** HTTPS with the learner's own certificate (9.3), the helpers inside a real check of 9.3 to 9.5 and their whole time, Prometheus
    with Kubernetes discovery, Module 7's own VM with the changed pager, restart of the VM in the middle of a fault, arm64, CI.
 5. **Lab 9.1** + `course.yaml`. From here on CI has a Module 9 job.
@@ -700,7 +720,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - *A full disk.* Every push leaves about 130 MB, and at about 90 percent k3s stops pods (after some 90 runs here). Now setup
      removes Docker's build cache (61 → 36 percent on the full VM), and above 80 percent the check removes old build cache and the
      runner's copies of images that the registry has, and says so. When k3s reports DiskPressure, the check stops before it pushes or
-     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 can call `devlab_cap_shop_room` too.
+     deletes anything of its own (after a killed check, the clean-up runs first): before, it deleted the database's pod, and k3s started no new one. 9.3 to 9.5 call `devlab_cap_shop_room` too: 9.3 and 9.4 push
+     nothing, but take pods away, which would not come back.
    - *`hello-repo.sh`, for Modules 5 and 8 too:* a bare `return` in an EXIT trap gives the status from before the trap, so after a
      **failed** check its images and its state stayed. A cancelled job lives on for up to 3 seconds and still does its
      `rollout undo`, after the clean-up had put the Deployment back; now the clean-up waits until the runner works on none of
@@ -754,7 +775,72 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    pipeline takes its logins off the runner; the images of a killed check under another name go too.
    *Accepted gaps:* a gate with `--severity HIGH` alone passes (the planted hole is HIGH, and a CRITICAL one would need another build and
    run); logins of the cluster are searched only as they are, not in base64.
-7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA).
+7. **Lab 9.3** (security-reviewer: the walls, the probes, the CA). **Results** (2026-12-24 to 26, VM `spike-cap`, Windows 11, HCS):
+   setup 89 and 147 s, on the solved VM 163 s; the check before the solution 40 s, FAIL with a reason on each line; `solve.sh` 59 and 69 s;
+   the solved check 29 to 33 s, four times in the full cycles and once after a restart of the VM; a second `solve.sh` 3 s, and still green.
+   Every command of the tutorial ran as the learner. Two were changed: right after "Ready" the Service gave no answer (5 of 5 times), and `wget`
+   was finished before `kubectl` could connect (5 of 6 times).
+
+   | Series | Result |
+   |---|---|
+   | 38 wrong solutions and faults, 13 routes around the walls | each fails only its own lines, with a reason |
+   | 13 other right solutions | pass: seven policies as `kubernetes_manifest`, `ipBlock`, redirect, IngressRoute, RSA, a passphrase, an intermediate CA, `stringData`, a new database pod, a rollout that goes on |
+   | killed (`kill -KILL`) at 12 moments, the group and the script alone | the next check passes, all as before (30 to 38 s). When nobody checks, the walls are back after three minutes |
+   | full disk, 14 planted keys, 9 broken VMs | the check stops before it touches anything; each key found with its place; a good start each time, 135 to 152 s (241 s with the base image gone) |
+   | behind the walls | a push, a bad version and its way back (no request fails), an order in the database, the pager |
+
+   What the last series and the two reviews of the final state changed: the walls come back also when only port 80 is silent; the check waits up
+   to 45 s for two ready pods; a name in a route such as `3232235777` made `curl` leave the VM (it reads it as an address), so the check
+   asks with `--connect-to` and refuses such names; a rule with anything but `Host`, `HostRegexp`, `Path` and `PathPrefix` fails with that
+   reason instead of being skipped; a list of routes that is cut off counts as none; limits for the number of names, the size of all logs and each
+   call that puts a policy back. Policies that the check doesn't put back, because the learner has built others meanwhile, are named.
+
+   Answers of this cluster: a closed way says "connection refused" at once. Traefik refuses `ExternalName` services. It **does** follow
+   endpoints written by hand, also to Gitea on the VM: a known gap, and the README says so. The pipeline's `deployer` may not
+   write endpoints, only the learner as admin can. Tried on the author's computer before, with made-up data: the search for
+   private keys (57 cases), the check's look at HTTPS against a small TLS server (16 cases; it showed that a name only in the CN was
+   accepted, now it isn't), the reference pipeline and Ingress as YAML, and the edits of the test scripts on the reference policies.
+
+   Decided while writing (on the owner's behalf 2026-12-23, for review):
+   - *Names:* fixed are only `~/ca/ca.key`, `~/ca/ca.crt`, `shop-tls` and `k8s/tls.yaml` (D77). `devlab_cap_with_walls` is the end of 9.3; its
+     parts `devlab_cap_walls_code`, `_walls_ingress`, `_walls_pipeline` are there for 9.4 and 9.5. `solve.sh` uses the same code.
+   - *Who reaches whom* is asked by `devlab_cap_probes` in 25 ways at once, and never read from the policies. A result "unknown" fails with
+     the reason: the check doesn't pass what it could not test. DNS is open for every pod as far as the check cares; all of `kube-system`
+     may be the source or the DNS target.
+   - *A `podSelector: {}` as the source* is found by a pod in `shop` with a free way out (`devlab_cap_free_out`), on the shop and the database.
+   - *(3)*: the check deletes **one** pod of the shop instead of starting the Deployment anew: nothing has to be taken back, and the
+     other pod goes on serving. It needs two ready pods, else the line says so.
+   - *HTTPS* is asked with Python and `~/ca/ca.crt` as the only CA: `curl --cacert` may also use what the VM trusts. The name has to be in
+     `subjectAltName`, as browsers want it. The CA itself needs 30 days too.
+   - *The CA's key:* only you may read it, and it belongs to `ca.crt`. With a passphrase it passes, without the comparison.
+   - *`k8s/tls.yaml`* opens with the pipeline's and Nodira's key, and its certificate is the one that the server shows.
+   - *Plain HTTP:* 404 or a redirect; no answer that only the shop gives. A closed door counts only while the shop's pod itself answers
+     (asked through the API server).
+   - *Paths:* 14 spellings of `/actuator`, `/chaos` and an unknown page, over HTTP and HTTPS. `POST /chaos/reset` is the only one that
+     does something, and it only switches off. For another host name nothing may answer: the check reads the names and paths in every Ingress,
+     IngressRoute and HTTPRoute and asks for them too (80 at most). Before the review, only one made-up name was asked,
+     and a second Ingress for `admin.test` opened `/chaos` unseen. A real pattern in `HostRegexp` can't be asked, and fails with that reason.
+   - *Plain TCP and UDP:* no `IngressRouteTCP`, `IngressRouteUDP` or their Gateway kinds at all, apart from what k3s brings: nothing in this lab
+     needs one, and there Traefik sees no names, paths or certificates. A kind that the cluster doesn't have is skipped.
+   - *`api@internal` and `forwardAuth`:* tested, not closed. `k8s.sh` is shared with Module 4, and `deployer` needs routes for its work. So no
+     IngressRoute may name a service `…@internal`, and no Middleware may use `forwardAuth`; the README says both and why. It stays open that
+     `deployer` *could* make such a route: this line sees it only at the next check. Closing it for good needs an admission policy: a candidate for 9.5.
+   - *(7):* the check saves all policies, takes the state's lock, plans, deletes, applies from a fresh clone, compares names and content, and asks all
+     25 ways again. What doesn't come back is put back by the check at once, by a systemd unit three minutes after a kill, or by the
+     next check. Until then everything is open. The helpers `devlab_cap_policies_keep`, `_away` and `_back` are there for 9.4 and 9.5 too.
+   - *Private keys (8):* PEM and age keys in every object of both repositories, commits of old runs, and all logs; as text, or in base64 once or
+     twice. A match says where, never what. A log that was not read to its end fails the line; only "404" means that it is gone.
+   - *After the early reviews:* the server's key must not be the CA's. The reference CA is good for `.test` only, and README and tutorial say never
+     to import it. A closed door counts when the connection is refused or TLS is ended, or for another HTTP status; no answer in time is
+     "could not be tested". Plain HTTP passes only while HTTPS brings the products. Each block has a time limit of its own, and the part
+     with the policies doesn't begin after 270 s.
+   - *The server's key* is encrypted from `~/ca` straight into `k8s/tls.yaml`; open, it never lies in the repository.
+   - Lines that need walls print "Not tested yet" (INFO) while there are none (D80).
+
+   Accepted gaps: policies with `generate_name` fail, because they come back under another name; a DNS rule without a target that opens only UDP (TCP is asked); ports other than those asked; data hidden in names that the
+   cluster's DNS passes on; the CA's key encrypted in a file of its own in Git; two `from` blocks instead of one, if the
+   first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
+   of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: a Gateway of the learner's own (an HTTPRoute at the Gateway of k3s is asked).
 8. **Lab 9.4.**
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
