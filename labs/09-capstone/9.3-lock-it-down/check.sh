@@ -43,9 +43,14 @@ print("".join(c if c.isprintable() else " " for c in text).strip()[:300])' "$PRI
 
 # --- Taking everything back ---
 
+# Only the API server has to answer for this: devlab_k8s_wait also waits for Traefik, and when port 80 is silent, the
+# walls would stay down.
 put_back() {
-  if [ -e "$KEEP/changed" ]; then devlab_k8s_wait 60 >/dev/null 2>&1 || return 1; fi
-  devlab_cap_policies_back "$KEEP"
+  local until=$(($(passed) + 60))
+  until devlab_cap_policies_back "$KEEP"; do
+    if [ "$(passed)" -ge "$until" ]; then return 1; fi
+    sleep 2
+  done
 }
 cleanup() {
   local rc=0
@@ -294,6 +299,13 @@ if [ "$COUNT" = 0 ] && [ "$LISTED" = yes ]; then
 elif [ "$ANSWERED" = yes ] && [ "$READY" -lt 2 ]; then
   later "whether a new pod of the shop gets ready behind the walls. For that, the check deletes one pod, and two have to be ready first."
 else
+  # Without its database, for example after a new pod of it, the shop isn't ready for a moment.
+  UNTIL=$(($(passed) + 45))
+  while [ -n "$SELECTOR" ]; do
+    if OLD=$(shop_pods) && [ "$(grep -c . <<<"$OLD")" -ge 2 ]; then break; fi
+    if [ "$(passed)" -ge "$UNTIL" ]; then break; fi
+    sleep 1
+  done
   if [ -z "$SELECTOR" ] || ! OLD=$(shop_pods); then
     FRESH_WHY="The cluster didn't say which pods the shop has, so the check has deleted none. Check again in a moment."
   elif [ "$(grep -c . <<<"$OLD")" -lt 2 ]; then
