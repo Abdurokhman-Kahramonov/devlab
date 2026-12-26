@@ -2026,7 +2026,8 @@ devlab_cap_forgotten() {
       rc=1
       continue
     fi
-    mapfile -d '' labels < <(jq -j '.labels | to_entries[] | "\(.key)=\(.value)\u0000"' <<<"$one")
+    # In quotes: else amtool guesses where a value with spaces or commas ends, and may make a new alert instead.
+    mapfile -d '' labels < <(jq -j '.labels | to_entries[] | "\(.key)=\(.value | tojson)\u0000"' <<<"$one")
     timeout 15 kubectl -n monitoring exec "$1" -- amtool --alertmanager.url=http://127.0.0.1:9093 alert add \
       --start="$start" --end="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -- "${labels[@]}" </dev/null >/dev/null 2>&1 || rc=1
   done <<<"$list"

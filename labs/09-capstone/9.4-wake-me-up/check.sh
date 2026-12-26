@@ -399,7 +399,7 @@ def silent_ways():
         import yaml
         with open(folder + "/alertmanager.yml", encoding="utf-8") as file:
             config = yaml.safe_load(file)
-        rings = set()
+        names, rings = {receiver["name"] for receiver in config["receivers"]}, set()
         for receiver in config["receivers"]:
             urls = [hook.get("url", "?") for hook in receiver.get("webhook_configs") or []]
             if any(url == "?" or re.search(r":9095/page/?(\?|$)", url) for url in urls):
@@ -413,11 +413,12 @@ def silent_ways():
                 if any("{{" in v or not re.match(r"[A-Za-z_][A-Za-z0-9_]*\Z", k) for k, v in labels.items()):
                     loud = True
                     continue
-                done = subprocess.run([amtool, "config", "routes", "test", "--config.file=alertmanager.yml"] + [k + "=" + v for k, v in labels.items() if v],
+                done = subprocess.run([amtool, "config", "routes", "test", "--config.file=alertmanager.yml"] + [k + "=" + json.dumps(v, ensure_ascii=False) for k, v in labels.items() if v],
                                       cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
                 got = done.stdout.decode("utf-8", "replace").strip()
-                # The names of the receivers, with commas between them. A name with a comma in it can't be told apart.
-                loud = loud or done.returncode != 0 or not got or bool(rings & set(got.split(","))) or any("," in r and r in got for r in rings)
+                # The names of the receivers, with commas between them. Anything else (a name with a comma in it, or a
+                # warning of amtool, which it prints here too) is not certain.
+                loud = loud or done.returncode != 0 or not set(got.split(",")) <= names or bool(rings & set(got.split(",")))
             if not loud:
                 quiet.add(name)
         return quiet
