@@ -278,11 +278,16 @@ recorded = {rule["record"] for group in groups for rule in group["rules"] if "re
 # The numbers that Prometheus has right now: so a rule may use any of them. A native histogram has no "value", and
 # promtool's made-up numbers have no word for it that we need: it is left out.
 shop = load("shop")  # the labels of the shop's targets
+# For a moment, Prometheus still has the last numbers of a target that is gone, for example of a pod before a rollout. They
+# would go on in the made-up ones, and the shop would never be away.
+live = {(t["labels"].get("job"), t["labels"].get("instance")) for t in load("targets")["data"]["activeTargets"]}
 series = {}  # labels -> (number, does it belong to a pod of the shop?)
 for one in load("series")["data"]["result"]:
     labels, value = one["metric"], float(one.get("value", [0, "NaN"])[1])
     name = labels.get("__name__", "")
     if name in recorded or name.startswith("ALERTS") or not math.isfinite(value):
+        continue
+    if "job" in labels and "instance" in labels and (labels["job"], labels["instance"]) not in live:
         continue
     ours = any(all(labels.get(k) == v for k, v in target.items()) for target in shop)
     series[tuple(sorted(labels.items()))] = (value, ours)
@@ -844,6 +849,8 @@ else
     fi
     later "real errors and a real outage."
   else
+    # And one that only Alertmanager still has: from an outage before the last tofu apply.
+    devlab_cap_forgotten "$ALERT" 45 "$(jq -r '.data.alerts[] | select(.state == "firing") | .labels.alertname' "$PRIVATE/alerts" 2>/dev/null)"
     # The customers' unit ends after seven minutes; begin again, so that it lasts for this part.
     if ! devlab_cap_requests on; then CUSTOMERS=no; else CUSTOMERS=yes; fi
     SINCE=$(devlab_cap_now)

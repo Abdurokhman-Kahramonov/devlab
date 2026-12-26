@@ -1966,6 +1966,10 @@ try:
                     if began > since:
                         key = (json.dumps(alert["labels"], sort_keys=True), began)
                         alerts.setdefault(key, (str(alert["name"]), []))[1].append(alert["status"])
+                        # Alertmanager makes one alert of two with little time between, and tells the end only of the later one.
+                        for (labels, start), (_, seen) in alerts.items():
+                            if alert["status"] == "resolved" and labels == key[0] and start < began:
+                                seen.append("resolved")
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass  # half a line, or not from this pager
 except OSError:
@@ -1990,6 +1994,35 @@ devlab_cap_page_wait() {
   done
   [ -z "$names" ] || printf '%s\n' "$names"
   return "$rc"
+} 9>&-
+
+# devlab_cap_forgotten <pod of Alertmanager> <seconds> [alerts that fire in Prometheus, one per line]: ends all others that
+# Alertmanager still has. When Prometheus starts again (every tofu apply with a new rule does that), it doesn't know any more
+# what has fired, and never says that it is over. Alertmanager then keeps the alert for four more minutes, and new
+# trouble of the same name makes no page. Waits until the pager has heard of the end. 1: no answer, or one is still open.
+devlab_cap_forgotten() {
+  local list one start names open deadline=$((SECONDS + $2)) first=""
+  local -a labels
+  list=$(timeout 20 kubectl get --raw "/api/v1/namespaces/monitoring/pods/$1:9093/proxy/api/v2/alerts?active=true" 2>/dev/null) || return 1
+  list=$(jq -c --arg keep "${3:-}" '($keep | split("\n")) as $keep | [.[] | select(.labels.alertname as $name | any($keep[]; . == $name) | not)]
+    | sort_by(.startsAt)[:20][]' <<<"$list") || return 1
+  [ -n "$list" ] || return 0
+  while IFS= read -r one; do
+    start=$(jq -r .startsAt <<<"$one")
+    first=${first:-$start}
+    mapfile -d '' labels < <(jq -j '.labels | to_entries[] | "\(.key)=\(.value)\u0000"' <<<"$one")
+    timeout 15 kubectl -n monitoring exec "$1" -- amtool --alertmanager.url=http://127.0.0.1:9093 alert add \
+      --start="$start" --end="$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${labels[@]}" </dev/null >/dev/null 2>&1 || return 1
+  done <<<"$list"
+  names=$(jq -r '.labels.alertname[:60]' <<<"$list" | sort -u)
+  first=$(($(date -d "$first" +%s) - 1)) || return 1
+  while :; do
+    # Only what has rung there and isn't over: a ticket, or an alert without send_resolved, isn't waited for longer than this.
+    open=$(devlab_cap_pages "$first" open)
+    if ! grep -qxFf <(printf '%s\n' "$names") <<<"$open"; then return 0; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 1
+  done
 } 9>&-
 
 # devlab_cap_quiet <seconds>: waits until every alert is over that began since the first fault of this
