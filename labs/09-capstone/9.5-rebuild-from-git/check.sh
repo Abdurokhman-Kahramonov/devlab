@@ -876,6 +876,8 @@ else
     UNTIL=$(($(passed) + 30))
     BEFORE=""
     while BEFORE=$(firing) && [ -n "$BEFORE" ] && [ "$(passed)" -lt "$UNTIL" ]; do sleep 2; done
+    # And one that only Alertmanager still has: from an experiment before the last tofu apply.
+    devlab_cap_forgotten "$ALERT" 20 "$BEFORE"
     CUSTOMERS=no ERRORS=none
     if devlab_cap_requests on; then CUSTOMERS=yes; fi
     SINCE=$(devlab_cap_now)
