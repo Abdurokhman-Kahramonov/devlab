@@ -188,8 +188,8 @@ lab's settings, and fills the account.
 everybody may take on; a role without the condition for MFA. Must pass: managed or inline policies; an explicit `Deny`; rights by prefix; the leaked keys deleted, or only inactive. The keys are read from the
 learner's profiles `reader` and `deployer` in `~/.aws/config`, and the seed of the second factor from `~/.aws/mfa-seed` (mode 600; in real life it is in a phone), because the check needs a code. All names are fixed by the README.
 **How "nobody else" is tried:** the check's own user may call `sts:AssumeRole` on everything and gives a right code of a device of its own; so only the role's own rule can refuse it. Without that, the
-refusal would prove nothing. A role that trusts the whole account fails here; the README asks for this one user by name. The counterpart, at the same moment: the same user, with the same device, takes on a role that the check made with the same condition for MFA. If that fails, the test itself didn't work.
-**The code.** Floci takes a code of the step before, now or after, but only one that is later than the last one used, and only taking on a role uses one up [review]. So the check tries the code of now; if it was already used, it
+refusal would prove nothing. A role that trusts the whole account fails here; the README asks for this one user by name. The counterpart, at the same moment: the same user takes on a role that the check made with the same condition for MFA. For both tries it uses one session from `sts get-session-token` with its device and code, so one code is enough. If that fails, the test itself didn't work.
+**The code.** Floci takes a code of the step before, now or after, but only one that is later than the last one used, and every right code sent to STS is used up, also when the role then refuses [review]. So the check tries the code of now; if it was already used, it
 waits for the next step (30 s at most) and tries once more. It never sends the next step's code early, or the learner's own next code would be refused. It takes on `deployer` **once** and keeps that session for all its lines,
 with `sts assume-role --serial-number --token-code`: the profile would ask on a terminal, and a check has none. A refused code has its own message and is never reported as "the role refuses you".
 
@@ -348,7 +348,7 @@ Under D42's 60 minutes. Disk: one VM of about 8.5 GB of the runner's 39 GB. `lab
 - **The controls:** switch each of the four settings of D86 off by hand in a solved VM: every line that depends on it must fail with "the test itself didn't work", never pass.
 - Floci stopped, Docker stopped, `AWS_ENDPOINT_URL` unset or pointing elsewhere: a FAIL with its reason, no hang, and no request leaves the VM.
 - A real-looking key (`AKIA…`) in the learner's profile, the seed of the second factor and the database's password are never printed.
-- 6.1: Check directly after the learner took on `deployer`, and twice in a row: both pass, and the learner's next code works.
+- 6.1: Check directly after the learner took on `deployer`, and twice in a row: both pass, and the learner's code of the next 30-second step works.
 - Kill the check (`kill -KILL`) while its own user, machine, database or a missing group member exists: the next check passes, and nothing with `devlab-check` is left.
 - A machine without a role, whose environment has the `test` keys: every line about its rights fails.
 - 6.4: Check before `~/friday.sh`; `vouchers.sql` before the shop's first start; `friday.sh` without a snapshot, with one that is older than `vouchers`, before the shop's tables exist, and twice; a wrong password; Check with the protection off: the database is still there afterwards.
