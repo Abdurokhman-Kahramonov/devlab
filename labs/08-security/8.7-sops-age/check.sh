@@ -312,7 +312,7 @@ for page in $(seq 10); do
         ! devlab_gitea_api GET "/repos/$DEVLAB_HELLO/git/commits/$sha" >/dev/null 2>&1 || SCANNED=no
     fi
     for attempt in $(seq "$attempts"); do
-      if ! JOBS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/attempts/$attempt/jobs" 2>/dev/null); then
+      if ! JOBS=$(devlab_hello_jobs "$run" "$attempt"); then
         SCANNED=no
         continue
       fi

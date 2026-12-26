@@ -374,6 +374,28 @@ devlab_hello_running() {
 # ---------------------------------------------------------------------------------------------
 # Runs
 
+# devlab_hello_jobs <run> <attempt>: all jobs of it, as {"jobs": [{"id", "conclusion"}]}. Gitea gives them in pages (30, at most 50), and
+# whoever reads only the first one doesn't see the rest. 1: no answer, or more than 500 jobs. 2: the run is gone.
+devlab_hello_jobs() {
+  local page part why all='{"jobs":[]}'
+  why=$(mktemp) || return 1
+  for page in 1 2 3 4 5 6 7 8 9 10; do
+    if ! part=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$1/attempts/$2/jobs?limit=50&page=$page" 2>"$why"); then
+      if grep -q 'error: 404' "$why"; then page=gone; fi
+      rm -f "$why"
+      if [ "$page" = gone ]; then return 2; else return 1; fi
+    fi
+    all=$(jq -c --argjson all "$all" '{total: .total_count, last: ((.jobs // []) == []), jobs: ($all.jobs + [.jobs[]? | {id, conclusion}])}' <<<"$part") || break
+    if jq -e '.last or (.jobs | length) >= .total' <<<"$all" >/dev/null; then
+      rm -f "$why"
+      printf '%s\n' "$all"
+      return 0
+    fi
+  done
+  rm -f "$why"
+  return 1
+}
+
 # devlab_hello_run <commit> <seconds> [workflow file or event...]: waits until the runs of this
 # commit have finished and prints "success", "failure", ..., "running" when time is up, or "none" when
 # no run has started within 15 seconds.
