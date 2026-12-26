@@ -385,8 +385,8 @@ devlab_hello_jobs() {
       rm -f "$why"
       if [ "$page" = gone ]; then return 2; else return 1; fi
     fi
-    all=$(jq -c --argjson all "$all" '{total: .total_count, last: ((.jobs // []) == []), jobs: ($all.jobs + [.jobs[]? | {id, conclusion}])}' <<<"$part") || break
-    if jq -e '.last or (.jobs | length) >= .total' <<<"$all" >/dev/null; then
+    all=$(jq -c --argjson all "$all" '{total: .total_count, jobs: ($all.jobs + [.jobs[]? | {id, conclusion}])}' <<<"$part") || break
+    if jq -e '(.total | type) == "number" and (.jobs | length) >= .total' <<<"$all" >/dev/null; then
       rm -f "$why"
       printf '%s\n' "$all"
       return 0

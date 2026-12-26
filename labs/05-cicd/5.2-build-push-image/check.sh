@@ -71,22 +71,30 @@ else
 fi
 
 # Everything that was ever committed, and the log of every job.
+export SCANNED=yes
 {
   git -C "$REPO" log --all -p --format=%B
-  for run in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50" | jq -r '.workflow_runs[]?.id'); do
-    for job in $(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs/$run/jobs" | jq -r '.jobs[]?.id'); do
-      devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs"
+  RUNS=$(devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/runs?limit=50") || SCANNED=no
+  while read -r run attempts; do
+    [ -n "$run" ] || continue
+    for attempt in $(seq "$attempts"); do
+      JOBS=$(devlab_hello_jobs "$run" "$attempt") || SCANNED=no
+      for job in $(jq -r '.jobs[]?.id' <<<"$JOBS"); do
+        devlab_gitea_api GET "/repos/$DEVLAB_HELLO/actions/jobs/$job/logs"
+      done
     done
-  done
+  done < <(jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1)"' <<<"$RUNS")
 } >"$DEVLAB_CHECK_DIR/text" 2>/dev/null
 LEAKS=$(devlab_hello_leaks "$DEVLAB_CHECK_DIR/text")
 export LEAKS
 if [ "$HEAD_RUN" = success ] && devlab_hello_images | grep -qx "$HEAD_SHA"; then
-  check "no token and no password in the repository or the logs" 'test -z "$LEAKS"'
+  check "no token and no password in the repository or the logs" 'test "$SCANNED" = yes && test -z "$LEAKS"'
 else
   check "no token and no password in the repository or the logs (needs an image first)" 'false'
 fi
 if [ -n "$LEAKS" ]; then
   info "Found: $LEAKS. A secret that was in Git once is not a secret any more: delete the token on the web page and create a new one. To get it out of the history too, reset and start again."
+elif [ "$SCANNED" != yes ]; then
+  info "The Git server didn't give all of its runs and their logs. Check again in a moment."
 fi
 finish
