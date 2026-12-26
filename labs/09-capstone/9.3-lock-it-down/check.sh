@@ -54,8 +54,14 @@ put_back() {
 }
 # What did not come back, because the learner has built other walls meanwhile (devlab_cap_policies_put).
 tell_left() {
+  local left now
   if [ ! -s "$DEVLAB_CAP_WALLS_LEFT" ]; then return; fi
-  info "The check had deleted these NetworkPolicies and has not put them back, because it found new ones beside them that it doesn't know: $(sort -u "$DEVLAB_CAP_WALLS_LEFT" | paste -sd ' ' - | printable). If you still need them, make them again, best in ~/infra."
+  # Without an answer, the note stays for the next check. Some may be there again since: made by the learner's own apply.
+  now=$(kube get networkpolicies -A -o json 2>/dev/null) || return
+  left=$(sort -u "$DEVLAB_CAP_WALLS_LEFT" | grep -vxFf <(jq -r '.items[].metadata | "\(.namespace)/\(.name)"' <<<"$now"; echo /) | paste -sd ' ' -)
+  if [ -n "$left" ]; then
+    info "The check had deleted these NetworkPolicies and has not put them back, because it found new ones beside them that it doesn't know: $(printable <<<"$left"). If you still need them, make them again, best in ~/infra."
+  fi
   rm -f "$DEVLAB_CAP_WALLS_LEFT"
 }
 cleanup() {
@@ -910,7 +916,7 @@ for page in $(seq 11); do
       [ $? = 2 ] || SEARCHED=no
     fi
     for attempt in $(seq "$attempts"); do
-      from_gitea "actions/runs/$id/attempts/$attempt/jobs" "$PRIVATE/jobs"
+      devlab_hello_jobs "$id" "$attempt" >"$PRIVATE/jobs"
       case $? in 0) ;; 2) continue ;; *)
         SEARCHED=no
         continue
