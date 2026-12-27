@@ -898,6 +898,14 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    | a mistake in a file | `tofu apply` gives up after 92 s; the old pod keeps running |
    | a new `tofu apply` | rings nobody |
    | Prometheus → shop closed | the targets stay `up`, because the open connection lives on; the check's own probe and the new pods show it |
+   | tutorial | all 10 `run` commands in one terminal of `learner`; one fails on purpose, and the text says so. Afterwards the task is untouched |
+   | other right solutions / wrong solutions | 10 cases pass, and 3 with strange names of alerts / 37 cases fail with their own lines |
+   | killed (`kill -KILL`) at nine moments, the group and the script alone | the next check passes, all as before (130–170 s) |
+   | killed, and nobody checks | the pods are back after 182 s, the errors off after 4 minutes. What stays until the next check: a note on the disk, the check's own finished pods, and its name as owner of `replicas` |
+   | killed during the outage, and the VM restarted | the shop is at 0 pods until the next check, which brings it back and passes (184 s) |
+   | broken VM | cluster, Docker or Gitea stopped, folders gone or links to `/etc`, namespace being deleted, setup killed, check killed (also during the outage), base image gone, pager masked: a good start each time, 215–266 s |
+   | full disk | at 95 % the check stops after 2 s with the reason and touches nothing; it passes when there is room again (Kubernetes needs about five minutes for that) |
+   | what leaves the VM during a check | nothing (recorded with `tcpdump`); the pager doesn't answer from the computer |
 
    Found in the VM or by the reviews, and changed:
    - *An alert that only Alertmanager still has:* after an outage and a `tofu apply`, the new Prometheus never tells Alertmanager that the old alert is
@@ -909,10 +917,13 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      the pod to any address, as root of the VM. Limits: no redirects, only status 200, seconds and bytes. 9.3 uses it, too.
    - *Names of alerts with spaces, quotes or commas:* `amtool` gets every value in quotes. Without them it prints a warning in front of the receiver, and an
      alert that calls the pager was taken for one that doesn't; `alert add` could even make a new alert.
+   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, bash kept a copy of the lock in that subshell, up to 90 seconds
+     longer than the check. The next check then said that another one is running. Now the subshell closes it first.
 
    One more accepted gap: a rule that looks back 5 minutes (`[5m]`) passes. It rings and it ends in time, so it does what the task asks.
    And an older one: the pager (`mon.sh`, Module 7) has no limit for its file, so whoever breaks into Alertmanager could fill the VM's disk. The
    check reads the file with limits of time and memory.
+   The README's own command for errors (`kubectl create --raw`) follows a redirect, as the check's did: here the learner asks their own pod.
    Not tested: arm64, an 8 GB computer.
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
