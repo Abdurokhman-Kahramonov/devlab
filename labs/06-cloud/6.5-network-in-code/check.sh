@@ -161,10 +161,10 @@ settle() {
   go ask targets elbv2 describe-target-groups
   # Without a number AWS gives all versions of a template.
   for id in $(jq -r '[.AutoScalingGroups[] | .LaunchTemplate.LaunchTemplateId // empty] | unique[]' "$DIR/asgs" 2>/dev/null); do
-    if [[ $id =~ ^lt-[0-9a-f]+$ ]]; then go ask "template-$id" ec2 describe-launch-template-versions --launch-template-id "$id"; fi
+    if [[ $id =~ ^lt-[0-9a-f]+$ ]]; then go ask "$id.template" ec2 describe-launch-template-versions --launch-template-id "$id"; fi
   done
   wait
-  cat "$DIR"/template-lt-*[0-9a-f] >"$DIR/versions" 2>/dev/null
+  cat "$DIR"/lt-*.template >"$DIR/versions" 2>/dev/null
   touch "$DIR/settled"
 }
 
@@ -221,7 +221,9 @@ page_why() {
   hosts=$(awk '{ print $3 }' "$1" | sort -u | wc -l)
   if [ "$hosts" -lt 2 ]; then echo "All twelve answers came from the same server. There have to be two."; return; fi
   zones=$(awk 'NR == FNR { zone[$1] = $2; next } { print ($3 in zone) ? zone[$3] : "?" }' "$2" "$1" | sort -u)
-  if grep -qF '?' <<<"$zones"; then
+  if grep -q '^- ' "$2"; then
+    echo "$BROKEN"
+  elif grep -qF '?' <<<"$zones"; then
     echo "A server answers that isn't in the network of ~/shop-window."
   elif [ "$(wc -l <<<"$zones")" -lt 2 ]; then
     echo "All servers are in the same zone, $zones. If this data center has no power, the page is gone."
