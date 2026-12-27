@@ -37,9 +37,14 @@ OWNED = {
     # Module 8: refuses to send attack traffic to a stale /etc/hosts address (D63).
     "vm-lib/peer.sh": ("8",),
     # Module 8's tools on ci (Module 2's VMs get their packages straight from apt, D60).
-    "vm-lib/sectools.sh": ("5", "8", "9"),
+    "vm-lib/sectools.sh": ("5", "6", "8", "9"),
+    # The cloud (module 6).
+    "vm-lib/cloud.sh": ("6",),
+    "vms/cloud.yaml": ("6",),
+    "vms/cloud-cloud-init.yaml": ("6",),
+    # OpenTofu: the Capstone, and Module 6's providers.
+    "vm-lib/tofu.sh": ("6", "9"),
     # The Capstone (module 9).
-    "vm-lib/tofu.sh": ("9",),
     "vm-lib/capstone.sh": ("9",),
     "vms/cap.yaml": ("9",),
     "vms/cap-cloud-init.yaml": ("9",),
