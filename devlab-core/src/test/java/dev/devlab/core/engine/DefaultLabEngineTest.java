@@ -289,10 +289,53 @@ class DefaultLabEngineTest {
   }
 
   @Test
-  void launchTimeout_showsTheLogOfTheVmThatIsThere() {
+  void launchTimeout_whileTheVmStillInstalls_goesOnWaiting() {
+    vms.launchFailure = new VmException("Multipass failed to launch: timed out.", "socket");
+    vms.launchFailureLeavesVm = true;
+    // The longer text first: the fake takes the first one that a command contains.
+    remote.respond("cloud-init status --wait", 0, "Downloading k3d...");
+    remote.respond("cloud-init status", 0, "status: running");
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(vms.ops).containsExactly("launch lab1", "stop lab1", "snapshot lab1", "start lab1");
+    assertThat(jobs.lines(done.id()))
+        .anyMatch(l -> l.contains("lab1 is still installing"))
+        .contains("  Downloading k3d...");
+  }
+
+  @Test
+  void launchTimeout_andTheFirstBootFailsLater_failsTheJob() {
+    vms.launchFailure = new VmException("Multipass failed to launch: timed out.", "socket");
+    vms.launchFailureLeavesVm = true;
+    remote.respond("cloud-init status --wait", 1, "");
+    remote.respond("cloud-init status --long", 0, "curl: (28) timed out");
+    remote.respond("cloud-init status", 0, "status: running");
+
+    Job done = run(engine.start(LAB));
+
+    assertThat(done.message()).contains("did not finish its first-boot setup");
+    assertThat(jobs.lines(done.id())).contains("  curl: (28) timed out");
+    assertThat(vms.ops).containsExactly("launch lab1");
+  }
+
+  @Test
+  void launchTimeout_andTheVmDoesNotAnswer_showsProviderMessage() {
+    vms.launchFailure = new VmException("Multipass failed to launch: timed out.", "socket");
+    vms.launchFailureLeavesVm = true;
+    remote.failures.put("cloud-init status", new SshException("no route"));
+
+    assertThat(run(engine.start(LAB)).message())
+        .isEqualTo("Multipass failed to launch: timed out.");
+  }
+
+  @Test
+  void launchTimeout_afterTheFirstBootFailed_showsTheLogOfTheVmThatIsThere() {
     vms.launchFailure = new VmException("Multipass failed to launch: timed out.", "socket");
     vms.launchFailureLeavesVm = true;
     remote.respond("cloud-init-output.log", 0, "Downloading k3d...");
+    remote.respond("cloud-init status", 1, "status: error");
 
     Job done = run(engine.start(LAB));
 
