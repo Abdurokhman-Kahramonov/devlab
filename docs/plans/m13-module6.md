@@ -1,6 +1,6 @@
 # Plan: M13 — Module 6, AWS & GCP → v0.9
 
-Status: **written on the owner's behalf (2026-12-27), for review.** The spike's questions are answered (table under step 2): nothing stops the plan. No lab is written yet.
+Status: **written on the owner's behalf (2026-12-27), for review.** The spike's questions are answered (table under step 2): nothing stops the plan. The labs come one by one, first 6.1; those in `labs/06-cloud` are done.
 Fixed by the owner: everything is simulated on the learner's computer and free; no cloud account, card, token or sign-up;
 no LocalStack; real-cloud exercises only as optional extras that are never checked; build without waiting for approval of
 this plan. The architect decided the rest (D81–D92, project.md §17). Publishing v0.9.0 needs the owner's own yes.

@@ -1037,7 +1037,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
     *Released (2026-12-27):* tag `v0.8.0` on 52f2874 → `release.yml` built all eight packages, smoke-tested the app on each
     of the four systems, and published them with `SHA256SUMS`. The downloaded Windows zip matches its checksum, starts,
-    lists 65 labs and opens the pages of the Capstone. The other seven files were not downloaded.
+    lists 65 labs and opens the pages of the Capstone. For all eight files, GitHub's own digest is the one in `SHA256SUMS`;
+    the other seven were not downloaded.
 
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases above
 tried, the check killed at three moments, setup on a solved VM, once with the internet cut; `tester` and
