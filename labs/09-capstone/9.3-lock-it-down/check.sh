@@ -541,8 +541,8 @@ from_outside() {
 # Does the shop itself answer on these pages right now? Asked at the pod, past Traefik.
 INSIDE=no
 POD=$(devlab_cap_pod shop shop)
-if [ -n "$POD" ] && kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/actuator/health" >/dev/null 2>&1 &&
-  kube get --raw "/api/v1/namespaces/shop/pods/$POD:8080/proxy/api/products" >/dev/null 2>&1; then INSIDE=yes; fi
+if [ -n "$POD" ] && devlab_cap_ask shop "$POD" 8080 /actuator/health 15 1000000 >/dev/null &&
+  devlab_cap_ask shop "$POD" 8080 /api/products 15 10000000 >/dev/null; then INSIDE=yes; fi
 UNTIL=$(($(passed) + 60))
 
 # All routes of Traefik, but not what Kubernetes' own Traefik chart has brought. Only kinds that this cluster knows: kubectl

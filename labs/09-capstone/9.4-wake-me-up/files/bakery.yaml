@@ -1,0 +1,54 @@
+# For the tutorial: a bakery with two ovens, and two Services for the same pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bakery
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oven
+  namespace: bakery
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: oven
+  template:
+    metadata:
+      labels:
+        app: oven
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: oven
+          image: alpine:3.25
+          command: [sleep, infinity]
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits: { memory: 32Mi }
+---
+# One address for all: for customers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: oven
+  namespace: bakery
+spec:
+  selector:
+    app: oven
+  ports:
+    - port: 8080
+---
+# No address of its own: the name has the addresses of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: oven-pods
+  namespace: bakery
+spec:
+  clusterIP: None
+  selector:
+    app: oven
+  ports:
+    - port: 8080

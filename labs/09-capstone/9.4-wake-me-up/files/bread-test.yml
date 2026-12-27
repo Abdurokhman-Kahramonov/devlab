@@ -1,0 +1,22 @@
+# For the tutorial. "0+100x20" means: begins at 0, and is 100 more every 5 seconds.
+rule_files: [bread.yml]
+evaluation_interval: 5s
+tests:
+  - name: a busy Saturday, 1 of 100 loaves is burnt
+    interval: 5s
+    input_series:
+      - { series: 'loaves_total{result="good"}', values: 0+99x20 }
+      - { series: 'loaves_total{result="burnt"}', values: 0+1x20 }
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 90s
+        exp_samples: [{ labels: '{alertname="ManyBurntLoaves"}', value: 1 }]
+  - name: a quiet Monday, half of the bread is burnt
+    interval: 5s
+    input_series:
+      - { series: 'loaves_total{result="good"}', values: 0+0.5x20 }
+      - { series: 'loaves_total{result="burnt"}', values: 0+0.5x20 }
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 90s
+        exp_samples: [{ labels: '{alertname="BadShareOfLoaves"}', value: 1 }]

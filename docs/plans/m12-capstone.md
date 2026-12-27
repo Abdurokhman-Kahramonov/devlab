@@ -172,7 +172,7 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 (measured: 29 to 33, see step 7) | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
-| 9.4 | targets and rules 15, errors → page 45, → resolved 45, scaled to 0 → page 40, back up and in Prometheus 40, probes and plan 40 | 225 | 380 |
+| 9.4 | targets and rules 15, made-up numbers 10, probes and plan 40, errors → page 45, → resolved 45, scaled to 0 → page 50 (step 4: 34 and 40 measured), back up and in Prometheus 40 | 245 | 460 |
 | 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
 
 Measured in the spike for single steps: (a) live 40 s, (c) red 31 s, (d) red and back 92 s, page 30 s, resolved 30 s,
@@ -355,7 +355,7 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 
 **9.4**
 - Verifies: (1) Prometheus has every shop pod as a target, asked through the API server; after (4), the new pods too;
-  (2) the rules with the `promtool` of the Prometheus pod and made-up series, as in 7.6: the shop away for 10 seconds wakes nobody, and neither does a share of errors below 5 %;
+  (2) the rules with the `promtool` on the VM (the same version, D76) and made-up series, as in 7.6: the shop away for 10 seconds wakes nobody, and neither does a share of errors below 5 %;
   (3) **real errors**: the check switches on 50 % errors in one pod and sends requests: a page within 90 s, then "resolved"
   within 90 s after it stops; (4) **the shop scaled to 0**: a page within 90 s; (5) 9.3's walls still stand (a short version of its
   probes), and monitoring has **no more ways than it needs**: from the network of the Prometheus pod only the shop's port,
@@ -631,8 +631,9 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    - `devlab_cap_pod` tells "no answer" (1) from "no ready pod" (2).
    - **The timers don't survive a restart of the VM.** Errors end with the restart anyway; a shop at 0 replicas stays there
      until the next check, whose first step brings it back.
-   - `kubectl create --raw` (a POST, as `devlab_cap_errors_on` uses it) does **not** follow a redirect that the learner's pod answers.
-     `kubectl get --raw` does. 9.3 asks that way whether the shop's own pod answers, and nothing else depends on it.
+   - `kubectl get --raw` follows a redirect that the learner's pod answers, to any address and as root: a pod that somebody has broken into
+     could send data out of the VM that way. `kubectl create --raw` (a POST) does it too, after 301, 302 and 303 (corrected 2026-12-27: this
+     plan said that it doesn't). So the checks ask pods only with `devlab_cap_ask` (since 9.4; 9.3 too), which never follows, for a GET and a POST.
 
    For the authors of 9.4 and 9.5:
    - 9.4's README names the address `http://172.28.0.1:9095/page`, because the check counts nothing else, and says: after a restart of the VM in the
@@ -841,7 +842,89 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    cluster's DNS passes on; the CA's key encrypted in a file of its own in Git; two `from` blocks instead of one, if the
    first lets in all of `kube-system`; that the pipeline, not a hand, brought the Secret; a key in an archive or a third time in base64; a commit
    of `acme/infra` that a force push has taken away (that repository has no runs that name it). Not tested: a Gateway of the learner's own (an HTTPRoute at the Gateway of k3s is asked).
-8. **Lab 9.4.**
+8. **Lab 9.4.** Run in a VM on 2026-12-26 (Windows, Hyper-V, 4 GB). Before that on this computer, with made-up data and the real programs
+   (Prometheus, `promtool` 3.13.7, `amtool` 0.35.1): the program that judges the rules, with 27 sets of rules; the check's reading of targets,
+   alerts and the state (`jq`); the reference and the start files; both `promtool` tests of the tutorial.
+
+   Decided while writing (on the owner's behalf 2026-12-23, for review):
+   - *Start:* `devlab_cap_monitoring_start` adds to the end of 9.3: `monitoring.tf` with both Deployments and Services, and `monitoring/*.yml`, which say
+     almost nothing. The pager runs. A hash of the ConfigMap in the pod's template starts a new pod when a file changes; with a mistake in a
+     file, `tofu apply` gives up after 90 seconds. *Instead:* a reload over HTTP (one more way through the walls), or waiting for the kubelet (over a minute).
+   - *End:* `devlab_cap_with_monitoring`. Everything is in `acme/infra`, also the headless Service `shop-pods`; `acme/shop` doesn't change. The way
+     Prometheus → shop is a resource of its own (`prometheus_to_shop`), so 9.5 can leave it out of the code (its fourth broken joint).
+   - *Fixed names:* only the Deployments, Services and ports in `monitoring`, and the pager's address with `/page`.
+   - *Time of "the shop is gone":* 40 s was no room; the estimate is 50 now, and the sum stays honest: 245 s solved, 460 s at worst. The windows in the
+     task stay as in 7.6. The errors begin before second 230 (200, and what old alerts need to end), the shop goes away before second 370; later the check says that it was too slow.
+   - *The rules* are the ones that Prometheus has loaded. The made-up numbers are **all** that it has at that moment, and only the shop's are changed: so a
+     rule may use any number, for example `absent(jvm_info)`. "Away for 10 seconds" is played twice: the targets don't answer, and they are gone.
+     An alert that already fires with healthy numbers is named as that, and then nothing is broken for real: it would swallow the page. In the
+     healthy numbers, answers and work go on; counters of errors stand still.
+   - *The number of errors contradicts their share:* 3 % at a busy hour are 360 errors in 30 seconds, 8 % at a quiet hour 10; the real ones are about
+     60. So no limit on the number passes. *Limits:* 20000 series (then the check says so), 1 GB of memory (`systemd-run --scope`), 60 seconds.
+   - *8 % errors have to ring*, too, or a rule with "more than 40 %" would pass; 3 %, with 20 % of 404, must not.
+   - *An alert that calls somebody else* (a ticket, a watchdog) is left out, but only if `amtool` and Alertmanager's own file say so for certain. The file comes
+     from the pod, because the API hides the addresses.
+   - *That no made-up outage rings is no FAIL*, only the reason (INFO) when the real outage doesn't ring: the real thing decides.
+   - *What rang for the errors* doesn't count as "the shop is gone", unless the made-up numbers say that this alert rings for both.
+   - *"Resolved"* means: nothing that rang since the errors began is still open.
+   - *Before the errors*, no alert that calls the pager may fire, and no chaos may be left on: an old alert would swallow the new page.
+   - *Walls:* 46 probes at once, 44 when Prometheus finds the pods through Kubernetes (then neither the DNS nor the API is asked for it). Each port
+     that is opened is also asked on the internet: a rule with `ports` but without `to` opens it to everywhere. A pod with a free way out, in `shop` and in
+     `monitoring`, sees whether the *receiving* side lets too many in. Traefik must not get to Prometheus or Alertmanager either. None of the check's pods has the shop's label, and all are gone before the first fault.
+   - *Rights:* 19 questions to the API server about the ServiceAccounts of both Deployments: secrets, pods of other namespaces, new pods, changes, everything. To read
+     services and endpoints in `shop` is fine too. *Instead:* 9.1's complete list of rights; it is long, and here nobody has to write a Role at all.
+     The reference and the start mount no token.
+   - *SRV records* (the default of `dns_sd_configs`) give names like `10-42-0-7.shop-pods…`: they count as the pod's address.
+   - *The name of the Service ends with a dot* in the reference: without it, `/etc/resolv.conf` makes longer names first, and offline their "no answer" could keep
+     old targets alive.
+   - *Policies made by hand* fail: their names are compared with the policies in the state (a Deployment of the same name doesn't count). What an apply brings back is 9.3's and 9.5's part.
+   - *A chaos command for learners:* through the API server, as administrator. No door is opened for it.
+
+   Accepted gaps: a Service or Role that somebody made with `kubectl` isn't found (9.5 finds it by building everything again); "resolved" after the outage
+   is not waited for; a rule that looks at the date or at `ALERTS`; the same alert name for a ticket and a page counts as a page; that UDP to other DNS servers
+   is closed (TCP is asked); `for: 15s` of the error alert: its numbers are already an average of 30 seconds, so from outside 0 and 15 seconds look
+   nearly the same (that the other alert is patient, the 10 seconds show); a right that is on none of the 19 questions.
+
+   Measured in the VM:
+   | What | Result |
+   |---|---|
+   | setup from a clean VM / solve | 178 s / 5 s |
+   | check: at the start / solved | 36 s / 120–166 s (estimate: 245 s) |
+   | the errors ring / are over / the outage rings / new pods are targets | after about 36 / 30 / 40 / 20 s |
+   | targets of a shop with 0 pods | gone after 0–9 s, with and without the dot, online and offline: `up == 0` stays silent for real, too |
+   | a new pod is a target | after 14 s |
+   | the judge | 358 series, about 30 MB, 1–2 s |
+   | real errors in 30 s | 59 (assumed: 60) |
+   | a mistake in a file | `tofu apply` gives up after 92 s; the old pod keeps running |
+   | a new `tofu apply` | rings nobody |
+   | Prometheus → shop closed | the targets stay `up`, because the open connection lives on; the check's own probe and the new pods show it |
+   | tutorial | all 10 `run` commands in one terminal of `learner`; one fails on purpose, and the text says so. Afterwards the task is untouched |
+   | other right solutions / wrong solutions | 10 cases pass, and 3 with strange names of alerts / 37 cases fail with their own lines |
+   | killed (`kill -KILL`) at nine moments, the group and the script alone | the next check passes, all as before (130–170 s) |
+   | killed, and nobody checks | the pods are back after 182 s, the errors off after 4 minutes. What stays until the next check: a note on the disk, the check's own finished pods, and its name as owner of `replicas` |
+   | killed during the outage, and the VM restarted | the shop is at 0 pods until the next check, which brings it back and passes (184 s) |
+   | broken VM | cluster, Docker or Gitea stopped, folders gone or links to `/etc`, namespace being deleted, setup killed, check killed (also during the outage), base image gone, pager masked: a good start each time, 215–266 s |
+   | full disk | at 95 % the check stops after 2 s with the reason and touches nothing; it passes when there is room again (Kubernetes needs about five minutes for that) |
+   | what leaves the VM during a check | nothing (recorded with `tcpdump`); the pager doesn't answer from the computer |
+
+   Found in the VM or by the reviews, and changed:
+   - *An alert that only Alertmanager still has:* after an outage and a `tofu apply`, the new Prometheus never tells Alertmanager that the old alert is
+     over. It stays for about 4 minutes and swallows the next page, so a right solution failed. `devlab_cap_forgotten` ends such alerts before the first
+     fault (only when that isn't certain and the pager stays silent, an INFO says so), and only those that Prometheus doesn't know as firing.
+   - *Two alerts with the same labels* are one for Alertmanager: it reports only the end of the later one. `devlab_cap_pages` counts that for both.
+   - *Numbers of pods that are gone* stay in Prometheus for some minutes; the made-up numbers leave them out, or the shop would never be away.
+   - *Questions to a pod*, and turning its errors on and off, go through `devlab_cap_ask`: `kubectl get --raw` and `create --raw` follow a redirect of
+     the pod to any address, as root of the VM. Limits: no redirects, only status 200, seconds and bytes. 9.3 uses it, too.
+   - *Names of alerts with spaces, quotes or commas:* `amtool` gets every value in quotes. Without them it prints a warning in front of the receiver, and an
+     alert that calls the pager was taken for one that doesn't; `alert add` could even make a new alert.
+   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, bash kept a copy of the lock in that subshell, up to 90 seconds
+     longer than the check. The next check then said that another one is running. Now the subshell closes it first.
+
+   One more accepted gap: a rule that looks back 5 minutes (`[5m]`) passes. It rings and it ends in time, so it does what the task asks.
+   And an older one: the pager (`mon.sh`, Module 7) has no limit for its file, so whoever breaks into Alertmanager could fill the VM's disk. The
+   check reads the file with limits of time and memory.
+   The README's own command for errors (`kubectl create --raw`) follows a redirect, as the check's did: here the learner asks their own pod.
+   Not tested: arm64, an 8 GB computer.
 9. **Lab 9.5.**
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
     step has to build it: Module 8 stayed in one job (52 min 31 s with all eight labs), so neither

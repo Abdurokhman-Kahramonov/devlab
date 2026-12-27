@@ -1247,6 +1247,502 @@ devlab_cap_with_walls() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# acme/infra: the start and the end of 9.4 ("monitoring"). 9.5 builds everything again from the end.
+
+# devlab_cap_monitoring_files <dir>: the start of 9.4 for acme/infra: Prometheus and Alertmanager run, with
+# files in monitoring/ that say almost nothing.
+devlab_cap_monitoring_files() {
+  local dir=$1
+  install -d -m 755 "$dir/monitoring" || return 1
+  cat >"$dir/monitoring.tf" <<'TF' || return 1
+resource "kubernetes_namespace_v1" "monitoring" {
+  metadata {
+    name = "monitoring"
+    labels = {
+      "pod-security.kubernetes.io/enforce" = "baseline"
+    }
+  }
+}
+
+# Prometheus asks for the numbers, keeps them and decides whether something is wrong.
+resource "kubernetes_config_map_v1" "prometheus" {
+  metadata {
+    name      = "prometheus"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  # In the pod, these files are in /etc/prometheus.
+  data = {
+    "prometheus.yml" = file("${path.module}/monitoring/prometheus.yml")
+    "rules.yml"      = file("${path.module}/monitoring/rules.yml")
+  }
+}
+
+resource "kubernetes_deployment_v1" "prometheus" {
+  metadata {
+    name      = "prometheus"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    replicas = 1
+    # Never two at once: each alert would come twice.
+    strategy {
+      type = "Recreate"
+    }
+    selector {
+      match_labels = { app = "prometheus" }
+    }
+    template {
+      metadata {
+        labels = { app = "prometheus" }
+        # Another configuration, another pod: Prometheus reads its files only when it starts.
+        annotations = { "acme.test/config" = sha1(jsonencode(kubernetes_config_map_v1.prometheus.data)) }
+      }
+      spec {
+        # It asks Kubernetes for nothing, so it gets no login for it.
+        automount_service_account_token = false
+        container {
+          name  = "prometheus"
+          image = "prom/prometheus:v3.13.7"
+          args = [
+            "--config.file=/etc/prometheus/prometheus.yml",
+            "--storage.tsdb.path=/prometheus",
+            "--storage.tsdb.retention.time=1d",
+          ]
+          port {
+            container_port = 9090
+          }
+          readiness_probe {
+            http_get {
+              path = "/-/ready"
+              port = 9090
+            }
+            period_seconds = 2
+          }
+          resources {
+            requests = { cpu = "50m", memory = "128Mi" }
+            limits   = { memory = "256Mi" }
+          }
+          volume_mount {
+            name       = "config"
+            mount_path = "/etc/prometheus"
+          }
+        }
+        volume {
+          name = "config"
+          config_map {
+            name = kubernetes_config_map_v1.prometheus.metadata[0].name
+          }
+        }
+      }
+    }
+  }
+  # With a mistake in a file, the pod never gets ready. Then tofu waits this long, not ten minutes.
+  timeouts {
+    create = "90s"
+    update = "90s"
+  }
+}
+
+resource "kubernetes_service_v1" "prometheus" {
+  metadata {
+    name      = "prometheus"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    selector = { app = "prometheus" }
+    port {
+      port = 9090
+    }
+  }
+}
+
+# Alertmanager hears from Prometheus what is wrong, and tells the right people.
+resource "kubernetes_config_map_v1" "alertmanager" {
+  metadata {
+    name      = "alertmanager"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  # In the pod, this file is in /etc/alertmanager.
+  data = {
+    "alertmanager.yml" = file("${path.module}/monitoring/alertmanager.yml")
+  }
+}
+
+resource "kubernetes_deployment_v1" "alertmanager" {
+  metadata {
+    name      = "alertmanager"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    replicas = 1
+    strategy {
+      type = "Recreate"
+    }
+    selector {
+      match_labels = { app = "alertmanager" }
+    }
+    template {
+      metadata {
+        labels      = { app = "alertmanager" }
+        annotations = { "acme.test/config" = sha1(jsonencode(kubernetes_config_map_v1.alertmanager.data)) }
+      }
+      spec {
+        automount_service_account_token = false
+        container {
+          name  = "alertmanager"
+          image = "prom/alertmanager:v0.35.1"
+          args = [
+            "--config.file=/etc/alertmanager/alertmanager.yml",
+            "--storage.path=/alertmanager",
+            # There is only one: it looks for no others.
+            "--cluster.listen-address=",
+          ]
+          port {
+            container_port = 9093
+          }
+          readiness_probe {
+            http_get {
+              path = "/-/ready"
+              port = 9093
+            }
+            period_seconds = 2
+          }
+          resources {
+            requests = { cpu = "20m", memory = "32Mi" }
+            limits   = { memory = "128Mi" }
+          }
+          volume_mount {
+            name       = "config"
+            mount_path = "/etc/alertmanager"
+          }
+        }
+        volume {
+          name = "config"
+          config_map {
+            name = kubernetes_config_map_v1.alertmanager.metadata[0].name
+          }
+        }
+      }
+    }
+  }
+  timeouts {
+    create = "90s"
+    update = "90s"
+  }
+}
+
+resource "kubernetes_service_v1" "alertmanager" {
+  metadata {
+    name      = "alertmanager"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    selector = { app = "alertmanager" }
+    port {
+      port = 9093
+    }
+  }
+}
+TF
+  cat >"$dir/monitoring/prometheus.yml" <<'YAML' || return 1
+# Prometheus. It asks its targets every 5 seconds, and there are none yet.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+scrape_configs: []
+YAML
+  cat >"$dir/monitoring/rules.yml" <<'YAML' || return 1
+# The alert rules. There are none yet.
+groups: []
+YAML
+  cat >"$dir/monitoring/alertmanager.yml" <<'YAML' || return 1
+# Alertmanager. Every alert goes to nobody.
+route:
+  receiver: nobody
+
+receivers:
+  - name: nobody
+YAML
+}
+
+# devlab_cap_monitoring_start: the start of 9.4, for a VM at the end of 9.3: the files above applied and
+# pushed, and the pager waits for a call.
+devlab_cap_monitoring_start() {
+  local dir rc=0
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_monitoring_files "$dir"; } || rc=1
+  if [ "$rc" = 0 ]; then
+    devlab_cap_monitoring_apply "$dir" "Prometheus and Alertmanager run, but they watch nothing yet" || rc=1
+  fi
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "Prometheus and Alertmanager could not be started." >&2
+    return 1
+  fi
+  if ! systemctl enable --now pager 2>/dev/null; then
+    echo "The pager did not start." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_monitoring_apply <dir> <message>: copies the files into the learner's ~/infra, applies them, and
+# pushes them with this message.
+devlab_cap_monitoring_apply() {
+  sudo -iu learner bash -s "$1" "$2" <<'LEARNER'
+set -euo pipefail
+. ~/.config/infra.env
+export TF_CLI_CONFIG_FILE=/etc/tofu.rc
+cd ~/infra
+git switch -q main
+git pull -q
+cp -r "$1"/. .
+tofu init -input=false -no-color >/dev/null
+tofu apply -input=false -auto-approve -no-color | grep -E '^Apply complete'
+git add -A
+if ! git diff --cached --quiet; then
+  git commit -q -m "$2"
+  git push -q
+fi
+LEARNER
+}
+
+# devlab_cap_monitoring_code <dir>: the reference of 9.4 for acme/infra.
+devlab_cap_monitoring_code() {
+  local dir=$1
+  install -d -m 755 "$dir/monitoring" || return 1
+  cat >"$dir/monitoring/prometheus.yml" <<'YAML' || return 1
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: shop
+    metrics_path: /actuator/prometheus
+    # The name shop-pods has one address for each pod that is ready. The Service `shop` has one for all.
+    # The dot at the end: the name is complete, so nobody outside of the cluster is asked for longer ones.
+    dns_sd_configs:
+      - names: [shop-pods.shop.svc.cluster.local.]
+        type: A
+        port: 8080
+        refresh_interval: 5s
+YAML
+  cat >"$dir/monitoring/rules.yml" <<'YAML' || return 1
+groups:
+  - name: shop
+    rules:
+      # Without a pod there is no target, and no `up` that could be 0. So: is there no `up` with a 1?
+      - alert: ShopGone
+        expr: absent(up{job="shop"} == 1)
+        for: 15s
+        labels:
+          severity: page
+        annotations:
+          summary: No pod of the shop answers
+          runbook: "kubectl -n shop get pods"
+      - alert: ShopErrors
+        expr: >-
+          sum(rate(http_server_requests_seconds_count{job="shop",status=~"5.."}[30s]))
+          / sum(rate(http_server_requests_seconds_count{job="shop"}[30s])) > 0.05
+        for: 15s
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the shop's answers are errors"
+          runbook: "kubectl -n shop logs -l app=shop"
+YAML
+  cat >"$dir/monitoring/alertmanager.yml" <<YAML || return 1
+route:
+  receiver: pager
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 10s
+  repeat_interval: 4h
+
+receivers:
+  - name: pager
+    webhook_configs:
+      - url: http://${DEVLAB_K8S_GATEWAY:?the address of the pager}:9095/page
+        send_resolved: true
+YAML
+  cat >"$dir/shop-pods.tf" <<'TF' || return 1
+# For Prometheus: without an address of its own, the Service's name has the addresses of all pods that are ready.
+resource "kubernetes_service_v1" "shop_pods" {
+  metadata {
+    name      = "shop-pods"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    cluster_ip = "None"
+    selector   = { app = "shop" }
+    port {
+      port = 8080
+    }
+  }
+}
+TF
+  cat >"$dir/network-monitoring.tf" <<TF
+# The way of an alert: Prometheus asks the shop, Prometheus tells Alertmanager, Alertmanager calls the pager.
+
+# Into the shop, for Prometheus.
+resource "kubernetes_network_policy_v1" "prometheus_to_shop" {
+  metadata {
+    name      = "prometheus-to-shop"
+    namespace = kubernetes_namespace_v1.shop.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "shop" }
+    }
+    policy_types = ["Ingress"]
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "monitoring" }
+        }
+        pod_selector {
+          match_labels = { app = "prometheus" }
+        }
+      }
+      ports {
+        port     = "8080"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+
+resource "kubernetes_network_policy_v1" "prometheus" {
+  metadata {
+    name      = "prometheus"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "prometheus" }
+    }
+    policy_types = ["Egress"]
+
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "shop" }
+        }
+        pod_selector {
+          match_labels = { app = "shop" }
+        }
+      }
+      ports {
+        port     = "8080"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        pod_selector {
+          match_labels = { app = "alertmanager" }
+        }
+      }
+      ports {
+        port     = "9093"
+        protocol = "TCP"
+      }
+    }
+
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { "k8s-app" = "kube-dns" }
+        }
+      }
+      ports {
+        port     = "53"
+        protocol = "UDP"
+      }
+      ports {
+        port     = "53"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+
+resource "kubernetes_network_policy_v1" "alertmanager" {
+  metadata {
+    name      = "alertmanager"
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "alertmanager" }
+    }
+    policy_types = ["Ingress", "Egress"]
+
+    ingress {
+      from {
+        pod_selector {
+          match_labels = { app = "prometheus" }
+        }
+      }
+      ports {
+        port     = "9093"
+        protocol = "TCP"
+      }
+    }
+
+    # The pager is no pod, so it needs its address. Gitea has the same one, with another port.
+    egress {
+      to {
+        ip_block {
+          cidr = "$DEVLAB_K8S_GATEWAY/32"
+        }
+      }
+      ports {
+        port     = "9095"
+        protocol = "TCP"
+      }
+    }
+  }
+}
+TF
+}
+
+# devlab_cap_monitoring_finish: from the start to the end of 9.4, as the learner.
+devlab_cap_monitoring_finish() {
+  local dir rc=0
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_monitoring_code "$dir"; } || rc=1
+  if [ "$rc" = 0 ]; then
+    devlab_cap_monitoring_apply "$dir" "The shop calls the pager when it is gone or answers with errors" || rc=1
+  fi
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "The alerts could not be brought to the cluster." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_with_monitoring: for the setup of 9.5, after devlab_cap_reset: the end of 9.4.
+devlab_cap_with_monitoring() {
+  devlab_cap_with_walls && devlab_cap_monitoring_start && devlab_cap_monitoring_finish
+}
+
+# ---------------------------------------------------------------------------------------------
 # Check helpers for acme/infra. The learner's code runs as the learner, never as root (D78).
 
 # The check's fresh clone. A fixed place, so the next check finds what a killed one has left there; not
@@ -1451,13 +1947,16 @@ devlab_cap_now() { date +%s.%N; }
 # the address /page counts: a ticket wakes nobody. 0: there are some. 1: none. 2: the pager doesn't run, or
 # its file can't be read.
 devlab_cap_pages() {
+  local rc
   systemctl is-active --quiet pager || return 2
-  python3 -I - "$1" "$2" /var/lib/pager/messages <<'PY'
+  # With limits (seconds, and 1 GB of addresses): whoever breaks into Alertmanager could make the file very long.
+  (ulimit -v 1000000 && exec timeout -k 2 10 python3 -I - "$1" "$2" /var/lib/pager/messages) <<'PY'
 import datetime, json, os, sys
 # Python ends with 1 after an error, and that would mean "none".
 sys.excepthook = lambda *_: os._exit(2)
 since, what = float(sys.argv[1]), sys.argv[2]
 alerts = {}  # the labels of an alert, and when it began -> its messages, in order
+starts = {}  # the labels of an alert -> when it began, each time
 try:
     with open(sys.argv[3], encoding="utf-8", errors="replace") as lines:
         for line in lines:
@@ -1469,7 +1968,15 @@ try:
                     began = datetime.datetime.fromisoformat(alert["startsAt"]).timestamp()
                     if began > since:
                         key = (json.dumps(alert["labels"], sort_keys=True), began)
-                        alerts.setdefault(key, (str(alert["name"]), []))[1].append(alert["status"])
+                        if key not in alerts:
+                            alerts[key] = (str(alert["name"]), [])
+                            starts.setdefault(key[0], []).append(began)
+                        alerts[key][1].append(alert["status"])
+                        # Alertmanager makes one alert of two with little time between, and tells the end only of the later one.
+                        if alert["status"] == "resolved":
+                            for start in starts[key[0]]:
+                                if start < began:
+                                    alerts[key[0], start][1].append("resolved")
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass  # half a line, or not from this pager
 except OSError:
@@ -1481,6 +1988,9 @@ for name, seen in alerts.values():
 print("\n".join(sorted(names)))
 sys.exit(0 if names else 1)
 PY
+  rc=$?
+  if [ "$rc" -gt 1 ]; then rc=2; fi
+  return "$rc"
 }
 
 # devlab_cap_page_wait <since> <firing|resolved> <seconds>: the same, but waits for the first one.
@@ -1494,6 +2004,42 @@ devlab_cap_page_wait() {
   done
   [ -z "$names" ] || printf '%s\n' "$names"
   return "$rc"
+} 9>&-
+
+# devlab_cap_forgotten <pod of Alertmanager> <seconds> [alerts that fire in Prometheus, one per line]: ends all others that
+# Alertmanager still has. When Prometheus starts again (every tofu apply with a new rule does that), it doesn't know any more
+# what has fired, and never says that it is over. Alertmanager then keeps the alert for four more minutes, and new
+# trouble of the same name makes no page. Waits until the pager has heard of the end. 1: no answer, or one may still be open.
+devlab_cap_forgotten() {
+  local list one start names open deadline=$((SECONDS + $2)) first="" rc=0
+  local -a labels
+  list=$(devlab_cap_ask monitoring "$1" 9093 "/api/v2/alerts?active=true" 15 1000000) || return 1
+  list=$(jq -c --arg keep "${3:-}" '($keep | split("\n")) as $keep | [.[] | select(.labels.alertname as $name | any($keep[]; . == $name) | not)]
+    | sort_by(.startsAt)[:20][]' <<<"$list") || return 1
+  [ -n "$list" ] || return 0
+  while IFS= read -r one; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    start=$(jq -r .startsAt <<<"$one")
+    first=${first:-$start}
+    # Alertmanager takes any name for a label, amtool only these.
+    if ! jq -e 'all(.labels | keys[]; test("\\A[A-Za-z_][A-Za-z0-9_]*\\z"))' <<<"$one" >/dev/null; then
+      rc=1
+      continue
+    fi
+    # In quotes: else amtool guesses where a value with spaces or commas ends, and may make a new alert instead.
+    mapfile -d '' labels < <(jq -j '.labels | to_entries[] | "\(.key)=\(.value | tojson)\u0000"' <<<"$one")
+    timeout 15 kubectl -n monitoring exec "$1" -- amtool --alertmanager.url=http://127.0.0.1:9093 alert add \
+      --start="$start" --end="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -- "${labels[@]}" </dev/null >/dev/null 2>&1 || rc=1
+  done <<<"$list"
+  names=$(jq -r '.labels.alertname[:60]' <<<"$list" | sort -u)
+  first=$(($(date -d "$first" +%s) - 1)) || return 1
+  while :; do
+    # Only what has rung there and isn't over: a ticket, or an alert without send_resolved, isn't waited for longer than this.
+    open=$(devlab_cap_pages "$first" open)
+    if ! grep -qxFf <(printf '%s\n' "$names") <<<"$open"; then return "$rc"; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 1
+  done
 } 9>&-
 
 # devlab_cap_quiet <seconds>: waits until every alert is over that began since the first fault of this
@@ -1540,6 +2086,37 @@ devlab_cap_pod() {
     | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty' <<<"$answer" || return 2
 }
 
+# devlab_cap_ask <namespace> <pod> <port> <path> <seconds> <bytes> [POST]: prints what a pod answers to a GET (or an empty
+# POST), asked through the API server: the node goes through every wall. Only status 200 is an answer, and never more than
+# so many bytes. 2: status 404, there is no such page or pod. 1: no answer, or another status.
+# Not with `kubectl get --raw` or `kubectl create --raw`: they follow a redirect to any address, as root and from this VM. So
+# a pod that somebody has broken into could send out what it knows, past all NetworkPolicies.
+devlab_cap_ask() {
+  local folder server code rc=1 parent=/run/devlab-cap-ask
+  local -a method=()
+  # An empty body, and no word about its type.
+  if [ "${7:-GET}" = POST ]; then method=(-X POST -d "" -H "Content-Type:"); fi
+  # In memory, and only for root: the administrator's key is in it for a moment. What a killed check left goes here.
+  install -d -m 700 "$parent" || return 1
+  find "$parent" -mindepth 1 -maxdepth 1 -mmin +5 -exec rm -rf {} + 2>/dev/null
+  folder=$(mktemp -d -p "$parent") || return 1
+  if timeout 10 kubectl config view --raw --minify -o json >"$folder/config" 2>/dev/null &&
+    server=$(jq -er '.clusters[0].cluster.server' "$folder/config") &&
+    jq -er '.clusters[0].cluster["certificate-authority-data"]' "$folder/config" | base64 -d >"$folder/ca" &&
+    jq -er '.users[0].user["client-certificate-data"]' "$folder/config" | base64 -d >"$folder/cert" &&
+    jq -er '.users[0].user["client-key-data"]' "$folder/config" | base64 -d >"$folder/key" &&
+    code=$(curl -q -s -g --noproxy '*' --proto '=https' -m "$5" --max-filesize "$6" --cacert "$folder/ca" --cert "$folder/cert" \
+      --key "$folder/key" "${method[@]}" -o "$folder/answer" -w '%{http_code}' "$server/api/v1/namespaces/$1/pods/$2:$3/proxy$4" 2>/dev/null); then
+    if [ "$code" = 404 ]; then
+      rc=2
+    elif [ "$code" = 200 ]; then
+      if [ ! -e "$folder/answer" ] || cat "$folder/answer"; then rc=0; fi
+    fi
+  fi
+  rm -rf "$folder"
+  return "$rc"
+} 9>&-
+
 # devlab_cap_shop_container <pod>: the ID of the running shop in it; nothing when the pod is gone.
 # Non-zero: the cluster doesn't answer.
 devlab_cap_shop_container() {
@@ -1552,12 +2129,7 @@ devlab_cap_shop_container() {
 # devlab_cap_chaos <pod> <path and query>: POST to the shop's /chaos in this pod. Through the API server:
 # from outside, 9.3 closes that path, and the node may always reach its pods. 2: there is no such page (the
 # shop runs without CHAOS_ENABLED) or no such pod. 1: no answer.
-devlab_cap_chaos() {
-  local said
-  said=$(timeout 15 kubectl create --raw "/api/v1/namespaces/shop/pods/$1:8080/proxy/chaos/$2" -f /dev/null 2>&1 >/dev/null) && return 0
-  if grep -q '(NotFound)' <<<"$said"; then return 2; fi
-  return 1
-}
+devlab_cap_chaos() { devlab_cap_ask shop "$1" 8080 "/chaos/$2" 10 100000 POST >/dev/null; }
 
 # devlab_cap_errors_on <percent>: so many of the requests to one of the shop's pods fail. It ends with
 # devlab_cap_errors_off, or by itself after four minutes: so also when a check is killed. Only this pod's
@@ -1568,8 +2140,9 @@ devlab_cap_errors_on() {
   pod=$(devlab_cap_pod shop shop) || return $?
   id=$(devlab_cap_shop_container "$pod") && [ -n "$id" ] || return 1
   devlab_cap_change errors <<<"$pod $id" || return 1
+  # shellcheck disable=SC2016 # expands in the unit
   devlab_cap_later devlab-cap-errors-off 240 \
-    kubectl create --raw "/api/v1/namespaces/shop/pods/$pod:8080/proxy/chaos/reset" -f /dev/null || return 1
+    bash -c '. /opt/devlab/lib/capstone.sh && { devlab_cap_chaos "$1" reset || [ $? = 2 ]; }' errors "$pod" || return 1
   devlab_cap_chaos "$pod" "errors?percent=$1"
 } 9>&-
 
