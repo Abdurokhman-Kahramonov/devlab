@@ -1,0 +1,22 @@
+id: 6.2-first-server
+module: 6
+order: 2
+title:
+  en: The first server
+  uz: Birinchi server
+difficulty: medium
+minutes: 60
+requires: [2.4-apps-behind-nginx, 6.1-who-may-do-what]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [aws, cloud, ec2, security-groups, user-data, launch-template, ssh, key-pair, metadata]

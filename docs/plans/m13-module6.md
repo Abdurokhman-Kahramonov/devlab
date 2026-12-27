@@ -231,7 +231,7 @@ waits for the next step (30 s at most) and tries once more. It never sends the n
 
 **6.2, setup** leaves `office` and `visitor` ready, each in a group of its own. The task names them by group, not by address (D86).
 Must fail: app started by hand over SSH (the check's own machine doesn't answer); SSH from `0.0.0.0/0`, or from the whole network; 8080 closed; the setup's word written
-into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by a rule for `office`'s group. Every "closed" has a
+into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by name, or `office`'s own private address (`/32`). Every "closed" has a
 counterpart on the same machine that is open at the same moment.
 
 **6.3, setup:** versions on, all files uploaded, versions suspended, then one file deleted. So its old version is still there, behind a delete marker; a file deleted before versions were ever on
@@ -293,7 +293,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
 | 6.1 | **about 75 measured** (69 to 80 for a right solution, up to 91 for a wrong one; each call of `aws` takes about a second), also just after the learner used a code; 83 to 96 when it first cleans up after a killed check | 6.5 | 170 |
-| 6.2 | 50 | 6.6 | 25 |
+| 6.2 | **about 20 measured** (16 to 23 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
 | 6.3 | 60 | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
 
@@ -410,6 +410,15 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The whole self-test** with `FLOCI_SERVICES_EC2_VPC_NETWORKS_ENABLED=false`: passes, 57 s. In 172.16.0.0/12 there is only Docker's own bridge, looked at every second. `devlab_cloud_listen_ok` names and removes what is published on all addresses, TCP and UDP, and fails when `docker ps`, `docker info` or `ss` fail, with and without `pipefail`.
      - **After a restart of the VM** the check passes at once (76 s). `multipass restart` has a race of its own, seen 2 times: it asks the old SSH server, while the VM still shuts down. Then it either says "failed to obtain exit status" or comes back before the VM is up. So a test waits for a new boot id. (The second is certain from Multipass's log, the first is what its log suggests; no error of the disk is in it.)
 4. **Lab 6.2.**
+   Results (2026-12-27, amd64): setup about 20 s, `solve.sh` 11 to 15 s; 54 wrong solutions fail with a reason that fits, 12 other right ones pass; killed at 3, 8 and 14 s, as a group and alone, the next check passes and leaves nothing; setup killed at 3, 8 and 14 s works again; offline, setup, `solve.sh` and check pass.
+     - **How "closed" is told from "broken":** what no rule allows is silent (3 s), what a rule allows and no program serves refuses at once. "Closed for `visitor`" counts only when `visitor` gets to port 8080 of the same server at the same moment; otherwise the line is left out, and the lab can't pass.
+     - **The filter switched off,** from setup on or later: all four lines about the network fail with "the test itself didn't work". Between `office` and `visitor` alone it isn't noticed when it is switched off later: the old machines keep their rules, only new ones have none. So each server that is tried is looked at, too.
+     - **Tried and read:** from `office`, from `visitor` and from the VM, ports 22, 8080 and a random one; all other sources and ports are read in the rules of all groups of `web-1` and of the check's own server, and the message names the foreign rule. `office`'s own private address (`/32`) passes like its group.
+     - **Addresses swap** when Docker or the VM restarts (each of them stays right in the API). So `ssh office` asks for the address each time; with a fixed one it led to another machine after the restart, without a word. 6.3 and later must not store a machine's address either.
+     - `docker stop floci` stops all machines with it, and they stay stopped; the check says so.
+     - **Still open:** the list of wrong and right solutions, the kills and two checks at once ran before the last changes of `check.sh` (the filter looked at per server, the key file's mode); with the final one only 13 of 56 wrong ones ran. They are repeated before the merge, and this line goes.
+     - **Not seen by the check:** whether `web-1` really came from the template. AWS tags such a machine with `aws:ec2launchtemplate:id`, Floci doesn't. So the check starts one from the template itself.
+     - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word.
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
