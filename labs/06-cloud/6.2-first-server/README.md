@@ -1,7 +1,8 @@
 # The first server
 
 Two years ago, Timur set up a server for Acme's web page, by hand. This night it died. Nobody knows what he did to it. Only a file with
-his notes is left, `~/old-server/start.sh`, and in it are a key and a password that everybody has seen by now.
+his notes is left, `~/old-server/start.sh`, and in it are a key and a password that everybody has seen by now. (Nodira has already
+switched both of them off.)
 
 Nodira wants the page back. And she wants it never to be like this again: a new server has to come up **without a hand**, as often as
 somebody asks for one.
@@ -34,8 +35,8 @@ Fixed are the names `web` (the template), `web-1` and `~/.ssh/web-key`. What you
 ## Done when
 **The servers**
 - `web-1` runs, and its app answers with the word from `APP_VERSION`: `Hello from go-hello word-… on …`.
-- A new server from the template `web` does the same, without anybody logging in. (The check starts one and removes it. As everybody who asks for no version, it
-  gets the template's **default** version.)
+- A new server from the template `web` does the same, without anybody logging in. The check can't see where `web-1` came from, so it starts a server from the template
+  itself, and removes it. As everybody who asks for no version, it gets the template's **default** version.
 
 **Who reaches them** (tried with `web-1` and with the new one)
 - Everybody can reach port 8080.
@@ -78,7 +79,12 @@ When this VM restarts, the servers may get other addresses. Then look again with
 - **The name you log in with** is `root` here. On AWS it is `ubuntu` on Ubuntu and `ec2-user` on Amazon Linux.
 - **The template needs the group's ID here.** AWS also takes the group's name (`SecurityGroups`) in the network that every account has at the beginning; the emulator doesn't
   read that and takes the group `default`.
-- **AWS notices more mistakes:** an image or a key pair that doesn't exist, or the same rule twice. The emulator says nothing.
+- **AWS notices more mistakes:** an image or a key pair that doesn't exist, or the same rule twice. The emulator says nothing. And when you take away a rule
+  that isn't there, both say `true`, but AWS also lists it under `UnknownIpPermissions` (in the default network; in another one it is an error).
+- **One list is wrong here:** `describe-security-group-rules` goes on showing a rule that you have taken away. What counts is in `describe-security-groups`.
+- **AWS remembers the template:** a server that came from one has the tag `aws:ec2launchtemplate:id`. Here it hasn't.
+- **`ssh` asks there** at the first connection whether you know this server ("The authenticity of host … can't be established"). This lab has switched the question
+  off, because its servers are new all the time. At work, leave it on, and compare the fingerprint with the one in the server's log (`aws ec2 get-console-output`).
 - **Not here: rights for servers.** A server gets them through a role, and that is the next lab. In the emulator, a server without a role has the root's keys in
   its environment. On AWS it has none.
 - **Not here: the bill.** On AWS a running server costs money every second, also when nobody uses it. A stopped one costs nothing, but its

@@ -147,14 +147,20 @@ A colleague says: "The page doesn't load, the browser turns and turns, and then 
 
 ## Only "allow", and answers always get back
 
-Look at the whole group:
+What may come **in**? Protocol, first port, last port, from where:
 
 ```run
-aws ec2 describe-security-group-rules --filters Name=group-id,Values=$TEA --query 'SecurityGroupRules[].[IsEgress,IpProtocol,FromPort,ToPort,CidrIpv4]' --output text
+aws ec2 describe-security-groups --group-ids $TEA --query "SecurityGroups[0].IpPermissions[].[IpProtocol,FromPort,ToPort,join(' ',IpRanges[].CidrIp)]" --output text
 ```
 
-- `IsEgress` `False` are the rules for what comes **in**. What no rule allows stays out.
-- `True` is for what goes **out**. A new group has one such rule, and it allows everything (`-1` is "every protocol").
+And what may go **out** (*egress*)?
+
+```run
+aws ec2 describe-security-groups --group-ids $TEA --query "SecurityGroups[0].IpPermissionsEgress[].[IpProtocol,join(' ',IpRanges[].CidrIp)]" --output text
+```
+
+- **In:** only what is in the list. What no rule allows stays out.
+- **Out:** a new group has one rule for that, and it allows everything (`-1` is "every protocol", `0.0.0.0/0` is "every address").
 - There is no rule that **forbids**. If one rule is too wide, a second one can't repair it. You have to take the wide one away.
 - A server can be in several groups. Then everything counts that one of them allows.
 - **Answers always get back.** You allowed only the way in to port 8080, and still the page came out to you. A security group remembers who has
@@ -350,7 +356,7 @@ sleep 5; aws ec2 delete-launch-template --launch-template-name tea --query Launc
 - **You log in as `ubuntu` or `ec2-user` there,** depending on the image, and not as `root`.
 - **It costs money there:** a running server by the second, its disk also when it is stopped.
 
-If you have an account of your own (you don't need one for this course): almost the same commands work there, with an image from AWS's list, and your own address in
+If you have an account of your own (you don't need one for this course): almost the same commands work there. Type them on your own computer, not in this VM, with an image from AWS's list, and your own address in
 the place of 10.250.60.128. Set a budget alert first, as in lab 6.1, take the smallest type, and terminate the server on the same day. Then look into *EC2 → Volumes* and *Elastic IPs*: what is left there costs money, too.
 
 Now switch to **Practice**: Timur's server is dead, and Nodira is waiting.
