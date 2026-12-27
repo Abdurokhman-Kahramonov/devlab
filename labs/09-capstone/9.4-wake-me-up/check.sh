@@ -892,7 +892,8 @@ else
       check "real errors in one pod: the pager rings within 90 seconds" 'false'
       info "The check couldn't make errors in a pod of the shop. That isn't your mistake: check again."
     else
-      NAMES=$(devlab_cap_page_wait "$SINCE" firing 90)
+      # exec: bash would keep a copy of the lock in this subshell, which outlives a killed check.
+      NAMES=$(exec 9>&-; devlab_cap_page_wait "$SINCE" firing 90)
       PAGED=$?
       if [ "$PAGED" = 0 ]; then RANG=yes; fi
       check "real errors in one pod: the pager rings within 90 seconds" 'test "$RANG" = yes'
