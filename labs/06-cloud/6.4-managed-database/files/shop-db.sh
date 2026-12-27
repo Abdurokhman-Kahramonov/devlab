@@ -42,7 +42,7 @@ DB_FACTS="select to_regclass('public.products') is not null, to_regclass('public
     from pg_constraint c cross join lateral unnest(c.conkey) with ordinality as k(number, place)
     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.number
     where c.conrelid = to_regclass('public.vouchers') and c.contype = 'p'), ''),
-  coalesce(obj_description(to_regclass('public.vouchers'), 'pg_class'), '')"
+  coalesce(left(obj_description(to_regclass('public.vouchers'), 'pg_class'), 100), '')"
 
 # The vouchers, one per line, in the form of setup's own list. The types of the columns don't matter, their content does.
 DB_VOUCHERS="select left(code::text, 100), percent::int, left(customer::text, 100), to_char(valid_until::date, 'YYYY-MM-DD')
