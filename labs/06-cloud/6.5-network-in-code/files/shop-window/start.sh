@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # The user data of the servers: AWS runs this once, as root, when a new server starts.
 # It writes the start of the app into /etc/rc.local, which runs at every start, and runs that.
 cat >/etc/rc.local <<'RC'
