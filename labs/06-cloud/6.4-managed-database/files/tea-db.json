@@ -1,0 +1,13 @@
+{
+  "DBInstanceIdentifier": "tea-db",
+  "Engine": "postgres",
+  "EngineVersion": "17",
+  "DBInstanceClass": "db.t3.micro",
+  "AllocatedStorage": 20,
+  "DBName": "tea",
+  "MasterUsername": "tea",
+  "MasterUserPassword": "PASSWORD",
+  "VpcSecurityGroupIds": ["GROUP"],
+  "PubliclyAccessible": false,
+  "BackupRetentionPeriod": 7
+}
