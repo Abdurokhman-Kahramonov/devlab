@@ -62,7 +62,7 @@ and OpenTofu no longer knows anything that it has built.
 **The runbook**
 - `~/runbook.md` isn't empty, and has no secrets in it. Nobody grades the text.
 
-(The check takes **about four minutes**. Push before you click Check, and run no `tofu` and no push while it works. It takes its commit
+(The check takes **about two minutes**, and longer when your pipeline is slow. Push before you click Check, and run no `tofu` and no push while it works. It takes its commit
 back at the end. If it is stopped in the middle, the walls and the errors repair themselves after a few minutes, and the next check puts
 back the rest: click Check again.)
 
