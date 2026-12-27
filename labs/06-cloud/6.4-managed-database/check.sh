@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # Lab 6.4 check. What can be tried is tried (D90): the check puts a product of its own into the learner's database, orders it at
-# `shop-1`, and asks a server for the order that it has started from the template; it restores the learner's snapshot into a database
-# of its own and reads the vouchers there; and it tries to delete the learner's database. Only the security group is read, "as
-# written": the emulator filters no database (D86). What nobody answers is unknown, and nothing unknown passes.
+# `shop-1`, and asks a server for the order that it has started from the template; and it restores the learner's snapshot into a
+# database of its own and reads the vouchers there. Only the security group is read, "as written": the emulator filters no database
+# (D86). What nobody answers is unknown, and nothing unknown passes.
 #
-# Deleting is tried only
-#   - when the learner's database says itself that it is protected, asked right before,
-#   - when the emulator has just refused it for the check's own database with the same setting (the control of D86),
-#   - and with a snapshot of this moment, the net. If the database goes all the same, it comes back from the net, with its port and
-#     its groups, also when the check is killed in between: the next one does it first (database_back).
+# Deleting is tried only with the check's own database, the restored one, after it has got the protection: that proves that the cloud
+# refuses. Of the learner's database only the setting is read. The check never sends delete-db-instance for it, whatever the setting is.
 #
-# The check's product is called devlab-check-<number>. It and its orders are deleted at the end, or by the next check. Friday's
-# orders are compared one by one with what ~/friday.sh has noted, so the check's own order can't disturb them.
+# In the learner's database the check changes nothing but its own product, devlab-check-<number>, and the order of it. Both are
+# deleted at the end, or by the next check; only the numbers that they had stay used. Friday's orders are compared one by one with
+# what ~/friday.sh has noted, so the check's own order can't disturb them.
 #
 # ~/shop/db.env is read as `learner`, as data, and only its password (files/shop-db.sh). The password goes to psql through the
 # environment, and to `aws` never. No line shows it, or an error text of `aws`, `psql` or the shop.
@@ -52,7 +50,7 @@ M_SURVIVES="an order at shop-1 is still there on a new server from the template"
 M_SNAPSHOT="the snapshot before-friday can be restored, and all vouchers are in it"
 M_VOUCHERS="the table vouchers is back in acme-shop, with all its rows and its primary key"
 M_ORDERS="the three orders of Friday are still in acme-shop"
-M_DELETE="acme-shop can't be deleted: the cloud refuses it"
+M_DELETE="acme-shop is protected: the cloud refuses to delete such a database"
 M_GROUP="only the shop's servers may go to acme-shop (as written)"
 M_SECRET="nobody finds the password: not in the user data of the template, and not in S3 without a key"
 
@@ -123,10 +121,11 @@ vouchers_at() {
   fi
 }
 
-# refuses <name>: tries to delete the database. 0 it is refused, for its protection, and the database still runs; 1 it was
-# allowed; 2 nobody knows.
+# refuses <name>: tries to delete a database of the check's own, and no other one. 0 it is refused, for its protection, and the
+# database still runs; 1 it was allowed; 2 nobody knows.
 refuses() {
   local error=$DIR/delete-$1
+  [[ $1 =~ ^devlab-check-[0-9a-f]{10}$ ]] || return 2
   if devlab_cloud_root rds delete-db-instance --db-instance-identifier "$1" --skip-final-snapshot >/dev/null 2>"$error"; then
     return 1
   fi
@@ -159,47 +158,16 @@ marker_back() {
   grep -q 'password authentication failed' "$error"
 }
 
-# The net: the note says which snapshot, port and groups the learner's database had, and whether it was public. It is there only
-# from just before the attempt until the emulator has refused it.
-database_back() {
-  local net port groups public status
-  local -a list
-  [ -f "$STATE/net" ] || return 0
-  read -r net port groups public <"$STATE/net"
-  if [[ ! $net =~ ^devlab-check-net-[0-9a-f]{10}$ || ! $port =~ ^[0-9]{2,5}$ || ! $groups =~ ^sg-[0-9a-f]+(,sg-[0-9a-f]+)*$ ]]; then
-    return 1
-  fi
-  # One that is just going has to be gone first.
-  devlab_cloud_until 60 db_settled || return 1
-  databases net-databases || return 1
-  read -r status _ < <(db_where "$DB" <"$DIR/net-databases")
-  if [ -z "${status:-}" ]; then
-    IFS=, read -ra list <<<"$groups"
-    devlab_cloud_root rds restore-db-instance-from-db-snapshot --db-instance-identifier "$DB" --db-snapshot-identifier "$net" \
-      --port "$port" --vpc-security-group-ids "${list[@]}" >/dev/null 2>&1 || return 1
-    devlab_cloud_until 90 db_is available "$DB" || return 1
-    # A restored one is public and not protected, unless somebody says more.
-    if [ "$public" = true ]; then public=--publicly-accessible; else public=--no-publicly-accessible; fi
-    devlab_cloud_root rds modify-db-instance --db-instance-identifier "$DB" --deletion-protection "$public" >/dev/null 2>&1 || return 1
-  fi
-  rm -f "$STATE/net"
-}
-db_settled() { databases settled && [[ "$(db_where "$DB" <"$DIR/settled")" != deleting* ]]; }
-
+# First `wait`: what is still running in the background could make a database after the cleaning. The three others have nothing to
+# do with each other.
 cleanup() {
   local rc=0 pid
   wait
   # The servers that the check has started.
   go devlab_cloud_check_back ec2
   pid=$!
-  # The learner's database first: when it comes back from the net, the check's product comes along. And the net goes only when
-  # the database is there for sure.
-  if database_back; then
-    marker_back || rc=1
-    devlab_cloud_check_back rds || rc=1
-  else
-    rc=1
-  fi
+  marker_back || rc=1
+  devlab_cloud_check_back rds || rc=1
   wait "$pid" || rc=1
   return "$rc"
 }
@@ -238,8 +206,7 @@ trap 'exit 1' INT TERM HUP
 
 # --- What is there ---
 
-NUMBER=$(devlab_cloud_random 5)
-NAME=devlab-check-$NUMBER
+NAME=devlab-check-$(devlab_cloud_random 5)
 # After a restart of the VM the servers and the database need a moment.
 devlab_cloud_until 40 devlab_cloud_machines_ok 0
 db_quiet() { databases databases && [[ ! "$(db_where "$DB" <"$DIR/databases")" =~ ^(creating|modifying|backing-up|rebooting|starting)\  ]]; }
@@ -306,7 +273,10 @@ line "$M_LOGIN" "$ACCESS"
 # --- In the background: a new server from the template, and the snapshot in a database of the check's own ---
 
 NEW="" NEW_ERROR=""
-if [ -z "$ACCESS" ] && [ "$TEMPLATE" = yes ] && [ "$IMAGE" = "$DEVLAB_CLOUD_AMI" ]; then
+# new_server: starts it, unless the template is no good.
+new_server() {
+  [ "$TEMPLATE" = yes ] && [ "$IMAGE" = "$DEVLAB_CLOUD_AMI" ] || return 0
+  NEW_STARTED=$(devlab_cloud_uptime)
   # No version is asked for, so AWS takes the default one, as for everybody who doesn't say more.
   NEW=$(devlab_cloud_root ec2 run-instances --launch-template LaunchTemplateName=shop --count 1 --tag-specifications \
     'ResourceType=instance,Tags=[{Key=devlab-check,Value=yes}]' 'ResourceType=volume,Tags=[{Key=devlab-check,Value=yes}]' \
@@ -315,7 +285,10 @@ if [ -z "$ACCESS" ] && [ "$TEMPLATE" = yes ] && [ "$IMAGE" = "$DEVLAB_CLOUD_AMI"
     NEW=""
     NEW_ERROR=$(devlab_cloud_error "$DIR/new-error")
   fi
-fi
+}
+# The first shop that starts with an empty database makes its tables. That has to be the learner's, not this one: without the tables
+# it waits until shop-1 has made them.
+[ "$PRODUCTS$ORDERS" != tt ] || new_server
 STARTED=$(devlab_cloud_uptime)
 
 # The snapshot's database gets a password of the check, because the old one belongs to the learner and may have changed since, and
@@ -418,14 +391,17 @@ at_the_new() {
     WHY="There is no launch template with the name shop any more. Click Reset, or make it again with ~/shop."
   elif [ "$IMAGE" != "$DEVLAB_CLOUD_AMI" ]; then
     WHY="The template (version $DEFAULT, its default) has the image \"$IMAGE\". It has to be $DEVLAB_CLOUD_AMI."
-  elif [ -z "$NEW" ]; then
-    WHY=$BROKEN
-    [ -z "$NEW_ERROR" ] || WHY="AWS starts no server from the template: $NEW_ERROR. Try it: aws ec2 run-instances --launch-template LaunchTemplateName=shop"
   fi
   [ -z "$WHY" ] || return
-  address=$(exec 9>&-; server_address "$NEW" $((STARTED + 60)))
+  [ -n "$NEW$NEW_ERROR" ] || new_server
+  if [ -z "$NEW" ]; then
+    WHY=$BROKEN
+    [ -z "$NEW_ERROR" ] || WHY="AWS starts no server from the template: $NEW_ERROR. Try it: aws ec2 run-instances --launch-template LaunchTemplateName=shop"
+    return
+  fi
+  address=$(exec 9>&-; server_address "$NEW" $((NEW_STARTED + 60)))
   if [ -z "$address" ]; then WHY=$BROKEN; return; fi
-  if ! devlab_cloud_until "$(left $((STARTED + 120)))" shop_ready new "$address"; then
+  if ! devlab_cloud_until "$(left $((NEW_STARTED + 120)))" shop_ready new "$address"; then
     WHY="The shop doesn't start on a new server from the template, while it runs on shop-1. Are the settings in S3 still good? Start a server yourself, and look into its /var/log/shop.log.$OLD_DEFAULT"
     return
   fi
@@ -514,49 +490,26 @@ fi
 
 # --- Deleting ---
 
-# try_delete: the net, and then the attempt; 0 refused, 1 allowed, 2 nobody knows. As long as the note is there, cleanup looks
-# whether the database has to come back.
-try_delete() {
-  local net=devlab-check-net-$NUMBER about rc
-  about=$(of now --arg name "$DB" '.DBInstances[] | select(.DBInstanceIdentifier == $name)
-    | "\(.Endpoint.Port) \([.VpcSecurityGroups[].VpcSecurityGroupId] | join(",")) \(.PubliclyAccessible)"')
-  [[ $about =~ ^[0-9]+\ sg-[0-9a-f,sg-]+\ (true|false)$ ]] || return 2
-  devlab_cloud_root rds create-db-snapshot --db-instance-identifier "$DB" --db-snapshot-identifier "$net" >/dev/null 2>&1 || return 2
-  devlab_cloud_until 60 net_ready "$net" || return 2
-  echo "$net $about" >"$STATE/net.new" && mv "$STATE/net.new" "$STATE/net" || return 2
-  refuses "$DB"
-  rc=$?
-  [ "$rc" != 0 ] || rm -f "$STATE/net"
-  return "$rc"
-}
-net_ready() {
-  [ "$(devlab_cloud_root rds describe-db-snapshots --db-snapshot-identifier "$1" --query 'DBSnapshots[0].Status' --output text 2>/dev/null)" = available ]
-}
-
-# The setting as it is now.
+# The setting as it is now: true or false, none when there is no such database, and nothing when nobody answers.
 SETTING=""
 if databases now; then
-  SETTING=$(of now --arg name "$DB" '.DBInstances[] | select(.DBInstanceIdentifier == $name) | .DeletionProtection')
+  SETTING=$(of now --arg name "$DB" '[.DBInstances[] | select(.DBInstanceIdentifier == $name) | .DeletionProtection]
+    | if length == 0 then "none" else .[0] end')
 fi
-if [ "$SETTING" = false ]; then
-  line "$M_DELETE" "The protection is off, so one wrong command deletes the database. (The check hasn't tried it.) The setting is called DeletionProtection."
-elif [ "${STATUS:-}" != available ]; then
-  later "whether $DB can be deleted. First it has to be there, and to run."
-elif [ "$SETTING" = true ] && came snapshots && [ "${S_STATUS:-}" != available ]; then
-  later "whether $DB can be deleted. The check tries that first with a copy from your snapshot $SNAPSHOT."
-elif [ "$SETTING" != true ] || [ "$(cat "$DIR/control" 2>/dev/null)" != 0 ]; then
-  line "$M_DELETE" "$BROKEN"
-else
-  try_delete
-  case $? in
-    0) line "$M_DELETE" "" ;;
-    1)
+case "$SETTING" in
+  true)
+    if came snapshots && [ "${S_STATUS:-}" != available ]; then
+      later "whether the cloud refuses to delete a protected database. The check tries that with a copy from your snapshot $SNAPSHOT."
+    elif [ "$(cat "$DIR/control" 2>/dev/null)" = 0 ]; then
+      line "$M_DELETE" ""
+    else
       line "$M_DELETE" "$BROKEN"
-      info "The emulator has deleted $DB although it was protected. That is its mistake, not yours. The check now brings it back from a snapshot of a moment ago."
-      ;;
-    *) line "$M_DELETE" "$BROKEN" ;;
-  esac
-fi
+    fi
+    ;;
+  false) line "$M_DELETE" "The protection is off, so one wrong command deletes the database, with everything in it. The setting is called DeletionProtection." ;;
+  none) later "whether $DB is protected. First it has to be there." ;;
+  *) line "$M_DELETE" "$BROKEN" ;;
+esac
 
 # --- Who may go to the database, as written ---
 

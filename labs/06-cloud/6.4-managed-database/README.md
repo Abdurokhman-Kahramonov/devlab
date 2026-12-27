@@ -43,7 +43,7 @@ The shop's log is `/var/log/shop.log` there.
 - The check can restore the snapshot `before-friday`, and all vouchers are in it.
 - The table `vouchers` is back in `acme-shop`, with all its rows, and `code` is its primary key again.
 - The three orders of Friday are still in `acme-shop`.
-- The cloud refuses to delete `acme-shop`. (The check tries that only when the protection is on. It has a net, too.)
+- `acme-shop` is protected, and the cloud refuses to delete such a database. (The check tries that with a copy of its own, never with your database.)
 - Only the group `shop-web` may go to the database, and it has no address on the internet. *As written:* the check reads this, see below.
 - The password isn't in the user data of the template, in no version of it, and nobody gets the settings out of S3 without a key.
 
