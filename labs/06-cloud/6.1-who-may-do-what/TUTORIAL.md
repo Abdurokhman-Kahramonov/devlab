@@ -323,7 +323,8 @@ Another message this time: not "you may not", but "I don't know this key". So th
 `InvalidAccessKeyId` and `InvalidClientTokenId` are about the key.
 
 On the real AWS, switching the key off isn't all. Whoever had the key may have made temporary keys with it. They live on until they expire, so also take
-away the user's rights, and look for new users and keys.
+away the user's rights, and look for new users and keys. Temporary keys of a role that somebody took on with it
+keep the role's rights: for these, revoke the role's sessions (in the console: the role, the tab "Revoke sessions").
 
 When nobody complains for some days, `delete-access-key` deletes it for good. And ask what this user may do at all: a dead key of a user with all rights is one command away
 from a new one.
