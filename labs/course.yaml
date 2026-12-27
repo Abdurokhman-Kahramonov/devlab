@@ -16,6 +16,9 @@ modules:
   - id: 5
     dir: 05-cicd
     title: { en: "CI/CD", uz: "CI/CD" }
+  - id: 6
+    dir: 06-cloud
+    title: { en: "AWS & GCP", uz: "AWS va GCP" }
   - id: 7
     dir: 07-observability
     title: { en: "Observability", uz: "Kuzatuv" }

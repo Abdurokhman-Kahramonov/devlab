@@ -154,7 +154,7 @@ Docker Hub, `mirror.gcr.io` and GitHub work with the names closed [2b]. A contai
 - Docker doesn't start without the wall (`RequiredBy=docker.service`), and every start compares the whole chain, IPv6 too. If something else listens outside, both emulators are removed.
 - **No lab runs foreign or attacked code in a machine:** Floci gives a machine without a role the root's keys (`test`), so whatever runs there is root of the account.
 - `aws` reads files for arguments with `file://`, and the helpers run it as root: such arguments are refused unless the caller allows them (`DEVLAB_CLOUD_FILES=yes`).
-- Floci makes a real network of AWS's default one, 172.31.0.0/16, also in the Default Switch's range. The Switch's route (a /20) is narrower and wins, so the VM stays reachable; only a machine's *private* address could clash [assumed].
+- **No Docker networks for VPCs** (`FLOCI_SERVICES_EC2_VPC_NETWORKS_ENABLED=false`): otherwise Docker takes 172.31.0.1 for AWS's default 172.31.0.0/16. If Windows gives the Default Switch that network, this is the host's own address, and the VM can't be reached any more. Without them the packet filter, a rule for one private address, an own VPC, the balancer, roles and the database still work [step 3]. Machines keep their private addresses in AWS's answers; two VPCs aren't separate, which no lab claims.
 
 The emulator's Docker socket makes whoever controls it root on the VM, but `learner` has `sudo` anyway. `AWS_ENDPOINT_URL` stands in
 `/etc/environment`, so the learner's `aws` and OpenTofu go to the emulator without thinking [spike]; no keys stand there, least of all `test`. *Instead:* open to the
@@ -226,8 +226,8 @@ learner's profiles `reader` and `deployer` in `~/.aws/config`, and the seed of t
 **How "nobody else" is tried:** the check's own user may call `sts:AssumeRole` on everything and gives a right code of a device of its own; so only the role's own rule can refuse it. Without that, the
 refusal would prove nothing. A role that trusts the whole account fails here; the README asks for this one user by name. The counterpart, at the same moment: the same user takes on a role that the check made with the same condition for MFA. For both tries it uses one session from `sts get-session-token` with its device and code, so one code is enough. If that fails, the test itself didn't work.
 **The code.** Floci takes a code of the step before, now or after, but only one that is later than the last one used, and every right code sent to STS is used up, also when the role then refuses [spike: the same code again is refused, by a role and by `get-session-token`]. One exception: the code that switched the device on is taken once more (2 of 2 tries), so no line expects a refusal there. So the check tries the code of now; if it was already used, it
-waits for the next step (30 s at most) and tries once more. It never sends the next step's code early, or the learner's own next code would be refused. It takes on `deployer` **once** and keeps that session for all its lines,
-with `sts assume-role --serial-number --token-code`: the profile would ask on a terminal, and a check has none. A refused code has its own message and is never reported as "the role refuses you".
+waits for the next step (30 s at most) and tries once more. It never sends the next step's code early, or the learner's own next code would be refused. With the code it gets **one** session from `sts get-session-token`, takes on
+`deployer` with that, and keeps it for all its lines: the profile would ask on a terminal, and a check has none. (`sts assume-role --token-code` isn't used: with a wrong code Floci says the same there as when the role refuses [step 3].) A refused code has its own message and is never reported as "the role refuses you".
 
 **6.2, setup** leaves `office` and `visitor` ready, each in a group of its own. The task names them by group, not by address (D86).
 Must fail: app started by hand over SSH (the check's own machine doesn't answer); SSH from `0.0.0.0/0`, or from the whole network; 8080 closed; the setup's word written
@@ -292,7 +292,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 ### Time of a solved check (estimates; the plan is updated with measured numbers)
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
-| 6.1 | 25, or 55 just after the learner used a code | 6.5 | 170 |
+| 6.1 | **57 to 68 measured**, also just after the learner used a code; 77 with a wrong seed (each call of `aws` takes about a second) | 6.5 | 170 |
 | 6.2 | 50 | 6.6 | 25 |
 | 6.3 | 60 | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
@@ -402,6 +402,11 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
    **Order:** a, b, e, g first: each of them can stop the plan. **Plan B** is MiniStack with the same questions, one day at most. If that fails too: no labs on fakes. The
    module shrinks to what works (6.1, 6.3, 6.4, 6.6 need no packet filter), and the owner is told before more is built.
 3. **Lab 6.1** and `course.yaml`; the first run of the Module 6 job (security-reviewer: keys, the controls of D86, "The learner's keys in a check" of D90, the seed).
+   Results (2026-12-27, amd64): setup 11 s, `solve.sh` 13 s; 27 wrong solutions fail their own lines and no other, 8 other right ones pass; killed at 12, 32 and 48 s, as a group and alone, the next check passes and leaves nothing; offline it passes.
+     - **The switches of D86:** rights off, or signatures off: all 13 lines that try something fail with "the test itself didn't work". `FLOCI_SERVICES_S3_ENFORCE_AUTH` off changes nothing that can be seen while the other two are on (stranger 403, unknown key and wrong secret refused), so the check passes, rightly. The packet filter isn't used here.
+     - "Without a code" and "nobody else" count only when `reader` gets the role with a code; otherwise a role that refuses everybody would pass.
+     - For 6.3: a new bucket in Floci has Block Public Access on, as on AWS. Setup has to take it away before it can open the bucket.
+     - **Not done yet, for want of disk on the development computer:** the first boot and the whole self-test with this `cloud.sh`, the check after a restart of the VM, and `devlab start`, `check` and `reset` with the app (it listed the lab and began to make the VM).
 4. **Lab 6.2.**
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
