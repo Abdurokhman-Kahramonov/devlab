@@ -7,7 +7,7 @@ passed. Break things freely: every lab resets in one click.
 
 ![A lesson: the steps on the right, their commands run in the terminal on the left](docs/images/lesson.png)
 
-**v0.7 covers seven modules, 60 labs.**
+**v0.8 covers seven modules and a Capstone, 65 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -94,7 +94,17 @@ own lab machines):
 7. secrets in Git, encrypted with SOPS and age
 8. the security audit (boss: six weaknesses on three machines, and a report)
 
-A later module adds AWS/GCP. See [project.md](project.md) for the plan.
+**Module 9, Capstone** (one VM with everything at once: a Git server with pipelines, a small cluster, OpenTofu;
+five labs that build one online shop, step by step):
+
+1. the platform as code (OpenTofu, with its state encrypted in Git)
+2. from a push to customers in three minutes, and back by itself when a version is bad
+3. HTTPS, and walls between everything that needn't talk
+4. alerts that wake you when the shop is broken, and only then
+5. the cluster is gone (boss: rebuild all of it from Git and last night's backup)
+
+Module 6, AWS and Google Cloud, comes next: simulated on your computer, without an account or a bill. See
+[project.md](project.md) for the plan.
 
 ## What you need
 
@@ -140,6 +150,12 @@ one more with 2 GB of memory and 2 CPUs. Creating that one the first time downlo
 Juice Shop, Java, PostgreSQL and the shop's libraries) and takes about 5 to 20 minutes; it needs about
 4 GB of disk. A Module 5 VM made by devlab 0.5 or 0.6 downloads another 0.3 GB at every start of 8.5 to
 8.7, until you delete it once and let devlab make a new one (1.3 GB).
+
+Module 9 runs one VM with 4 GB of memory and 4 CPUs. Creating it the first time downloads about 2 GB (what
+Modules 4, 5 and 7 use, OpenTofu, and the shop's libraries) and takes about 10 to 20 minutes, longer on a slow
+connection. Later, starting a lab takes from one to five minutes, because devlab builds what the labs before it had built. It needs about
+9 GB of disk, and up to 25 GB if you work in it for long. 16 GB of memory is recommended. The labs
+use what Modules 4, 5, 7 and 8 teach.
 
 devlab runs its VMs with [Multipass](https://canonical.com/multipass) from Canonical. Install it
 first:
@@ -276,8 +292,8 @@ devlab quit            # stop devlab (VMs keep running)
   by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
   and 5 Kubernetes (k3s, k3d, kubectl) and k6, for Module 5 Gitea, Go, Node.js, Jenkins with its
   plugins and GitLab, for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
-  and Grafana, and for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, pinned
-  by checksum or digest; the shop's Maven packages come from Maven Central.
+  and Grafana, for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, and for Module 9
+  OpenTofu with its Kubernetes provider, pinned by checksum or digest; the shop's Maven packages come from Maven Central.
 - The attacks of Module 8 go only to your own lab VMs. Juice Shop can't
   reach the internet; its page makes your browser load two fonts from Google.
 
@@ -289,7 +305,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.7.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.8.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License
