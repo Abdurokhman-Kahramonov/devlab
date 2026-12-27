@@ -26,7 +26,8 @@ public final class MultipassProvider implements VmProvider {
 
   static final Duration QUICK = Duration.ofSeconds(60);
   static final Duration START_STOP = Duration.ofMinutes(5);
-  // Multipass waits for cloud-init too; module VMs download up to ~0.9 GB there (D41).
+  // Multipass waits for cloud-init too; module VMs download up to ~1.8 GB there (D41). When that
+  // takes longer, DefaultLabEngine goes on waiting (D93).
   static final Duration LAUNCH = Duration.ofMinutes(30);
 
   private static final java.util.regex.Pattern ANSI =
@@ -91,7 +92,7 @@ public final class MultipassProvider implements VmProvider {
             + spec.resources().memory()
             + " RAM, "
             + spec.resources().disk()
-            + " disk). This can take a few minutes...");
+            + " disk)...");
     // Through stdin, not as a path: the snap-confined Multipass on Linux can't read files in hidden
     // folders of the home directory such as ~/.devlab.
     byte[] userData;

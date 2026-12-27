@@ -59,11 +59,18 @@ public final class DefaultLabEngine implements LabEngine {
   static final String LAB_MARKER = RUN_DIR + "current-lab";
 
   static final Duration MARKER_TIMEOUT = Duration.ofSeconds(60);
+  static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(30);
 
-  /**
-   * For the first boot, after Multipass has stopped waiting for it (30 minutes): 2 hours in all.
-   */
-  static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(90);
+  /** A slow first boot (D93): asked every 15 seconds, for 90 minutes; 2 minutes without answer. */
+  static final int FIRST_BOOT_QUESTIONS = 360;
+
+  static final int FIRST_BOOT_NO_ANSWERS = 8;
+
+  /** After so many questions without news (5 minutes), a line says that it goes on. */
+  static final int FIRST_BOOT_QUIET = 20;
+
+  /** Not final: tests don't wait. */
+  Duration firstBootPause = Duration.ofSeconds(15);
 
   /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
   static final Duration GRACE = Duration.ofSeconds(20);
@@ -493,33 +500,27 @@ public final class DefaultLabEngine implements LabEngine {
     return "First start of "
         + vm
         + ": it installs software and may download a lot. This takes some minutes, on a slow"
-        + " connection an hour or more. Leave devlab open. Next starts are fast.";
+        + " connection an hour or more. Leave devlab open and your computer awake. Next starts are"
+        + " fast.";
   }
 
   private void createVm(String name, LogSink log) {
     Path cloudInit = d.cloudInit().render(name, d.sshKeys().publicKeyLine());
     // Before launch: Multipass itself waits for cloud-init and prints nothing meanwhile (D41).
     log.line(firstStart(name));
-    String wait = "cloud-init status --wait";
     try {
       d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
     } catch (VmException e) {
       // Multipass waits for cloud-init itself and may run out of time: then there is a VM to ask.
-      // If it is still downloading, devlab goes on waiting: the next Start would delete the VM and
-      // download everything again, and on a slow connection that never ends (D93).
-      if (!stillBooting(name)) {
+      if (!waitForSlowFirstBoot(name, log)) {
         showFirstBootLog(name, log);
         throw e;
       }
-      log.line(
-          "Multipass has stopped waiting, but "
-              + name
-              + " is still installing. That's all right: devlab goes on waiting.");
-      wait = WAIT_WITH_PROGRESS;
     }
     d.hostKeys().forget(name);
     log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");
-    ExecResult r = d.remote().exec(name, wait, CLOUD_INIT_TIMEOUT, log.prefixed("  "));
+    ExecResult r =
+        d.remote().exec(name, "cloud-init status --wait", CLOUD_INIT_TIMEOUT, log.prefixed("  "));
     // Exit code 2 means "done, with recoverable warnings" (e.g. a deprecated key); that's fine.
     if (r.timedOut() || (r.exitCode() != 0 && r.exitCode() != 2)) {
       showFirstBootLog(name, log);
@@ -538,28 +539,99 @@ public final class DefaultLabEngine implements LabEngine {
     }
   }
 
-  /**
-   * Waits for cloud-init and shows meanwhile what the VM's scripts say about their downloads, from
-   * the first one on. {@code tail} ends with the shell ({@code --pid}), and the exit code is
-   * cloud-init's.
-   */
-  private static final String WAIT_WITH_PROGRESS =
-      "tail -n +1 -f --pid=$$ /var/log/cloud-init-output.log 2>/dev/null"
-          + " | grep --line-buffered -E '^(Downloading|devlab:) ' &"
-          + " cloud-init status --wait >/dev/null";
+  /** What cloud-init says, and what the VM's scripts have said about their downloads so far. */
+  private static final String FIRST_BOOT_PROGRESS =
+      "cloud-init status 2>/dev/null;"
+          + " grep -E '^(Downloading|devlab:) ' /var/log/cloud-init-output.log 2>/dev/null";
 
-  /** Whether the VM runs and its first boot is at work, or has ended well in the meantime. */
-  private boolean stillBooting(String name) {
-    try {
-      if (d.vms().status(name).filter(vm -> vm.state() == VmState.RUNNING).isEmpty()) {
-        return false;
+  /**
+   * Multipass stops waiting for a first boot after 30 minutes, but on a slow connection the VM may
+   * still be downloading. If the job failed now, the next Start would delete the VM and download
+   * everything again, and that never ends. So devlab asks the VM itself, and shows its progress
+   * (D93). Many short questions instead of one long command: a connection that breaks or a computer
+   * that sleeps for a while doesn't matter.
+   *
+   * @return whether the first boot is or was at work, so that its own result counts; false when
+   *     there is nothing to wait for, and the launch has failed
+   */
+  private boolean waitForSlowFirstBoot(String name, LogSink log) {
+    if (!mayBeBooting(name)) {
+      return false;
+    }
+    d.hostKeys().forget(name);
+    boolean atWork = false;
+    int shown = 0;
+    int quiet = 0;
+    int noAnswer = 0;
+    for (int i = 0; i < FIRST_BOOT_QUESTIONS && noAnswer < FIRST_BOOT_NO_ANSWERS; i++) {
+      if (i > 0 && !sleep(firstBootPause)) {
+        return atWork;
       }
-      d.hostKeys().forget(name);
-      String status =
-          d.remote().exec(name, "cloud-init status", Duration.ofSeconds(30), LogSink.NONE).output();
-      return status.contains("status: running") || status.contains("status: done");
+      List<String> answer = askFirstBoot(name);
+      if (answer.isEmpty()) {
+        noAnswer++;
+        continue;
+      }
+      noAnswer = 0;
+      boolean done = answer.getFirst().equals("status: done");
+      if (!done && !answer.getFirst().equals("status: running")) {
+        return atWork; // e.g. "status: error"
+      }
+      if (!atWork) {
+        atWork = true;
+        log.line(
+            "Multipass has stopped waiting, but the first boot of "
+                + name
+                + " goes on. That's all right: devlab waits for it.");
+      }
+      // The first line is the status.
+      List<String> news = answer.subList(Math.min(shown + 1, answer.size()), answer.size());
+      news.forEach(log.prefixed("  ")::line);
+      shown += news.size();
+      if (done) {
+        return true;
+      }
+      quiet = news.isEmpty() ? quiet + 1 : 0;
+      if (quiet == FIRST_BOOT_QUIET) {
+        quiet = 0;
+        log.line("  still at work...");
+      }
+    }
+    return atWork;
+  }
+
+  private boolean mayBeBooting(String name) {
+    try {
+      return d.vms()
+          .status(name)
+          .filter(vm -> vm.state() == VmState.RUNNING || vm.state() == VmState.STARTING)
+          .isPresent();
+    } catch (VmException e) {
+      return false;
+    }
+  }
+
+  /** The status first, then the lines about downloads; empty when the VM doesn't answer. */
+  private List<String> askFirstBoot(String name) {
+    try {
+      return d.remote()
+          .exec(name, FIRST_BOOT_PROGRESS, Duration.ofSeconds(30), LogSink.NONE)
+          .output()
+          .lines()
+          .dropWhile(l -> !l.startsWith("status: "))
+          .toList();
     } catch (RuntimeException e) {
-      LOG.log(System.Logger.Level.WARNING, "Could not ask VM " + name + " for its first boot", e);
+      LOG.log(System.Logger.Level.INFO, "No answer from the first boot of VM " + name, e);
+      return List.of();
+    }
+  }
+
+  private static boolean sleep(Duration time) {
+    try {
+      Thread.sleep(time);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
       return false;
     }
   }

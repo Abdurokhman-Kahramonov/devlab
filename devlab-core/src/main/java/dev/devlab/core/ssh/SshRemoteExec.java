@@ -9,6 +9,7 @@ import java.util.Set;
 import org.apache.sshd.client.channel.ChannelExec;
 import org.apache.sshd.client.channel.ClientChannelEvent;
 import org.apache.sshd.client.session.ClientSession;
+import org.apache.sshd.core.CoreModuleProperties;
 import org.apache.sshd.sftp.client.SftpClient;
 import org.apache.sshd.sftp.client.SftpClientFactory;
 
@@ -29,6 +30,9 @@ public final class SshRemoteExec implements RemoteExec {
     try (ClientSession session = ssh.connect(vm, USER);
         LineOutputStream out = new LineOutputStream(log, output);
         ChannelExec channel = session.createExecChannel(command)) {
+      // MINA closes a session after 10 minutes without a message from the VM, but a command may be
+      // quiet for longer (one big download): its own timeout is the limit.
+      CoreModuleProperties.IDLE_TIMEOUT.set(session, timeout.plusMinutes(1));
       channel.setOut(out);
       channel.setErr(out);
       channel.open().verify(Duration.ofSeconds(30));
