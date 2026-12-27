@@ -33,6 +33,11 @@ aws iam put-role-policy --role-name price-page-server --policy-name read-prices 
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::acme-price-lists/prices/*"}]}'
 if ! have aws iam get-instance-profile --instance-profile-name price-page-server; then
   aws iam create-instance-profile --instance-profile-name price-page-server >/dev/null
+fi
+# Asked on its own: an earlier run may have been stopped between these two commands.
+in_profile=$(aws iam get-instance-profile --instance-profile-name price-page-server \
+  --query 'InstanceProfile.Roles[0].RoleName' --output text)
+if [ "$in_profile" != price-page-server ]; then
   aws iam add-role-to-instance-profile --instance-profile-name price-page-server --role-name price-page-server
 fi
 

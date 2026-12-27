@@ -60,7 +60,7 @@ Again and again a company is in the news because its bucket was open. It doesn't
 | A bucket policy for everybody | A policy on the bucket itself, with `"Principal": "*"`. The usual one |
 | An ACL on the bucket | An old list of rights. New buckets have ACLs switched off |
 | An ACL on one file | The same list, but on a single file, where nobody looks for it |
-| An access point | A second door to the bucket, with a policy of its own. (Not here) |
+| An access point | A second door to the bucket, with a policy of its own. It opens only what the bucket's own policy passes on to it. (Not here) |
 
 In lab 6.1 a policy was on a user or a role: what may **he** do? A **bucket policy** is on the other side: who may do something with **me**? So it has a `Principal`, and `*` is everybody:
 
@@ -182,8 +182,8 @@ MARKER=$(aws s3api list-object-versions --bucket tea-menu --prefix today/black.t
 
 Three more things that you should know:
 
-- Versions can't be switched off again, only **suspended**. What is there stays. But from then on, a new file writes over the last one, and its ID is only the word `null`. A
-  delete marker can have this ID, too. `null` is an ID like every other one.
+- Versions can't be switched off again, only **suspended**. What is there stays. But from then on, every new file gets the same ID, the word `null`, and writes over the last one with
+  this ID. Versions with a real ID stay. A delete marker can have the ID `null`, too.
 - What was uploaded before the bucket had versions, and deleted before, too, is gone. Nobody can bring that back.
 - On AWS, old versions cost money like all other files. The right answer is a **lifecycle rule**, which deletes old versions after some time, and not to suspend the versions.
 
@@ -344,7 +344,9 @@ The files in `~/practice` stay: you can copy them for the task.
 - **Copies in another region** (*replication*). A bucket is in one region, in several data centers. Who wants a copy far away sets up a rule for it. The
   emulator writes the rule down and copies nothing.
 
-If you have an account of your own (you don't need one for this course): the commands are the same there. Type them on your own computer, not in this VM. Take an unusual name for the bucket, put
-in only files that everybody may see, and at the end delete the bucket with all versions.
+If you have an account of your own (you don't need one for this course): for the bucket and the link, the commands are the same there. Type them on your own computer, not in this VM.
+Take an unusual name for the bucket, put in only files that everybody may see, and at the end delete the bucket with all versions. For the server it is only almost so:
+`ami-devlab` and `s3get` exist only here. Take an image from AWS's list and `aws s3 cp` in the place of `s3get`. Set a budget alert first, as in lab 6.1, take the smallest type, and
+terminate the server on the same day.
 
 Now switch to **Practice**: Karim's contract is still on the internet.

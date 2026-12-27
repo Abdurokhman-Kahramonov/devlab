@@ -36,7 +36,8 @@ Fixed are the names `acme-price-lists`, `price-page` (the template) and `~/link.
 
 ## Done when
 **The bucket**
-- Without a key, nobody can list, read, write or delete anything in it. (The files are still there: a bucket isn't closed because it is empty.)
+- Without a key, nobody can list, read, write or delete anything in it. (The files are still there: a bucket isn't closed because it is empty.) An old policy for everybody
+  may only stay behind the block, where it counts for nothing for strangers. But for Acme's own users and roles it still counts, so better delete it.
 - A policy that lets in everybody is refused, for this bucket or for the whole account.
 - `prices/2026-11.csv` is back and has the same content as the original.
 - When a file is written twice, both versions are there.
@@ -45,17 +46,20 @@ Fixed are the names `acme-price-lists`, `price-page` (the template) and `~/link.
 - A new server from the template `price-page` shows this month's price list on port 8080. The check starts one itself, and removes it. It gets the template's **default** version, as everybody who asks
   for none.
 - This server has a role, and with it, it can read every price list under `prices/`, also a new one.
-- The role can't read the contracts or anything else in the bucket, and it can't write or delete.
+- The role can't do more: not read or list the contracts, not read anything else in the bucket, not write or delete a file anywhere, not read or change the bucket's policy, and
+  not use IAM. (It may list `prices/`, if you like. The page doesn't need that.)
 - Only servers can take on the role: its trust policy names the service `ec2.amazonaws.com` and nobody else. This line says "as written", because the emulator doesn't look at it.
-- No key is in the user data of the template's default version.
-- The old key is refused.
+- No key is in the user data of the template's default version. The ten newest other versions are looked at, too, because everybody who may read the template can read them. Only
+  the old key may still stand in one of them: it is dead.
+- The old key is refused, and the user `price-page` has no active key any more.
 
 **The link**
 - The link in `~/link.txt` opens Karim's contract, and no other file. It is signed with your own key, not with the root's.
 - It is made for 12 hours at most, and is still good for 30 minutes when you check. If it has ended meanwhile, make a new one.
 
-(The check takes **about a minute**. It writes some small files into the bucket, all called `devlab-check-…`, and removes them with all their versions. The server
-that it starts has the tag `devlab-check`. It opens your link, but never prints it.)
+(The check takes **about a minute**. It writes some small files into the bucket, also with the role of the server, and starts a server. To see that AWS refuses at all, it also makes
+a user and a bucket of its own. Everything has the name or the tag `devlab-check…`, and the check removes it, with all versions. When the block is on, it tries to put a policy for
+everybody on your bucket. That has to be refused; if it isn't, the check puts your own policy back. It opens your link, but never prints it.)
 
 ## Try it like this
 ```bash

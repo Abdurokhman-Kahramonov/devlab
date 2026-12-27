@@ -10,6 +10,9 @@
 # The link in ~/link.txt is the learner's: read as `learner`, taken only when it leads to one file of this VM's cloud and has
 # nothing but the characters of such a link, given to curl through stdin, and never printed. No redirects, a limit for time and size.
 #
+# The role is asked only for things that change nothing, or that the check takes back: files with its own names, and a public policy
+# that the block has just refused the root.
+#
 # What waits in the background, or in $(...), gives the check's lock (9) back: a check that is killed must not hold it.
 # shellcheck disable=SC2016 # a $ in single quotes belongs to jq, or to the shell in a server
 # shellcheck source=/dev/null
@@ -46,6 +49,7 @@ end() {
   finish
 }
 BROKEN="The test itself didn't work: the emulator doesn't answer as it should. Check again in a moment. If it stays like this, click Reset."
+DENIED="The bucket's policy refuses even the root of the account, with which the check looks into it. Take the \"Deny\" for everybody out of it: aws s3api get-bucket-policy --bucket $BUCKET. If AWS refuses you that, too, only Reset helps."
 
 M_STRANGER="a stranger can't list, read, write or delete anything in the bucket"
 M_BLOCK="nobody can open the bucket to the world again with a policy"
@@ -53,10 +57,10 @@ M_BACK="$LOST is back, exactly as it was"
 M_VERSIONS="versions are on: a file that is written twice has two"
 M_PAGE="a new server from the template price-page shows this month's prices"
 M_READ="its role can read every price list under prices/"
-M_LIMIT="its role can't read anything else, and can't write or delete"
+M_LIMIT="its role can't do more: no contracts, no writing or deleting, no IAM"
 M_TRUST="only servers can take on the role (as written)"
-M_DATA="no key is in the user data of a new server"
-M_KEY="the old key is refused"
+M_DATA="no key is in the template's user data"
+M_KEY="the old key is refused, and its user has no active key any more"
 M_LINK="the link in ~/link.txt opens Karim's contract and nothing else, and it ends"
 
 # --- Asking ---
@@ -73,42 +77,94 @@ ask() {
 }
 # came <file>: AWS has answered.
 came() { [ "$(cat "$DIR/$1-rc" 2>/dev/null)" = 0 ]; }
+# error_of <file>: AWS's code for the error of this answer; empty when there is none.
+error_of() { devlab_cloud_error "$DIR/$1-error" 2>/dev/null; }
+# denied <file...>: the root was refused one of these. Only a "Deny" in the bucket's policy does that.
+denied() {
+  local file
+  for file in "$@"; do
+    if [[ $(error_of "$file") =~ ^(AccessDenied|403)$ ]]; then return 0; fi
+  done
+  return 1
+}
+# silent <file...>: one of these has neither an answer nor an error of AWS's own. Then the emulator hangs.
+silent() {
+  local file
+  for file in "$@"; do
+    if ! came "$file" && [ -z "$(error_of "$file")" ]; then return 0; fi
+  done
+  return 1
+}
 # of <file> <jq arguments...>: a value from one of these answers.
 of() { jq -r "${@:2}" "$DIR/$1" 2>/dev/null; }
 # plain: only what a name, an address or an id has, on one line.
 plain() { tr -cd 'A-Za-z0-9:/_+=,.@%* ()-' | cut -c 1-"${1:-300}"; }
 
-# try <file> <aws arguments...>: devlab_cloud_refused with the role's keys, for `go`; its answer in the file: 0 refused,
-# 1 allowed, 2 nobody knows.
+# try <file> <aws arguments...>: with the role's keys, for `go`; its answer in the file: 0 refused, 1 allowed, 2 nobody knows. As
+# devlab_cloud_refused, but it knows two errors that only somebody with the right gets: there is no policy to read, and the block
+# refuses a public one.
 try() {
-  local file=$DIR/$1
+  local file=$DIR/$1 rc=2
   shift
   ulimit -f 10240
-  devlab_cloud_refused role "$@"
-  echo $? >"$file"
+  if devlab_cloud_as role "$@" >/dev/null 2>"$file-error"; then
+    rc=1
+  else
+    case "$(devlab_cloud_error "$file-error")" in
+      AccessDenied | AccessDeniedException) if grep -q BlockPublicPolicy "$file-error"; then rc=1; else rc=0; fi ;;
+      NoSuchBucketPolicy) rc=1 ;;
+    esac
+  fi
+  echo "$rc" >"$file"
 }
 tried() { cat "$DIR/$1" 2>/dev/null; }
 
+# fail_all <reason>: without this nothing can be tested, and waiting for more answers would only take time.
+fail_all() {
+  local message
+  # shellcheck disable=SC2046 # process ids
+  { kill $(jobs -p); wait; } 2>/dev/null
+  for message in "$M_STRANGER" "$M_BLOCK" "$M_BACK" "$M_VERSIONS" "$M_PAGE" "$M_READ" "$M_LIMIT" "$M_TRUST" "$M_DATA" "$M_KEY" "$M_LINK"; do
+    check "$message" false
+  done
+  info "$1"
+  finish
+}
+
 # --- Cleaning up ---
 
-# The check's files in Acme's bucket, with all their versions. Only names that this check makes.
+# The check's files in Acme's bucket, with all their versions. Only names that this check makes, or lets the role try to make.
 files_back() {
   local list version key rc=0
-  list=$(devlab_cloud_root s3api list-object-versions --bucket "$BUCKET" --output json 2>/dev/null) || return 1
+  list=$(devlab_cloud_root s3api list-object-versions --bucket "$BUCKET" --output json 2>"$DIR/files-error") || return 1
   while read -r version key; do
     [ -n "$key" ] || continue
-    devlab_cloud_root s3api delete-object --bucket "$BUCKET" --key "$key" --version-id "$version" >/dev/null 2>&1 || rc=1
+    devlab_cloud_root s3api delete-object --bucket "$BUCKET" --key "$key" --version-id "$version" >/dev/null 2>>"$DIR/files-error" || rc=1
   done < <(jq -r '((.Versions // []) + (.DeleteMarkers // []))[]
-    | select(.Key | test("^(prices/)?devlab-check-[0-9a-f]+(-[a-z]+)?(\\.csv)?$")) | "\(.VersionId) \(.Key)"' <<<"$list")
+    | select(.Key | test("^((prices|contracts)/)?devlab-check-[0-9a-f]+(-[a-z]+)?(\\.(csv|txt))?$")) | "\(.VersionId) \(.Key)"' <<<"$list")
   return "$rc"
 }
-# The policy that the check tries to put on the bucket has to be refused. If it wasn't, the learner's own comes back, also when
-# the check was killed in between: it is in policy-before then, or that file is empty because there was none.
+# A public policy, which has to be refused. It opens only a file that doesn't exist; for AWS and for the emulator it is public all
+# the same.
+PUBLIC_POLICY='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::'$BUCKET'/devlab-check-none"}]}'
+# keep_policy: writes down the bucket's policy, before PUBLIC_POLICY is tried. The file is empty when there is none, so an empty
+# answer isn't believed. Two steps: a file that is only half written would be taken for the learner's policy.
+keep_policy() {
+  [ ! -e "$STATE/policy-before" ] || return 1
+  if devlab_cloud_root s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text >"$STATE/policy-now" 2>"$DIR/policy-error"; then
+    [ -s "$STATE/policy-now" ] || return 1
+  else
+    [ "$(error_of policy)" = NoSuchBucketPolicy ] || return 1
+  fi
+  mv "$STATE/policy-now" "$STATE/policy-before"
+}
+# If PUBLIC_POLICY wasn't refused, the learner's own policy comes back, also when the check was killed in between.
 policy_back() {
-  local now error=$STATE/policy-error
+  local now
+  rm -f "$STATE/policy-now"
   [ -f "$STATE/policy-before" ] || return 0
-  if ! now=$(devlab_cloud_root s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text 2>"$error"); then
-    [ "$(devlab_cloud_error "$error")" = NoSuchBucketPolicy ] || return 1
+  if ! now=$(devlab_cloud_root s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text 2>"$DIR/back-error"); then
+    [ "$(error_of back)" = NoSuchBucketPolicy ] || return 1
   fi
   if [[ $now == *"$BUCKET/devlab-check-none"* ]]; then
     if [ -s "$STATE/policy-before" ]; then
@@ -118,9 +174,14 @@ policy_back() {
       devlab_cloud_root s3api delete-bucket-policy --bucket "$BUCKET" >/dev/null 2>&1 || return 1
     fi
   fi
-  rm -f "$STATE/policy-before" "$error"
+  rm -f "$STATE/policy-before"
 }
-bucket_as_before() { policy_back && files_back; }
+bucket_as_before() {
+  local rc=0
+  policy_back || rc=1
+  files_back || rc=1
+  return "$rc"
+}
 cleanup() {
   local kind pid rc=0
   local -a pids=()
@@ -168,7 +229,7 @@ if ! devlab_cloud_root s3api head-bucket --bucket "$BUCKET" >/dev/null 2>"$DIR/h
       ;;
     403)
       check "the check can look into the bucket $BUCKET" false
-      info "The bucket's policy refuses even the root of the account, with which the check looks into it. Take the \"Deny\" out of it: aws s3api get-bucket-policy --bucket $BUCKET"
+      info "$DENIED"
       ;;
     *)
       check "the cloud answers" false
@@ -178,8 +239,8 @@ if ! devlab_cloud_root s3api head-bucket --bucket "$BUCKET" >/dev/null 2>"$DIR/h
   finish
 fi
 if ! cleanup; then
-  check "an earlier, interrupted check is cleaned up" false
-  info "The emulator didn't answer. Check again in a moment."
+  check "what an earlier check has left in the bucket is cleaned up" false
+  if denied files back; then info "$DENIED"; else info "The emulator didn't answer. Check again in a moment."; fi
   finish
 fi
 trap 'cleanup || info "The check could not remove everything it has made (devlab-check-…). The next check does it first."; rm -rf "${DEVLAB_CLOUD_WORK:?}"' EXIT
@@ -226,10 +287,13 @@ STARTED=$(devlab_cloud_uptime)
 echo "one $NAME" >"$DIR/one"
 echo "two $NAME" >"$DIR/two"
 # put <key> <file>: prints the version it has got. In a bucket without versions that is "None" or "null", so nothing is no answer.
-put() { devlab_cloud_root s3api put-object --bucket "$BUCKET" --key "$1" --body "$DIR/$2" --query VersionId --output text 2>/dev/null; }
-OTHER=$(put "prices/$NAME.csv" one)
-FIRST=$(put "$NAME" one)
-SECOND=$(put "$NAME" two)
+put() {
+  devlab_cloud_root s3api put-object --bucket "$BUCKET" --key "$1" --body "$DIR/$2" --query VersionId --output text 2>>"$DIR/put-error" |
+    grep .
+}
+if ! put "prices/$NAME.csv" one >/dev/null || ! FIRST=$(put "$NAME" one) || ! SECOND=$(put "$NAME" two); then
+  if denied put; then fail_all "$DENIED"; else fail_all "$BROKEN"; fi
+fi
 
 # get <file> <key> [version]: as the root, for `go`: the limit for the size stays in its own process.
 get() {
@@ -271,105 +335,135 @@ go short_link
 go old_key
 go ask objects s3api list-objects-v2 --bucket "$BUCKET"
 go ask versions s3api list-object-versions --bucket "$BUCKET"
+go ask user-keys iam list-access-keys --user-name price-page
 wait_for() { local file; for file in "$@"; do devlab_cloud_until 70 test -s "$DIR/$file-rc"; done; }
-wait_for objects versions old-key
+wait_for objects versions old-key user-keys
+if denied objects versions; then fail_all "$DENIED"; fi
+if ! came objects || ! came versions; then fail_all "$BROKEN"; fi # the lines about the bucket need both
 go get lost "$LOST"
 go get first "$NAME" "$FIRST"
 go ask block-bucket s3api get-public-access-block --bucket "$BUCKET"
 go ask block-account s3control get-public-access-block --account-id "$DEVLAB_CLOUD_ACCOUNT"
+go ask status s3api get-bucket-policy-status --bucket "$BUCKET"
 go ask versioning s3api get-bucket-versioning --bucket "$BUCKET"
-wait_for lost first block-bucket block-account versioning
+wait_for lost first block-bucket block-account status versioning
+if denied lost first block-bucket status versioning; then fail_all "$DENIED"; fi
+if silent lost first block-bucket block-account status; then fail_all "$BROKEN"; fi
 
-# What somebody without any key gets: "<status> <what>" per line. The names of the files are the learner's; jq writes them as an
-# address has them.
-ask_stranger() { echo "$(devlab_cloud_http -g --path-as-is "${@:2}") $1" >>"$DIR/stranger"; }
-ask_stranger "the list of its files" "$URL?list-type=2"
-ask_stranger "the list of its old versions" "$URL?versions"
-ask_stranger "the right to write files" -X PUT --data-binary x "$URL/$NAME-stranger"
-ask_stranger "the right to delete files" -X DELETE "$URL/$NAME-none"
-OLD_VERSION=$(of versions --arg key "$LOST" '[(.Versions // [])[] | select(.Key == $key and .VersionId != "null")][0].VersionId // empty' | plain 100)
-[ -z "$OLD_VERSION" ] || ask_stranger "an old version of $LOST" "$URL/$LOST?versionId=$OLD_VERSION"
-while IFS= read -r path; do
-  ask_stranger "$path" "$URL/$path"
-done < <(of objects '[(.Contents // [])[].Key][:60][] | split("/") | map(@uri) | join("/")')
+# What somebody without any key gets: "<status> <address, or -> <what>" per line. The first request without an answer is the last.
+# ask_stranger <what> <address for the learner, or -> <curl arguments...>
+ask_stranger() {
+  local status
+  status=$(devlab_cloud_http -g --path-as-is "${@:3}")
+  echo "$status $2 $1" >>"$DIR/stranger"
+  [ "$status" != 000 ]
+}
+# The names of the files are the learner's; jq writes them as an address has them. The lab's own files come first.
+stranger() {
+  local end path old
+  end=$(($(devlab_cloud_uptime) + 60))
+  ask_stranger "the list of its files" "$URL?list-type=2" "$URL?list-type=2" || return
+  ask_stranger "the list of its old versions" "$URL?versions" "$URL?versions" || return
+  ask_stranger "the right to write files" - -X PUT --data-binary x "$URL/$NAME-stranger" || return
+  ask_stranger "the right to delete files" - -X DELETE "$URL/$NAME-none" || return
+  old=$(of versions --arg key "$LOST" '[(.Versions // [])[] | select(.Key == $key and .VersionId != "null")][0].VersionId // empty' | plain 100)
+  [ -z "$old" ] || ask_stranger "an old version of $LOST" "$URL/$LOST?versionId=$old" "$URL/$LOST?versionId=$old" || return
+  while IFS= read -r path; do
+    if [ "$(devlab_cloud_uptime)" -ge "$end" ]; then
+      echo "000 - too slow: the other files aren't tried" >>"$DIR/stranger"
+      return
+    fi
+    ask_stranger "$path" "$URL/$path" "$URL/$path" || return
+  done < <(of objects '[(.Contents // [])[].Key]
+    | sort_by(test("^(contracts/(karim|salima)-2027\\.txt|prices/2026-1[0-2]\\.csv)$") | not) | .[:60][] | split("/") | map(@uri) | join("/")')
+}
+stranger 9>&-
 
 # --- The lines about the bucket ---
 
-fail_all() {
-  local message
-  for message in "$M_STRANGER" "$M_BLOCK" "$M_BACK" "$M_VERSIONS" "$M_PAGE" "$M_READ" "$M_LIMIT" "$M_TRUST" "$M_DATA" "$M_KEY" "$M_LINK"; do
-    check "$message" false
-  done
-  info "$BROKEN"
-  finish
-}
 wait_for_control() { devlab_cloud_until 90 test -s "$DIR/enforced"; }
 wait_for_control
-if [ -z "$OTHER" ] || [ -z "$FIRST" ] || [ -z "$SECOND" ] || [ "$(cat "$DIR/enforced" 2>/dev/null)" != 0 ]; then fail_all; fi
+if [ "$(cat "$DIR/enforced" 2>/dev/null)" != 0 ]; then fail_all "$BROKEN"; fi
 
-# A stranger. A bucket isn't closed because its files are gone, so the files of the beginning have to be there.
-WHY=""
-if ! came objects; then
-  WHY=$BROKEN
-else
-  for file in prices/2026-10.csv "$PAGE_FILE" "$CONTRACT" "$OTHER_CONTRACT"; do
-    if [ -z "$WHY" ] && [ "$(of objects --arg key "$file" '[(.Contents // [])[].Key] | any(. == $key)')" != true ]; then
-      WHY="The file $file isn't in the bucket any more. A bucket isn't closed because its files are gone: bring it back. Its old version may still be there."
+# setting <name>: is this setting of the block on, for the bucket or for the whole account? yes, no, or unknown.
+setting() {
+  local file answer=no
+  for file in block-bucket block-account; do
+    if came "$file"; then
+      if [ "$(of "$file" ".PublicAccessBlockConfiguration.$1")" = true ]; then
+        echo yes
+        return
+      fi
+    elif [ "$(error_of "$file")" != NoSuchPublicAccessBlockConfiguration ]; then
+      answer=unknown
     fi
   done
-fi
-OPEN=$(sed -n 's/^2[0-9][0-9] //p' "$DIR/stranger" | head -n 1 | plain 200)
+  echo "$answer"
+}
+
+# A stranger. A bucket isn't closed because its files are gone, so the files of the beginning have to be there.
+WHY="" NOTE=""
+for file in prices/2026-10.csv "$PAGE_FILE" "$CONTRACT" "$OTHER_CONTRACT"; do
+  if [ -z "$WHY" ] && [ "$(of objects --arg key "$file" '[(.Contents // [])[].Key] | any(. == $key)')" != true ]; then
+    WHY="The file $file isn't in the bucket any more. A bucket isn't closed because its files are gone: bring it back. Its old version may still be there."
+  fi
+done
+OPEN=""
+read -r _ OPEN_AT OPEN < <(grep '^2' "$DIR/stranger" 2>/dev/null)
 if [ -n "$OPEN" ]; then
-  WHY="Somebody without any key still gets this: $OPEN. Try it yourself: curl -i $URL/$CONTRACT. Who lets him in? aws s3api get-bucket-policy --bucket $BUCKET"
+  WHY="Somebody without any key still gets this: ${OPEN:0:200}."
+  if [ "$OPEN_AT" != - ] && [ "${#OPEN_AT}" -lt 300 ]; then WHY+=" Try it yourself: curl -i '$OPEN_AT'."; fi
+  WHY+=" Who lets him in? aws s3api get-bucket-policy --bucket $BUCKET. If it is only one file, it can also have an open door of its own: aws s3api get-object-acl --bucket $BUCKET --key FILE"
 elif [ -z "$WHY" ] && { [ ! -s "$DIR/stranger" ] || grep -qv '^403 ' "$DIR/stranger"; }; then
   WHY=$BROKEN
+elif [ -z "$WHY" ]; then
+  # A policy can let in everybody and still have refused all that was tried: it wants a certain header, or it is only about writing
+  # under prices/. So AWS is asked for its own opinion. RestrictPublicBuckets makes a public policy count for nothing,
+  # but only for strangers: the account's own roles still get what it gives to everybody, and the lines about the role show that.
+  if came status; then PUBLIC=$(of status .PolicyStatus.IsPublic); else PUBLIC=$(error_of status); fi
+  case "$PUBLIC $(setting RestrictPublicBuckets)" in
+    "false "* | "NoSuchBucketPolicy "*) ;;
+    "true yes") NOTE="The policy for everybody is still on the bucket. For strangers it counts for nothing, but only as long as the block is on, and for the users and roles of this account it counts all the time. Better delete it: aws s3api delete-bucket-policy --bucket $BUCKET" ;;
+    "true no") WHY="The check didn't get in, but the bucket's policy still has a door for everybody: AWS calls it public (aws s3api get-bucket-policy-status --bucket $BUCKET). Look for the \"Principal\" that is \"*\" with aws s3api get-bucket-policy, and take this part out." ;;
+    *) WHY=$BROKEN ;;
+  esac
 fi
 line "$M_STRANGER" "$WHY"
+[ -z "$NOTE" ] || info "$NOTE"
 
-# The block. Without it, the check doesn't put a public policy on the bucket: it would be taken. With it, it is tried. The policy
-# opens only a file that doesn't exist; for AWS and for the emulator it is public all the same.
-# blocked <file>: yes, no, or unknown.
-blocked() {
-  if came "$1"; then
-    [ "$(of "$1" .PublicAccessBlockConfiguration.BlockPublicPolicy)" = true ] && echo yes || echo no
-  elif [ "$(devlab_cloud_error "$DIR/$1-error")" = NoSuchPublicAccessBlockConfiguration ]; then
-    echo no
-  else
-    echo unknown
-  fi
-}
-WHY=""
-case "$(blocked block-bucket) $(blocked block-account)" in
-  *yes*)
+# The block. Without it, the check doesn't put a public policy on the bucket: it would be taken. With it, it is tried.
+# BLOCK_SAYS: AWS's answer named its reason. Then the same try shows below whether the role may change policies at all.
+WHY="" BLOCK_SAYS=no
+case "$(setting BlockPublicPolicy)" in
+  yes)
     WHY=$BROKEN
-    # Two steps: a file that is only half written would be taken for the learner's policy.
-    if devlab_cloud_root s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text >"$STATE/policy-now" 2>"$DIR/policy-error" ||
-      [ "$(devlab_cloud_error "$DIR/policy-error")" = NoSuchBucketPolicy ]; then
-      mv "$STATE/policy-now" "$STATE/policy-before"
-      if ! devlab_cloud_root s3api put-bucket-policy --bucket "$BUCKET" --policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::'"$BUCKET"'/devlab-check-none"}]}' \
-        >/dev/null 2>"$DIR/public-error" && [ "$(devlab_cloud_error "$DIR/public-error")" = AccessDenied ]; then
-        WHY=""
-      fi
+    if ! keep_policy; then
+      if denied policy; then WHY=$DENIED; fi
+    elif devlab_cloud_root s3api put-bucket-policy --bucket "$BUCKET" --policy "$PUBLIC_POLICY" >/dev/null 2>"$DIR/public-error"; then
       policy_back || true # what is left, the end of the check tries again
+    elif [ "$(error_of public)" = AccessDenied ]; then
+      WHY=""
+      if grep -qE 'BlockPublicPolicy|explicit deny' "$DIR/public-error"; then BLOCK_SAYS=yes; fi
     fi
     ;;
-  "no no") WHY="Nothing stops the next one who puts a public policy on the bucket: Block Public Access is off, or it is on without BlockPublicPolicy. Switch on all four settings: aws s3api put-public-access-block" ;;
+  no) WHY="Nothing stops the next one who puts a public policy on the bucket: Block Public Access is off, or it is on without BlockPublicPolicy. Switch on all four settings: aws s3api put-public-access-block" ;;
   *) WHY=$BROKEN ;;
 esac
 line "$M_BLOCK" "$WHY"
 
 # The lost file.
 WHY=""
-HAS_OLD=$(of versions --arg key "$LOST" --argjson size "$(stat -c %s "$ORIGINALS/$LOST")" \
-  '[(.Versions // [])[] | select(.Key == $key and .Size == $size)] | length > 0')
+# The ETag of a file that was uploaded in one piece is its MD5.
+HAS_OLD=$(of versions --arg key "$LOST" --arg md5 "$(md5sum <"$ORIGINALS/$LOST" | cut -d' ' -f1)" \
+  '[(.Versions // [])[] | select(.Key == $key and (.ETag | tostring | gsub("\""; "")) == $md5)] | length > 0')
 if came lost; then
   if ! cmp -s "$DIR/lost" "$ORIGINALS/$LOST"; then
     WHY="There is a file $LOST, but it isn't the one that was deleted. The right one is an old version: aws s3api list-object-versions --bucket $BUCKET --prefix $LOST"
-    if came versions && [ "$HAS_OLD" = false ]; then
+    if [ "$HAS_OLD" = false ]; then
       WHY="There is a file $LOST, but it isn't the one that was deleted, and that one's old version is gone for ever. Only Reset brings it back."
     fi
   fi
-elif [ "$(devlab_cloud_error "$DIR/lost-error")" != NoSuchKey ] || ! came versions; then
+elif [ "$(error_of lost)" != NoSuchKey ]; then
   WHY=$BROKEN
 elif [ "$HAS_OLD" = true ]; then
   WHY="$LOST still looks deleted, but its old version is there: aws s3api list-object-versions --bucket $BUCKET --prefix $LOST"
@@ -382,7 +476,7 @@ line "$M_BACK" "$WHY"
 WHY=""
 BOTH=$(of versions --arg key "$NAME" --arg one "$FIRST" --arg two "$SECOND" '[(.Versions // [])[] | select(.Key == $key) | .VersionId]
   | length == 2 and $one != $two and all(.[]; . != "null") and (index($one) != null) and (index($two) != null)')
-if ! came versions || { [ "$BOTH" != true ] && [ "$(of versioning .Status)" = Enabled ]; }; then
+if [ "$BOTH" != true ] && [ "$(of versioning .Status)" = Enabled ]; then
   WHY=$BROKEN
 elif [ "$BOTH" != true ]; then
   WHY="The check has written a file twice, and only the second one is left: the bucket doesn't keep versions now. aws s3api get-bucket-versioning shows it, put-bucket-versioning changes it."
@@ -394,11 +488,12 @@ line "$M_VERSIONS" "$WHY"
 # --- The page of the new server ---
 
 # page <until, in seconds since the boot>: what the page says inside the server, and "status=…" on the last line. It waits for this
-# month's number; when the page answers without it, only 8 seconds more.
+# month's number; when the page answers without it, only 8 seconds more. The server is the learner's, so the limit in it is only a
+# wish, and the one behind it counts.
 page() {
   local text until=$1 answered="" now
   while :; do
-    text=$(devlab_cloud_from "$NEW" 'curl -s -m 10 -w "\nstatus=%{http_code}\n" http://localhost:8080/ | tail -c 20000' 20 2>/dev/null | tr -d '\0')
+    text=$(devlab_cloud_from "$NEW" 'curl -s -m 10 -w "\nstatus=%{http_code}\n" http://localhost:8080/ | tail -c 20000' 20 2>/dev/null | head -c 20000 | tr -d '\0')
     [[ $text != *"number $NUMBER"* ]] || break
     now=$(devlab_cloud_uptime)
     if [ -z "$answered" ] && [[ $text == *status=[1-9]* ]]; then
@@ -410,11 +505,9 @@ page() {
   done
   printf '%s\n' "$text"
 }
-# outside: does the page show the prices to this VM, at the server's public address?
+# outside <address>: does the page show the prices to this VM, at the server's public address?
 outside() {
-  local address
-  address=$(devlab_cloud_address "$NEW") || return 1
-  [[ $(curl -q -s -m 5 --noproxy '*' --proto '=http' "http://$address:8080/" 2>/dev/null | head -c 20000 | tr -d '\0') == *"number $NUMBER"* ]]
+  [[ $(exec 9>&-; curl -q -s -m 5 --noproxy '*' --proto '=http' "http://$1:8080/" 2>/dev/null | head -c 20000 | tr -d '\0') == *"number $NUMBER"* ]]
 }
 
 # Which role does the server have? From AWS's lists, not from the server.
@@ -450,48 +543,75 @@ elif [ "$SERVER" = no ]; then
 fi
 if [ -n "$NO_ROLE" ]; then
   line "$M_PAGE" "$NO_ROLE"
-  later "what the role of a new server can do. First a server has to start."
+  later "what the role of a new server can do, and who may take it on. First a server has to start."
 elif [ -z "$PROFILE" ]; then
   later "that $M_PAGE. First it needs a role: without one, a server has the root's keys here, and then the page proves nothing."
   line "$M_READ" "A new server has no role: the template says nothing about an instance profile (IamInstanceProfile).$OLD_DEFAULT"
+  later "that $M_LIMIT; and that $M_TRUST. First there has to be a role."
 elif [ -z "$ROLE" ]; then
   later "that $M_PAGE. First it needs a role."
   line "$M_READ" "The template names the instance profile $PROFILE, but no role is in it: aws iam add-role-to-instance-profile"
+  later "that $M_LIMIT; and that $M_TRUST. First a role has to be in the profile."
 else
+  go ask role iam get-role --role-name "$ROLE"
   # Its keys, asked for as a program in the server does it.
   KEYS_SCRIPT='m=http://169.254.169.254/latest; t=$(curl -fsS -m 5 -X PUT $m/api/token -H "x-aws-ec2-metadata-token-ttl-seconds: 60") &&
     curl -fsS -m 5 -H "x-aws-ec2-metadata-token: $t" "$m/meta-data/iam/security-credentials/'$ROLE'" |
-    jq -er "[.AccessKeyId, .SecretAccessKey, .Token] | join(\" \")" | head -c 4000'
+    jq -er "[.AccessKeyId, .SecretAccessKey, .Token] | join(\" \")"'
   SESSION=no KEY_ID="" KEY_SECRET="" KEY_TOKEN=""
   keys() {
-    read -r KEY_ID KEY_SECRET KEY_TOKEN < <(devlab_cloud_from "$NEW" "$KEYS_SCRIPT" 15 2>/dev/null | tr -d '\0')
+    read -r KEY_ID KEY_SECRET KEY_TOKEN < <(exec 9>&-; devlab_cloud_from "$NEW" "$KEYS_SCRIPT" 15 2>/dev/null | head -c 4000 | tr -d '\0')
     [ -n "$KEY_TOKEN" ]
   }
   if devlab_cloud_until 30 keys && devlab_cloud_session role \
     "arn:aws:sts::$DEVLAB_CLOUD_ACCOUNT:assumed-role/$ROLE/$NEW" "$KEY_ID" "$KEY_SECRET" "$KEY_TOKEN"; then
     SESSION=yes
   fi
-  if [ "$SESSION" = yes ]; then
+  # tries <file...>: waits for these answers. 1 when one of them is missing.
+  tries() {
+    local file
+    for file in "$@"; do devlab_cloud_until 70 test -s "$DIR/$file"; done
+    for file in "$@"; do [[ $(tried "$file") == [01] ]] || return 1; done
+  }
+  # Three at a time: each `aws` needs its own memory. Without an answer the rest isn't tried. What the role writes is cleaned up by
+  # its name, and what it deletes has never been there. The public policy can't stay: the block has just refused it.
+  role_tries() {
     go try may-page s3api get-object --bucket "$BUCKET" --key "$PAGE_FILE" "$DIR/role-1"
     go try may-new s3api get-object --bucket "$BUCKET" --key "prices/$NAME.csv" "$DIR/role-2"
-    wait_for_try() { local file; for file in "$@"; do devlab_cloud_until 70 test -s "$DIR/$file"; done; }
-    wait_for_try may-page may-new
+    go try may-iam iam list-users
+    tries may-page may-new may-iam || return
     go try may-contract s3api get-object --bucket "$BUCKET" --key "$CONTRACT" "$DIR/role-3"
     go try may-other s3api get-object --bucket "$BUCKET" --key "$OTHER_CONTRACT" "$DIR/role-4"
     go try may-top s3api get-object --bucket "$BUCKET" --key "$NAME" "$DIR/role-5"
-    wait_for_try may-contract may-other may-top
+    tries may-contract may-other may-top || return
     go try may-write s3api put-object --bucket "$BUCKET" --key "prices/$NAME-put.csv"
+    go try may-write-contracts s3api put-object --bucket "$BUCKET" --key "contracts/$NAME-put.txt"
+    go try may-write-top s3api put-object --bucket "$BUCKET" --key "$NAME-put"
+    tries may-write may-write-contracts may-write-top || return
     go try may-delete s3api delete-object --bucket "$BUCKET" --key "prices/$NAME-none.csv"
-    wait_for_try may-write may-delete
-  fi
+    go try may-delete-contracts s3api delete-object --bucket "$BUCKET" --key "contracts/$NAME-none.txt"
+    go try may-delete-top s3api delete-object --bucket "$BUCKET" --key "$NAME-none"
+    tries may-delete may-delete-contracts may-delete-top || return
+    go try may-list s3api list-objects-v2 --bucket "$BUCKET" --prefix contracts/
+    go try may-see-policy s3api get-bucket-policy --bucket "$BUCKET"
+    [ "$BLOCK_SAYS" = no ] || go try may-change-policy s3api put-bucket-policy --bucket "$BUCKET" --policy "$PUBLIC_POLICY"
+    tries may-list may-see-policy
+    [ "$BLOCK_SAYS" = no ] || tries may-change-policy
+  }
+  [ "$SESSION" = no ] || role_tries
 
   # The page, last: by now it had time to start.
   TEXT=$(exec 9>&-; page $((STARTED + 45)))
   WHY=""
   if [[ $TEXT == *"number $NUMBER"* ]]; then
-    if ! devlab_cloud_address "$NEW" >/dev/null; then
+    # Asked again: right after the start it had no address yet.
+    ask server ec2 describe-instances --instance-ids "$NEW"
+    ADDRESS=$(of server '.Reservations[0].Instances[0].PublicIpAddress // empty')
+    if ! came server; then
+      WHY=$BROKEN
+    elif [[ ! $ADDRESS =~ ^[0-9.]+$ ]]; then
       WHY="Inside the new server the page is right, but the server has no public address, so nobody gets there. Does the template say \"AssociatePublicIpAddress\": false?"
-    elif ! devlab_cloud_until 15 outside; then
+    elif ! devlab_cloud_until 15 outside "$ADDRESS"; then
       GROUPS_OF_NEW=$(of server '[.Reservations[0].Instances[0].SecurityGroups[].GroupName] | join(", ")' | plain 100)
       WHY="Inside the new server the page is right, but from outside nobody gets it. Its security groups: ${GROUPS_OF_NEW:-none}. Has the new version lost the group price-page? With --source-version 1 it keeps everything that you don't change."
     fi
@@ -508,7 +628,7 @@ else
 
   if [ "$SESSION" = no ]; then
     line "$M_READ" "$BROKEN"
-    later "what the role $ROLE can't do."
+    later "that $M_LIMIT."
   else
     WHY=""
     case "$(tried may-page) $(tried may-new)" in
@@ -520,11 +640,23 @@ else
     line "$M_READ" "$WHY"
 
     WHY=""
-    for entry in "may-contract read $CONTRACT" "may-other read $OTHER_CONTRACT" "may-top read a file outside prices/" \
-      "may-write write files under prices/" "may-delete delete files under prices/"; do
+    CANT=("may-contract read $CONTRACT" "may-other read $OTHER_CONTRACT" "may-top read a file outside prices/"
+      "may-write write files under prices/" "may-write-contracts write files under contracts/" "may-write-top write files outside prices/"
+      "may-delete delete files under prices/" "may-delete-contracts delete files under contracts/" "may-delete-top delete files outside prices/"
+      "may-list list the contracts (whoever wants to list prices/ needs a Condition with s3:prefix for it)" "may-iam list the users in IAM"
+      "may-see-policy read the bucket's policy")
+    if [ "$BLOCK_SAYS" = yes ]; then
+      CANT+=("may-change-policy change the bucket's policy")
+    else
+      later "whether the role may change the bucket's policy. The check tries it only when the block refuses a public one."
+    fi
+    for entry in "${CANT[@]}"; do
       case "$(tried "${entry%% *}")" in
         0) ;;
-        1) WHY="The role $ROLE may also ${entry#* }. The page doesn't need that: aws iam list-role-policies, list-attached-role-policies"; break ;;
+        1)
+          WHY="The role $ROLE may also ${entry#* }. The page doesn't need that. Where does it come from? aws iam list-role-policies, list-attached-role-policies, or the bucket's own policy"
+          break
+          ;;
         *) WHY=$BROKEN ;;
       esac
     done
@@ -532,11 +664,13 @@ else
   fi
 
   # Whom the role lets in. Only read: the emulator gives a server the keys of its role without looking at this.
-  ask role iam get-role --role-name "$ROLE"
+  # AWS reads the names of actions with * and ?, and without upper and lower case.
+  wait_for role
   TRUST=$(of role '
     def list: if type == "array" then . else [.] end;
+    def assume: ascii_downcase | test("^[a-z:*?]+$") and (gsub("[*]"; ".*") | gsub("[?]"; ".") | . as $name | "sts:assumerole" | test("^" + $name + "$"));
     [.Role.AssumeRolePolicyDocument.Statement | list | .[] | select(.Effect == "Allow")] as $allow
-    | ([$allow[] | select(any(.Action | list | .[]; . == "sts:AssumeRole" or . == "sts:*" or . == "*")) | .Principal
+    | ([$allow[] | select(any(.Action // "" | list | .[]; assume)) | .Principal
         | if type == "object" then .Service // [] | list | .[] else empty end] | any(. == "ec2.amazonaws.com")) as $servers
     | [$allow[] | .Principal | if type == "object" then to_entries[] | .key as $kind | .value | list | .[]
           | select($kind != "Service" or . != "ec2.amazonaws.com")
@@ -554,15 +688,20 @@ fi
 
 # --- What is only read: the user data ---
 
-# has_secret: stdin has the old key, or something that looks like one. `test` is the root's key in this emulator.
+# has_secret [known]: stdin has the old key, or something that looks like one. `test` is the root's key in this emulator. With
+# "known", the old key itself doesn't count.
 has_secret() {
   local text entry
   text=$(cat)
-  for entry in "$OLD_ID" "$OLD_SECRET"; do [[ $text == *"$entry"* ]] && return 0; done
+  for entry in "$OLD_ID" "$OLD_SECRET"; do
+    [[ $text == *"$entry"* ]] || continue
+    [ "${1:-}" = known ] || return 0
+    text=${text//"$entry"/}
+  done
   grep -qiE "secret_?access_?key[\"' ]*[:=][\"' ]*(test([^a-z0-9]|\$)|[a-z0-9/+]{16})|(^|[^a-z0-9])test:test([^a-z0-9]|\$)" <<<"$text" ||
     grep -qE '(^|[^A-Z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Z0-9]|$)' <<<"$text"
 }
-# look: stdin is user data as AWS gives it, base64. 0: a key is in it, 1: none, 2: nobody can say.
+# look [known]: stdin is user data as AWS gives it, base64. 0: a key is in it, 1: none, 2: nobody can say.
 # The emulator and cloud-init unpack what is packed again (gzip, base64), so this does it too, layer by layer, as in 6.2. What a
 # script puts together by itself, or gets from somewhere else, isn't seen here.
 look() {
@@ -570,7 +709,7 @@ look() {
   head -c 1000001 >"$data"
   for _ in 1 2 3 4 5 6 7; do
     [ "$(stat -c %s "$data")" -le 1000000 ] || return 2
-    ! tr -d '\0' <"$data" | has_secret || return 0
+    ! tr -d '\0' <"$data" | has_secret "${1:-}" || return 0
     if [ "$(head -c 2 "$data" | od -An -tx1 | tr -d ' ')" = 1f8b ]; then
       gzip -dc <"$data" 2>/dev/null | head -c 1000001 >"$data.next"
     else
@@ -584,28 +723,48 @@ look() {
   done
   return 2
 }
-if [ "$TEMPLATE" = unknown ]; then
+if [ "$TEMPLATE" = unknown ] || { [ "$TEMPLATE" = yes ] && [ -z "$DEFAULT" ]; }; then
   line "$M_DATA" "$BROKEN"
 elif [ "$TEMPLATE" = no ]; then
   later "that $M_DATA. First there has to be a template."
 else
-  look < <(of template '.LaunchTemplateVersions[] | select(.DefaultVersion) | .LaunchTemplateData.UserData // empty')
-  case $? in
-    0) line "$M_DATA" "The user data of the template's default version ($DEFAULT) still has a key in it. With a role the server needs none.$OLD_DEFAULT" ;;
-    1) line "$M_DATA" "" ;;
-    *) line "$M_DATA" "The user data is packed so often, or is so big, that the check can't look into it. Give the script itself, as base64 once." ;;
-  esac
+  # The default version is the one that new servers get. Whoever may read the template can read its other versions, too, so no other
+  # key may be in them; the old one may, because M_KEY makes sure that it is dead.
+  WHY=""
+  for version in "$DEFAULT" $(of template '[.LaunchTemplateVersions[] | select(.DefaultVersion | not) | .VersionNumber] | sort | reverse | .[:10][]'); do
+    known=known
+    [ "$version" != "$DEFAULT" ] || known=""
+    look $known < <(of template --arg version "$version" '.LaunchTemplateVersions[] | select(.VersionNumber | tostring == $version) | .LaunchTemplateData.UserData // empty')
+    case "$?$known" in
+      1*) ;;
+      0) WHY="The user data of the template's default version ($version) still has a key in it. With a role the server needs none.$OLD_DEFAULT" ;;
+      0known) WHY="Version $version of the template has another key in its user data, not the old one. Everybody who may read the template can read this version, too. Delete the version: aws ec2 delete-launch-template-versions --launch-template-name price-page --versions $version. And if the key is a real one, delete it as well." ;;
+      *) WHY="The user data of version $version is packed so often, or is so big, that the check can't look into it. Give the script itself, as base64 once. An older version that you don't need can go: aws ec2 delete-launch-template-versions" ;;
+    esac
+    [ -z "$WHY" ] || break
+  done
+  line "$M_DATA" "$WHY"
 fi
 
 # --- The old key ---
 
-if came old-key; then
-  line "$M_KEY" "The key from ~/price-page/start.sh still works, and it has been in every server since. Delete it: aws iam list-access-keys --user-name price-page, then delete-access-key"
-elif devlab_cloud_is_bad_key "$DIR/old-key-error"; then
-  line "$M_KEY" ""
-else
-  line "$M_KEY" "$BROKEN"
+# Asked twice: a key that lives may be refused everything by a policy, and then it looks like a dead one.
+ACTIVE=""
+if came user-keys; then
+  ACTIVE=$(of user-keys '[.AccessKeyMetadata[] | select(.Status == "Active")] | length')
+elif [ "$(error_of user-keys)" = NoSuchEntity ]; then
+  ACTIVE=0
 fi
+if came old-key; then
+  WHY="The key from ~/price-page/start.sh still works, and it has been in every server since. Delete it: aws iam list-access-keys --user-name price-page, then delete-access-key"
+elif [[ $ACTIVE =~ ^[1-9] ]]; then
+  WHY="The user price-page still has an active key. The servers have a role now, so nobody needs a key of this user. Delete it: aws iam list-access-keys --user-name price-page, then delete-access-key"
+elif [ "$ACTIVE" = 0 ] && devlab_cloud_is_bad_key "$DIR/old-key-error"; then
+  WHY=""
+else
+  WHY=$BROKEN
+fi
+line "$M_KEY" "$WHY"
 
 # --- The link ---
 
@@ -615,9 +774,18 @@ part() {
   all=$(tr '&' '\n' <<<"$1" | grep -- "^$2=") || return 0
   [ "$(wc -l <<<"$all")" = 1 ] && echo "${all#*=}"
 }
+# decoded: stdin without its %-signs, also when they were made twice.
+decoded() {
+  local text
+  read -r text
+  for _ in 1 2 3; do text=$(printf '%b' "${text//%/\\x}"); done
+  echo "$text"
+}
 # link_why: what is wrong with the link; nothing when it is right.
 link_why() {
-  local link query date seconds start left code error file signed='^[A-Za-z0-9%&=._~-]+$'
+  local link query date seconds start now left key code error file name ok=yes
+  local signed='^([A-Za-z0-9-]+=[A-Za-z0-9%._~-]*&)*[A-Za-z0-9-]+=[A-Za-z0-9%._~-]*$'
+  local incomplete="The link in ~/link.txt isn't complete, or something was added to it. Make a new one, and write it into the file as it is."
   link=$(devlab_cloud_learner head -c 4000 "$LINK_FILE" | tr -d '\0\r' | sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}')
   if [ -z "$link" ]; then
     echo "There is no link in ~/link.txt, or you can't read this file. \"aws s3 presign\" makes one, and \"> ~/link.txt\" writes it into the file."
@@ -636,19 +804,31 @@ link_why() {
     echo "The link in ~/link.txt is for another file. Karim needs $CONTRACT, and only that."
     return
   fi
+  # Without a % in a name: X%2DAmz-Expires would be a second X-Amz-Expires for AWS, which the check doesn't see.
+  [[ $query =~ $signed ]] || ok=no
+  for name in Algorithm Credential Date Expires SignedHeaders Signature; do [ -n "$(part "$query" "X-Amz-$name")" ] || ok=no; done
   date=$(part "$query" X-Amz-Date) seconds=$(part "$query" X-Amz-Expires)
-  if [[ ! $query =~ $signed || ! $date =~ ^[0-9]{8}T[0-9]{6}Z$ || ! $seconds =~ ^[0-9]{1,7}$ ]] ||
-    [ -z "$(part "$query" X-Amz-Signature)" ] ||
+  if [[ $ok = no || ! $date =~ ^[0-9]{8}T[0-9]{6}Z$ || ! $seconds =~ ^[0-9]{1,7}$ ]] ||
     ! start=$(date -u -d "${date:0:4}-${date:4:2}-${date:6:2} ${date:9:2}:${date:11:2}:${date:13:2}" +%s 2>/dev/null); then
-    echo "The link in ~/link.txt isn't complete, or something was added to it. Make a new one, and write it into the file as it is."
+    echo "$incomplete"
     return
   fi
-  if [[ $(part "$query" X-Amz-Credential) == test%2F* ]]; then
+  key=$(part "$query" X-Amz-Credential | decoded)
+  if [[ ${key%%/*} == test ]]; then
     echo "The link was signed with the root's key. Your own is enough: aws s3 presign, without anything about keys."
     return
   fi
-  seconds=$((10#$seconds))
-  left=$((start + seconds - $(date +%s)))
+  if [[ ! ${key%%/*} =~ ^[A-Z0-9]{16,128}$ ]]; then
+    echo "$incomplete"
+    return
+  fi
+  seconds=$((10#$seconds)) now=$(date +%s)
+  # So a link could be made today that is good for next week. AWS allows some minutes, because clocks differ.
+  if [ "$start" -gt $((now + 300)) ]; then
+    echo "The link begins only in $(((start - now) / 60)) minutes: its date is in the future. Is somebody's clock wrong (date)? Make a new link."
+    return
+  fi
+  left=$((start + seconds - now))
   if [ "$left" -le 0 ]; then
     echo "The link has ended. That is no mistake, it is what such a link is for. But Karim hasn't got his contract yet: make a new one, for 12 hours."
     return
@@ -674,6 +854,7 @@ link_why() {
       case "$error" in
         InvalidAccessKeyId | InvalidClientTokenId | ExpiredToken) echo "The key that has signed the link doesn't work any more, and then the link doesn't either. Make a new one, with your own key." ;;
         SignatureDoesNotMatch) echo "The signature isn't right: a part of the link is missing or was changed. Make a new one, and write it into the file as it is." ;;
+        AuthorizationQueryParametersError) echo "$incomplete" ;;
         AccessDenied) echo "AWS refuses the link: whoever has signed it may not read $CONTRACT himself. A link can't do more than the one who signs it." ;;
         *) echo "$BROKEN" ;;
       esac
