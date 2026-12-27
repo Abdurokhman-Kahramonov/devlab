@@ -1,0 +1,14 @@
+#cloud-config
+# Module 6 VM (cloud, D83): Docker Engine, the emulators of AWS and Google Cloud (Floci, floci-gcp; D81,
+# D82) with the images they start, one machine image of our own (D85), the AWS CLI, OpenTofu with the
+# providers `aws` and `google` (D84), and a resolver that keeps the real clouds out (D91): all part of
+# the `clean` snapshot, not running. Merged after base-cloud-init.yaml; runcmd runs after the base
+# packages, and Start waits for it. Any failed step fails cloud-init, so a VM never silently lacks a
+# part. HOME: cloud-init's runcmd may not set it (docker, aws).
+runcmd:
+  - - bash
+    - -c
+    - >-
+      export HOME=/root &&
+      source /opt/devlab/lib/cloud.sh &&
+      devlab_cloud_provision
