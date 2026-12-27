@@ -61,6 +61,20 @@ public final class DefaultLabEngine implements LabEngine {
   static final Duration MARKER_TIMEOUT = Duration.ofSeconds(60);
   static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(30);
 
+  /**
+   * A slow first boot (D93): asked every 15 seconds, for about 90 minutes; given up after about 2
+   * minutes without an answer. Counted and not timed: a computer may sleep meanwhile.
+   */
+  static final int FIRST_BOOT_QUESTIONS = 360;
+
+  static final int FIRST_BOOT_NO_ANSWERS = 8;
+
+  /** After so many questions without news (5 minutes), a line says that it goes on. */
+  static final int FIRST_BOOT_QUIET = 20;
+
+  /** Not final: tests don't wait. */
+  Duration firstBootPause = Duration.ofSeconds(15);
+
   /** Extra time for the SSH call on top of the in-VM {@code timeout} command. */
   static final Duration GRACE = Duration.ofSeconds(20);
 
@@ -488,8 +502,9 @@ public final class DefaultLabEngine implements LabEngine {
   static String firstStart(String vm) {
     return "First start of "
         + vm
-        + ": it installs software and may download a lot, so this can take several minutes on a"
-        + " slow connection. Next starts are fast.";
+        + ": it installs software and may download a lot. This takes some minutes, on a slow"
+        + " connection an hour or more. Leave devlab open and your computer awake. Next starts are"
+        + " fast.";
   }
 
   private void createVm(String name, LogSink log) {
@@ -500,8 +515,10 @@ public final class DefaultLabEngine implements LabEngine {
       d.vms().launch(d.vmCatalog().spec(name, d.userProfile().get()), cloudInit, log);
     } catch (VmException e) {
       // Multipass waits for cloud-init itself and may run out of time: then there is a VM to ask.
-      showFirstBootLog(name, log);
-      throw e;
+      if (!waitForSlowFirstBoot(name, log)) {
+        showFirstBootLog(name, log);
+        throw e;
+      }
     }
     d.hostKeys().forget(name);
     log.line("Waiting for " + name + " to finish its first-boot setup (cloud-init)...");
@@ -522,6 +539,109 @@ public final class DefaultLabEngine implements LabEngine {
             "Snapshots are not available with this VM driver; Reset will recreate VMs instead (slower).");
       }
       d.vms().start(name, log);
+    }
+  }
+
+  /** What cloud-init says, and what the VM's scripts have said about their downloads so far. */
+  private static final String FIRST_BOOT_PROGRESS =
+      "cloud-init status 2>/dev/null;"
+          + " grep -E '^(Downloading|devlab:) ' /var/log/cloud-init-output.log 2>/dev/null";
+
+  /**
+   * Multipass stops waiting for a first boot after 30 minutes, but on a slow connection the VM may
+   * still be downloading. If the job failed now, the next Start would delete the VM and download
+   * everything again, and that never ends. So devlab asks the VM itself, and shows its progress
+   * (D93). Many short questions instead of one long command: a connection that breaks or a computer
+   * that sleeps for a while doesn't matter.
+   *
+   * @return whether the first boot is or was at work, so that its own result counts; false when
+   *     there is nothing to wait for, and the launch has failed
+   */
+  private boolean waitForSlowFirstBoot(String name, LogSink log) {
+    if (!mayBeBooting(name)) {
+      return false;
+    }
+    log.line("Multipass has stopped waiting. Asking " + name + " itself...");
+    d.hostKeys().forget(name);
+    boolean atWork = false;
+    int shown = 0;
+    int quiet = 0;
+    int noAnswer = 0;
+    for (int i = 0; i < FIRST_BOOT_QUESTIONS && noAnswer < FIRST_BOOT_NO_ANSWERS; i++) {
+      if (i > 0 && !sleep(firstBootPause)) {
+        return atWork;
+      }
+      List<String> answer = askFirstBoot(name);
+      if (answer.isEmpty()) {
+        noAnswer++;
+        continue;
+      }
+      noAnswer = 0;
+      boolean done = answer.getFirst().equals("status: done");
+      if (!done && !answer.getFirst().equals("status: running")) {
+        return atWork; // e.g. "status: error"
+      }
+      if (!atWork) {
+        atWork = true;
+        log.line("The first boot of " + name + " goes on. That's all right: devlab waits for it.");
+      }
+      // The first line is the status.
+      List<String> news = answer.subList(Math.min(shown + 1, answer.size()), answer.size());
+      news.forEach(log.prefixed("  ")::line);
+      shown += news.size();
+      if (done) {
+        return true;
+      }
+      quiet = news.isEmpty() ? quiet + 1 : 0;
+      if (quiet == FIRST_BOOT_QUIET) {
+        quiet = 0;
+        log.line("  still at work...");
+      }
+    }
+    return atWork;
+  }
+
+  /** Whether there is a VM to ask. Multipass gets three tries: it may be busy at this moment. */
+  private boolean mayBeBooting(String name) {
+    for (int i = 0; i < 3 && (i == 0 || sleep(firstBootPause)); i++) {
+      try {
+        Optional<VmState> state = d.vms().status(name).map(VmStatus::state);
+        if (state.isEmpty()) {
+          return false;
+        }
+        if (state.get() == VmState.RUNNING || state.get() == VmState.STARTING) {
+          return true;
+        }
+      } catch (RuntimeException e) {
+        // As above: must not hide why the launch failed.
+        LOG.log(System.Logger.Level.WARNING, "Could not get the state of VM " + name, e);
+      }
+    }
+    return false;
+  }
+
+  /** The status first, then the lines about downloads; empty when the VM doesn't answer. */
+  private List<String> askFirstBoot(String name) {
+    try {
+      return d.remote()
+          .exec(name, FIRST_BOOT_PROGRESS, Duration.ofSeconds(30), LogSink.NONE)
+          .output()
+          .lines()
+          .dropWhile(l -> !l.startsWith("status: "))
+          .toList();
+    } catch (RuntimeException e) {
+      LOG.log(System.Logger.Level.INFO, "No answer from the first boot of VM " + name + ": " + e);
+      return List.of();
+    }
+  }
+
+  private static boolean sleep(Duration time) {
+    try {
+      Thread.sleep(time);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
     }
   }
 

@@ -39,6 +39,8 @@
     var message = panel.querySelector(".job-message");
     setJobButtons(true);
     var source = new EventSource("/jobs/" + encodeURIComponent(id) + "/events");
+    // After a dropped connection the browser opens the stream again, and all lines come again.
+    source.onopen = function () { log.textContent = ""; };
     source.addEventListener("log", function (e) {
       // textContent, never innerHTML: log lines come from VMs and scripts.
       log.appendChild(document.createTextNode(e.data + "\n"));

@@ -57,6 +57,14 @@ final class FakeRemoteExec implements RemoteExec {
     return this;
   }
 
+  private final Map<String, java.util.Deque<Object>> inTurn = new LinkedHashMap<>();
+
+  /** Each command containing the text gets the next answer (or exception); the last one stays. */
+  FakeRemoteExec respondInTurn(String contains, Object... answers) {
+    inTurn.put(contains, new java.util.ArrayDeque<>(List.of(answers)));
+    return this;
+  }
+
   FakeRemoteExec respond(String contains, int exit, String output) {
     return respond(contains, new ExecResult(exit, output, false));
   }
@@ -90,6 +98,15 @@ final class FakeRemoteExec implements RemoteExec {
     if (command.startsWith("cat " + DefaultLabEngine.LAB_MARKER)) {
       return new ExecResult(
           0, uploads.getOrDefault(vm + ":" + DefaultLabEngine.LAB_MARKER, ""), false);
+    }
+    for (var e : inTurn.entrySet()) {
+      if (command.contains(e.getKey())) {
+        Object next = e.getValue().size() > 1 ? e.getValue().poll() : e.getValue().peek();
+        if (next instanceof RuntimeException failure) {
+          throw failure;
+        }
+        return new ExecResult(0, (String) next, false);
+      }
     }
     for (var e : responses.entrySet()) {
       if (command.contains(e.getKey())) {

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.apache.sshd.core.CoreModuleProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,6 +81,22 @@ class SshTest {
 
     assertThat(r.timedOut()).isTrue();
     assertThat(r.ok()).isFalse();
+  }
+
+  @Test
+  void exec_quietForLongerThanTheIdleTimeout_keepsItsConnection() {
+    // MINA's own limit for a session without a message, 10 minutes, made short: for both sides.
+    String idle = "org.apache.sshd.config." + CoreModuleProperties.IDLE_TIMEOUT.getName();
+    CoreModuleProperties.IDLE_TIMEOUT.set(server.sshd, Duration.ofMinutes(1));
+    System.setProperty(idle, "1000");
+    try {
+      ExecResult r =
+          new SshRemoteExec(ssh).exec("lab1", "quiet 4000", Duration.ofSeconds(20), LogSink.NONE);
+
+      assertThat(r).isEqualTo(new ExecResult(7, "", false));
+    } finally {
+      System.clearProperty(idle);
+    }
   }
 
   @Test

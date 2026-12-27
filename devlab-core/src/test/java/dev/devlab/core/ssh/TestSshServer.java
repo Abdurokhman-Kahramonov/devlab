@@ -19,8 +19,8 @@ import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 
 /**
  * In-process SSH server on 127.0.0.1 standing in for a VM. Understands a few commands: {@code echo
- * <text>}, {@code exit <n>}, {@code sleep} (never returns); the shell echoes input until "exit".
- * SFTP is rooted at a temp folder.
+ * <text>}, {@code exit <n>}, {@code quiet <ms>} (says nothing, then ends with 7), {@code sleep}
+ * (never returns); the shell echoes input until "exit". SFTP is rooted at a temp folder.
  */
 final class TestSshServer implements AutoCloseable {
 
@@ -113,6 +113,10 @@ final class TestSshServer implements AutoCloseable {
       }
       if (command.startsWith("exit ")) {
         return Integer.parseInt(command.substring(5).trim());
+      }
+      if (command.startsWith("quiet ")) {
+        Thread.sleep(Long.parseLong(command.substring(6).trim()));
+        return 7;
       }
       if (command.equals("sleep")) {
         Thread.sleep(60_000);
