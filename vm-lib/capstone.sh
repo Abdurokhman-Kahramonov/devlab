@@ -1743,6 +1743,169 @@ devlab_cap_with_monitoring() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# 9.5 ("rebuild"): the end of 9.4 with one way made by hand, a backup, and then a new, empty cluster.
+
+# devlab_cap_rebuild_code <dir>: the monitoring of 9.4 for acme/infra, without the door of the shop for
+# Prometheus: "somebody opened it with kubectl".
+devlab_cap_rebuild_code() {
+  local file=$1/network-monitoring.tf code
+  devlab_cap_monitoring_files "$1" && devlab_cap_monitoring_code "$1" || return 1
+  # From its comment to the next resource.
+  code=$(awk '/^# Into the shop, for Prometheus\.$/ { skip = 1 }
+    /^resource "kubernetes_network_policy_v1" "prometheus" \{$/ { skip = 0 } !skip' "$file") || return 1
+  if grep -q prometheus_to_shop <<<"$code" || [ "$(grep -c '^resource ' <<<"$code")" != 2 ]; then return 1; fi
+  printf '%s\n' "$code" >"$file"
+}
+
+# devlab_cap_rebuild_start: the start of 9.5, for a VM after devlab_cap_reset. The orders that must come back are in
+# $DEVLAB_CAP_SHOP_STATE/orders.json, for root only.
+devlab_cap_rebuild_start() {
+  local dir rc=0
+  devlab_cap_with_walls || return 1
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_rebuild_code "$dir" &&
+    devlab_cap_monitoring_apply "$dir" "Prometheus, Alertmanager, and two alerts for the pager"; } || rc=1
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "Prometheus and Alertmanager could not be started." >&2
+    return 1
+  fi
+  devlab_cap_backup || return 1
+  echo "And now the cluster is gone. Making a new, empty one (about a minute)..."
+  devlab_k8s_create || return 1
+  # The password of the database is in Git now, encrypted.
+  rm -f /home/learner/secrets/db.env
+  devlab_cap_dead_lock || return 1
+  rm -f /var/lib/pager/messages
+  if ! systemctl enable --now pager 2>/dev/null; then
+    echo "The pager did not start." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_backup: some orders in the shop, and "last night's" backup of the database in ~/backup. With `--clean
+# --if-exists`, it can be played into an empty database and into one that the shop has filled already.
+devlab_cap_backup() {
+  local state=$DEVLAB_CAP_SHOP_STATE file product quantity count=0
+  local -a ask=(curl -skf -m 10 --resolve "$DEVLAB_CAP_SHOP_NAME:443:127.0.0.1" -H 'Content-Type: application/json')
+  local site=https://$DEVLAB_CAP_SHOP_NAME
+  for _ in $(seq 60); do
+    if "${ask[@]}" "$site/api/products" >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  # Numbers that nobody can guess, for a product that no new shop has.
+  product=$("${ask[@]}" "$site/api/products" -d "{\"name\":\"Tea caddy $(shuf -i 1000-9999 -n 1)\",\"priceCents\":$(shuf -i 900-4900 -n 1),\"stock\":900}" |
+    jq -er .id) || return 1
+  for quantity in $(shuf -i 2-90 -n 4); do
+    "${ask[@]}" "$site/api/orders" -d "{\"productId\":$product,\"quantity\":$quantity}" >/dev/null || return 1
+    count=$((count + 1))
+  done
+  "${ask[@]}" "$site/api/orders" | jq -c '[.[] | {id, productId, quantity, totalCents}]' >"$state/orders.json" || return 1
+  [ "$(jq length "$state/orders.json")" = "$count" ] || return 1
+  # shellcheck disable=SC2016 # expands in the pod
+  timeout 60 kubectl -n shop exec postgres-0 -- sh -c \
+    'pg_dump --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$state/backup.sql" </dev/null || return 1
+  grep -q '^-- PostgreSQL database dump complete' "$state/backup.sql" || return 1
+  file=/home/learner/backup/shop-$(date -d yesterday +%F).sql
+  install -d -o learner -g learner -m 700 /home/learner/backup || return 1
+  install -o learner -g learner -m 600 "$state/backup.sql" "$file"
+}
+
+# devlab_cap_dead_lock: a lock on the state, as an apply leaves it whose computer has died.
+devlab_cap_dead_lock() {
+  local lock
+  lock=$(jq -cn --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg version "$DEVLAB_TOFU_VERSION" \
+    --arg time "$(date -u -d 'yesterday 22:41:07' +%FT%TZ)" \
+    '{ID: $id, Operation: "OperationTypeApply", Info: "", Who: "sam@sams-laptop", Version: $version, Created: $time, Path: ""}') || return 1
+  if [ "$(devlab_cap_state POST /lock "$lock" | tail -n 1)" != 200 ]; then
+    echo "The state could not be locked." >&2
+    return 1
+  fi
+}
+
+# devlab_cap_rebuild_finish: from the start to the end of 9.5, as the learner: the lock away, the missing way in the
+# code, the platform, a new login for the pipeline, the shop, the backup, the runbook. Safe to run more than once.
+devlab_cap_rebuild_finish() {
+  local dir rc=0 sha
+  devlab_cap_shop_settings
+  dir=$(mktemp -d) || return 1
+  { chmod 755 "$dir" && devlab_cap_monitoring_code "$dir"; } || rc=1
+  if [ "$rc" = 0 ]; then
+    sudo -iu learner bash -s "$dir" "$DEVLAB_GITEA_LEARNER_PASSWORD" <<'LEARNER' || rc=1
+set -euo pipefail
+password=$2
+. ~/.config/infra.env
+export TF_CLI_CONFIG_FILE=/etc/tofu.rc
+cd ~/infra
+git switch -q main
+git pull -q
+tofu init -input=false -no-color >/dev/null
+# Sam's laptop is dead, so nobody works with the state any more.
+lock=$({ tofu plan -input=false -no-color -lock-timeout=0s 2>&1 || true; })
+id=$(sed -nE 's/^[^A-Za-z]*ID: +([0-9a-f-]{36}).*/\1/p' <<<"$lock" | head -n 1)
+# Only his: a lock of somebody else may belong to a program that still works.
+if [ -n "$id" ] && grep -q 'Who: *sam@sams-laptop' <<<"$lock"; then tofu force-unlock -force "$id" >/dev/null; fi
+cp "$1/network-monitoring.tf" .
+tofu apply -input=false -auto-approve -no-color | grep -E '^Apply complete'
+git add -A
+if ! git diff --cached --quiet; then
+  git commit -q -m "The door of the shop for Prometheus: until now it was only in the old cluster"
+  git push -q
+fi
+
+# The old login was one of the old cluster.
+kubectl -n shop create token deployer --duration=720h |
+  jq -cR --slurpfile config <(kubectl config view --raw --minify -o json) '. as $token | $config[0]
+    | .users[0].user = {token: $token} | .contexts[0].context.namespace = "shop"' |
+  jq -Rs '{data: .}' | curl -fsS -u "learner:$password" -X PUT -H 'Content-Type: application/json' \
+  --data-binary @- http://ci:3000/api/v1/repos/acme/shop/actions/secrets/KUBECONFIG
+cd ~/shop
+git switch -q main
+git pull -q
+if [ "$(kubectl -n shop get deployment shop --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')" != \
+  "ci:3000/acme/shop:$(git rev-parse HEAD)" ]; then
+  git commit -q --allow-empty -m "Deploy to the new cluster"
+  git push -q
+fi
+LEARNER
+  fi
+  rm -rf "$dir"
+  if [ "$rc" != 0 ]; then
+    echo "The platform could not be built again." >&2
+    return 1
+  fi
+  sha=$(devlab_hello_head main)
+  [ -n "$sha" ] || return 1
+  echo "Waiting for the pipeline to bring the shop to the new cluster..."
+  if [ "$(devlab_hello_run "$sha" 300 push)" != success ]; then
+    echo "The pipeline of $DEVLAB_CAP_SHOP did not bring the shop to the new cluster." >&2
+    return 1
+  fi
+  sudo -iu learner bash -s <<'LEARNER' || return 1
+set -euo pipefail
+kubectl -n shop exec -i postgres-0 -- sh -c 'psql -q -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  <"$(ls ~/backup/shop-*.sql | tail -n 1)" >/dev/null
+cat >~/runbook.md <<'TEXT'
+# The cluster is gone: how to get everything back
+
+You need: ~/.config/infra.env, ~/secrets/pipeline.key, ~/ca, last night's file of ~/backup.
+Is this computer gone too? A copy of these is in the safe of the office; Nodira and Sam can open it.
+The repositories and the state are in Gitea, which has a backup of its own, in another house.
+
+1. A new, empty cluster. `kubectl get nodes` answers.
+2. `cd ~/infra`, `tofu plan`. Locked? Ask the owner of the lock; if nobody works any more: `tofu force-unlock <ID>`.
+   The plan wants to make everything again. That is right: the state is about the old cluster. `tofu apply`.
+3. A new login for the pipeline (`kubectl -n shop create token deployer`), as the secret KUBECONFIG of acme/shop.
+4. Push a commit to acme/shop. The pipeline brings the database and the shop.
+5. Play the backup into the database, with psql in the pod postgres-0.
+6. Test: https://shop.test, make errors in one pod, and wait for the pager.
+
+Lost for good: the orders since the last backup.
+TEXT
+LEARNER
+}
+
+# ---------------------------------------------------------------------------------------------
 # Check helpers for acme/infra. The learner's code runs as the learner, never as root (D78).
 
 # The check's fresh clone. A fixed place, so the next check finds what a killed one has left there; not
@@ -2609,3 +2772,211 @@ for p in probes:
 sys.exit(0 if good else 1)
 PY
 }
+
+# --- What several checks need (used by 9.5; the checks of 9.2 to 9.4 have their own copies, see the plan) ---
+
+# devlab_cap_printable <file>: one line of the text on stdin, for an INFO: without control characters and without
+# the values in the file (one per line), not too long.
+devlab_cap_printable() {
+  python3 -I -c '
+import sys
+text = sys.stdin.buffer.read(1 << 20).decode("utf-8", "replace")
+try:
+    with open(sys.argv[1], encoding="utf-8", errors="replace") as secrets:
+        for secret in secrets.read().splitlines():
+            if len(secret) > 7:
+                text = text.replace(secret, "***")
+except OSError:
+    pass
+print("".join(c if c.isprintable() else " " for c in text).strip()[:300])' "$1"
+}
+
+# devlab_cap_login_rule <commit>: only `deployer`, and Kubernetes itself (the controller that writes the number of the version
+# into a Deployment), may bring the shop's image of this commit into the Deployment shop: so the API server says who the pipeline is.
+# Not every login of kube-system: one that somebody made there with all rights is an administrator, too. Non-zero: the rule didn't count in time,
+# which is known only once it has refused the administrator (a try that changes nothing).
+devlab_cap_login_rule() {
+  timeout 30 kubectl --request-timeout=15s apply -f - >/dev/null 2>&1 <<YAML || return 1
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: devlab-check-login
+  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: shop } }
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: cluster
+      expression: >-
+        variables.user.startsWith('system:') && variables.user != 'system:admin'
+        && (!variables.user.startsWith('system:serviceaccount:') || variables.user == 'system:serviceaccount:kube-system:deployment-controller')
+        && !(has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
+  validations:
+    - expression: >-
+        !(object.metadata.name == 'shop' && object.spec.template.spec.containers.exists(c, has(c.image) && c.image.contains('$1')))
+        || variables.user == 'system:serviceaccount:shop:deployer' || variables.cluster
+      messageExpression: >-
+        'devlab-check-login: ' + variables.user + ' (a rule of the check. Is no check running? Then one was interrupted: click Check, it takes the rule away)'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: devlab-check-login
+  labels: { $DEVLAB_K8S_CHECK_LABEL: "1" }
+spec:
+  policyName: devlab-check-login
+  validationActions: [Deny]
+YAML
+  local until=$((SECONDS + 12))
+  while [ "$SECONDS" -lt "$until" ]; do
+    if timeout 10 kubectl -n shop patch deployment shop --type json --dry-run=server \
+      -p "[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/image\",\"value\":\"ci:3000/$DEVLAB_CAP_SHOP:$1\"}]" 2>&1 |
+      grep -q 'devlab-check-login: '; then return 0; fi
+    sleep 1
+  done
+  return 1
+} 9>&-
+
+# devlab_cap_login_rule_off: takes the rule away, also the one of a killed check. Non-zero: no answer.
+devlab_cap_login_rule_off() {
+  timeout 30 kubectl --request-timeout=15s delete validatingadmissionpolicybindings,validatingadmissionpolicies \
+    -l "$DEVLAB_K8S_CHECK_LABEL" --ignore-not-found >/dev/null 2>&1
+} 9>&-
+
+# devlab_cap_login_refused <commit>: the login that the rule has refused, from the logs of this commit's runs; nothing if none was.
+# Anybody can print such a line. So it is no proof for deployer, whom the rule never refuses.
+devlab_cap_login_refused() {
+  local run job
+  for run in $(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs?head_sha=$1&limit=50" 2>/dev/null | jq -r '.workflow_runs[]?.id'); do
+    for job in $(devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/runs/$run/attempts/1/jobs" 2>/dev/null | jq -r '.jobs[]?.id'); do
+      devlab_gitea_api GET "/repos/$DEVLAB_CAP_SHOP/actions/jobs/$job/logs" 2>/dev/null | head -c 20000000
+    done
+  done | grep -aoE 'devlab-check-login: [A-Za-z0-9:._@-]+' | cut -d' ' -f2 |
+    grep -vxE '(system:serviceaccount:shop:)?deployer' | head -n 1 | cut -c1-100
+}
+
+# devlab_cap_by_hand <known> <folder>...: what is in the namespaces shop and monitoring but in no code, one per line:
+# "<Kind> <name> in <namespace>". <known>: what tofu's state has, a line "<kind> <namespace or -> <name>" each; the
+# folders: clones, in which YAML files and workflows name the rest. Not here: NetworkPolicies (a check deletes them, and
+# looks what comes back), pods, volumes, and what Kubernetes makes itself. Non-zero: no complete answer.
+devlab_cap_by_hand() {
+  local list=$DEVLAB_CAP_PRIVATE/there
+  # Only names and owners are kept: the answer has all Secrets, also in an annotation of `kubectl apply`.
+  timeout 40 kubectl --request-timeout=20s get -A -o json \
+    deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch,services,configmaps,secrets,serviceaccounts,resourcequotas,limitranges,roles.rbac.authorization.k8s.io,rolebindings.rbac.authorization.k8s.io,ingresses.networking.k8s.io,ingressroutes.traefik.io,middlewares.traefik.io 2>/dev/null |
+    jq -c '{items: [.items[] | {kind, metadata: (.metadata | {name, namespace, labels, ownerReferences})}]}' >"$list" 2>/dev/null
+  [ "${PIPESTATUS[*]}" = "0 0" ] || return 1
+  timeout 20 kubectl --request-timeout=15s get clusterrolebindings.rbac.authorization.k8s.io -o json >"$list.cluster" 2>/dev/null || return 1
+  timeout 30 python3 -I - "$list" "$list.cluster" "$DEVLAB_K8S_CHECK_LABEL" "$@" <<'PY' 2>/dev/null
+import json, os, re, sys
+import yaml
+
+listed, cluster, label, known_file = sys.argv[1:5]
+known, named, words = set(), set(), ""
+with open(known_file, encoding="utf-8") as file:
+    for line in file:
+        known.add(tuple(line.split()))
+
+
+def objects(value):
+    """All that looks like an object of Kubernetes, also inside a List."""
+    if isinstance(value, dict):
+        if isinstance(value.get("kind"), str) and isinstance(value.get("metadata"), dict):
+            named.add((value["kind"].lower(), str(value["metadata"].get("name"))))
+        for one in value.get("items") or []:
+            objects(one)
+
+
+for folder in sys.argv[5:]:
+    for place, folders, files in os.walk(folder):
+        if ".git" in folders:
+            folders.remove(".git")
+        for name in files:
+            # A pipeline may call a script, or read JSON.
+            if not name.endswith((".yaml", ".yml", ".sh", ".json")) or os.path.getsize(os.path.join(place, name)) > 5_000_000:
+                continue
+            with open(os.path.join(place, name), encoding="utf-8", errors="replace") as file:
+                text = file.read()
+            # What is made by a command, or by Kustomize's generators, has no object of its own: its name counts.
+            if "/workflows" in place or name.endswith((".sh", ".json")) or name in ("kustomization.yaml", "kustomization.yml"):
+                words += "\n" + text
+                continue
+            try:
+                for document in yaml.safe_load_all(text):
+                    objects(document)
+            except yaml.YAMLError:
+                words += "\n" + text  # a template: its names count as they stand there
+
+
+def in_code(kind, space, name):
+    # Kustomize puts a hash behind the names of ConfigMaps and Secrets.
+    plain = re.sub(r"-[a-z0-9]{10}$", "", name) if kind in ("configmap", "secret") else name
+    return (kind, space, name) in known or (kind, name) in named or (kind, plain) in named or \
+        re.search(r"(?<![\w.-])(%s|%s)(?![\w.-])" % (re.escape(name), re.escape(plain)), words)
+
+
+# What comes by itself, and the old price list of lab 9.1, which was in no code from the beginning.
+ITSELF = {("configmap", "kube-root-ca.crt"), ("serviceaccount", "default"), ("configmap", "price-list")}
+with open(listed, encoding="utf-8") as file:
+    items = json.load(file)["items"]
+for one in items:
+    meta, kind = one["metadata"], one["kind"]
+    space, name = meta["namespace"], meta["name"]
+    if space not in ("shop", "monitoring") or meta.get("ownerReferences") or label in (meta.get("labels") or {}):
+        continue
+    if (kind.lower(), name) not in ITSELF and not in_code(kind.lower(), space, name):
+        print("%s %s in %s" % (kind, name, space))
+with open(cluster, encoding="utf-8") as file:
+    items = json.load(file)["items"]
+
+def home(who):
+    """The namespace whose logins this subject means; groups of all logins count as shop."""
+    name = who.get("name") or ""
+    if who.get("kind") == "ServiceAccount":
+        return who.get("namespace")
+    parts = name.split(":")
+    if parts[:2] == ["system", "serviceaccounts"]:
+        return parts[2] if len(parts) > 2 else "shop"
+    if parts[:2] == ["system", "serviceaccount"]:
+        return parts[2] if len(parts) > 2 else None
+    return "shop" if name in ("system:authenticated", "system:unauthenticated") else None
+
+
+for one in items:
+    # Kubernetes' own ones are for such groups too.
+    if (one["metadata"].get("labels") or {}).get("kubernetes.io/bootstrapping"):
+        continue
+    spaces = {home(who) for who in one.get("subjects") or []} & {"shop", "monitoring"}
+    if spaces and not in_code("clusterrolebinding", "-", one["metadata"]["name"]):
+        print("ClusterRoleBinding %s for logins of %s" % (one["metadata"]["name"], sorted(spaces)[0]))
+PY
+} 9>&-
+
+# devlab_cap_may: which of these things logins may do, asked in one request and decided by the API server, so all
+# roles and groups count. On stdin, one per line: "<namespace>/<ServiceAccount> <verb> <resource[/sub]> <namespace or ->", or
+# "<login> * * -" for everything. Prints those that are allowed, in words. Non-zero: not every question was answered.
+devlab_cap_may() {
+  local questions=$DEVLAB_CAP_PRIVATE/questions answers=$DEVLAB_CAP_PRIVATE/may
+  cat >"$questions"
+  jq -Rn '{apiVersion: "v1", kind: "List", items: [inputs | split(" ") as [$who, $verb, $what, $ns]
+    | ($who | split("/")) as [$home, $account] | ($what | split("/")) as [$resource, $sub]
+    | {apiVersion: "authorization.k8s.io/v1", kind: "SubjectAccessReview", spec: {user: "system:serviceaccount:\($home):\($account)",
+        groups: ["system:serviceaccounts", "system:serviceaccounts:\($home)", "system:authenticated"],
+        resourceAttributes: {verb: $verb, resource: $resource, subresource: ($sub // ""), namespace: ($ns | if . == "-" then "" else . end),
+          group: ({deployments: "apps", networkpolicies: "networking.k8s.io", roles: "rbac.authorization.k8s.io", rolebindings: "rbac.authorization.k8s.io",
+            clusterrolebindings: "rbac.authorization.k8s.io", "*": "*"}[$resource] // "")}}}]}' "$questions" |
+    timeout 40 kubectl create -f - -o json 2>/dev/null |
+    jq -r '(.items? // [.])[] | .spec.resourceAttributes as $a | "\(.status.allowed) \(.spec.user | split(":") | "\(.[3]) of \(.[2])"): "
+      + (if $a.verb == "*" then "everything, everywhere" else "\($a.verb) \($a.resource)\($a.subresource // "" | if . == "" then . else "/" + . end) in "
+        + ($a.namespace // "" | if . == "" then "the whole cluster" else . end) end)' >"$answers" 2>/dev/null
+  sed -n 's/^true //p' "$answers"
+  [ "$(grep -cE '^(true|false) ' "$answers")" = "$(wc -l <"$questions")" ]
+} 9>&-

@@ -630,7 +630,8 @@ missing_pod() {
 }
 : >"$PRIVATE/probed"
 # A probe with a pod that isn't there is left out: it is "unknown" below, with its own reason.
-awk -F'|' '$2 !~ /\/$/ && $3 !~ /\/$/ { print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | devlab_cap_probes 20 >"$PRIVATE/probed"
+# exec: bash would keep a copy of the check's lock in the pipe's subshell, which outlives a killed check.
+awk -F'|' '$2 !~ /\/$/ && $3 !~ /\/$/ { print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | (exec 9>&-; devlab_cap_probes 20) >"$PRIVATE/probed"
 # walls <letter>: are all probes of this line as they should be? Sets TOO_OPEN, TOO_CLOSED and UNSURE: by reason, what
 # could not be tested.
 declare -A UNSURE=()

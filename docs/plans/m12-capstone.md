@@ -172,8 +172,8 @@ check as a Job would lift the limit, but changes the engine, the page and the CL
 | 9.1 (measured: 24 at most) | fresh clone and plan 20, state and lock 10, rights and quota 10, drift: plan, apply, plan 30 | 70 | 150 |
 | 9.2 (measured: 223 to 252, up to 321 on a computer under load, see step 6) | state of things 10, commit (a) live 90, proof of (c)'s finding 10, commit (c) red 45, commit (d) red and back 110, main back 20 | 285 | 470 |
 | 9.3 (measured: 29 to 33, see step 7) | probes 40, new shop pods 45, HTTPS 10, policies deleted, applied, probed 45 | 140 | 260 |
-| 9.4 | targets and rules 15, made-up numbers 10, probes and plan 40, errors → page 45, → resolved 45, scaled to 0 → page 50 (step 4: 34 and 40 measured), back up and in Prometheus 40 | 245 | 460 |
-| 9.5 | plan, backup, secrets 30, commit live 90 (the walls are probed meanwhile), policy deleted and applied 25, errors → page 45, → resolved 45, main back 20 | 255 | 430 |
+| 9.4 (measured: 120 to 184, see step 8) | targets and rules 15, made-up numbers 10, probes and plan 40, errors → page 45, → resolved 45, scaled to 0 → page 50 (step 4: 34 and 40 measured), back up and in Prometheus 40 | 245 | 460 |
+| 9.5 (measured: 101 to 141, see step 9) | plan, state, rights, orders, secrets 35, policies deleted and applied 25, commit live 90 (the walls are probed during its tests), watched 10, errors → page 45, clean-up with main back 20 | 225 | 430 |
 
 Measured in the spike for single steps: (a) live 40 s, (c) red 31 s, (d) red and back 92 s, page 30 s, resolved 30 s,
 "shop is gone" 30 s and 20 s back. So the budgets have room; the table stays until the real checks are timed.
@@ -376,12 +376,13 @@ the test itself didn't work. The namespace goes away in the `trap`, and the next
 that died; (2) the state describes a cluster that no longer exists: the plan wants to make everything again, and that is right
 here. The README advises against deleting the state, but the check judges the result: a new state is fine if it is in
 Gitea, encrypted, and the plan is empty; (3) the pipeline's login is one of the old cluster; (4) the way Prometheus → shop had only been made by hand, so
-after the rebuild everything looks fine and **no alert would ever come**.
+after the rebuild everything looks green and **no error would ever ring** (corrected in step 9: "the shop is gone" does ring, falsely and all the time).
 - Verifies: (1) the orders of the backup (random numbers from setup) over HTTPS; (2) plan "No changes" from a fresh
-  clone, Git holds the way that was missing (deleted and applied again); (3) **end to end**: a commit of the check is live
-  over HTTPS within 3 minutes (the walls are probed meanwhile, before its rollout starts); then errors → page → resolved, against that new version; (4) short versions of 9.2 (e) and 9.3 (1), (2),
+  clone, Git holds the way that was missing (all policies deleted and applied again, and then the walls are probed), and nothing in `shop` and
+  `monitoring` is there that no code makes; (3) **end to end**: a commit of the check is live
+  over HTTPS within 3 minutes; then errors → page, against that new version ("resolved" is 9.4's); (4) short versions of 9.2 (e) and 9.3 (1), (2),
   (5); (5) all secrets still encrypted; (6) `runbook.md` isn't empty (not graded, as 7.7).
-- Must fail: walls taken away to get it running; the missing way only by `kubectl`; an empty database; the
+- Must fail: walls taken away to get it running; the missing way, or a Service or Role, only by `kubectl`; an empty database; the
   administrator's login in the pipeline; a new local state.
 - Not repeated here, to stay in the time: 9.2's (c) and (d), 9.4's scaling to 0.
 - Must pass: the old state, or a new one in Gitea; `-refresh-only` first or a plain `apply`; the database restored before or
@@ -917,7 +918,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      the pod to any address, as root of the VM. Limits: no redirects, only status 200, seconds and bytes. 9.3 uses it, too.
    - *Names of alerts with spaces, quotes or commas:* `amtool` gets every value in quotes. Without them it prints a warning in front of the receiver, and an
      alert that calls the pager was taken for one that doesn't; `alert add` could even make a new alert.
-   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, bash kept a copy of the lock in that subshell, up to 90 seconds
+   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, and in the pipe to the probes, bash kept a copy of the lock in that subshell, up to 90 seconds
      longer than the check. The next check then said that another one is running. Now the subshell closes it first.
 
    One more accepted gap: a rule that looks back 5 minutes (`[5m]`) passes. It rings and it ends in time, so it does what the task asks.
@@ -925,7 +926,86 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
    check reads the file with limits of time and memory.
    The README's own command for errors (`kubectl create --raw`) follows a redirect, as the check's did: here the learner asks their own pod.
    Not tested: arm64, an 8 GB computer.
-9. **Lab 9.5.**
+9. **Lab 9.5.** Tested in the VM on 2026-12-27; the results stand below.
+
+   Decided while writing (on the owner's behalf 2026-12-24, for review):
+   - *Start:* `devlab_cap_rebuild_start` = the end of 9.4 without the resource `prometheus_to_shop`, four orders for a new product with random numbers, `pg_dump`,
+     then `devlab_k8s_create`, and a lock of "sam@sams-laptop". The way made by hand is never really made: with the cluster, it would be gone anyway.
+     Gitea, its registry, the state and the Docker network (the pager's address) don't belong to the cluster, and stay. `~/secrets/db.env` is removed: the
+     password is in Git now, encrypted.
+   - *The backup* is SQL with `--clean --if-exists`, so it works before and after the shop has made its own empty tables.
+   - *Joint 4, corrected:* Prometheus finds the pods but gets no answer. So "the shop is gone" rings although all is well, and real errors never do. Hint 1 asks
+     for both.
+   - *Nothing made by hand:* a line of its own (`devlab_cap_by_hand`). Everything of 16 kinds in `shop` and `monitoring`, and ClusterRoleBindings for their logins (also for the groups of them), has to
+     be in the state, in a YAML file of `acme/shop`, or named in its workflow, a script, a JSON file or a `kustomization.yaml`; or belong to something else, or come from Kubernetes. This closes 9.4's gap
+     with a Service or Role: a rebuild alone finds it only on the *next* rebuild. The ConfigMap `price-list` of 9.1 may be made again or not: it was in no
+     repository and in no backup, and the README says that it is lost.
+   - *The walls are probed after they were deleted and applied*, so the probes show that the *code* makes them; and during the tests of the check's commit, so it
+     costs no time. 35 probes at once, the short version of 9.3 and 9.4, also ways without a target or without a port. If the new version's rollout
+     begins before they end, and something isn't right, they are asked once more on the new pods.
+   - *The time, corrected twice:* 255/430 s forgot the wait for the old version in the clean-up; with it, and with the walls on their own, it was 300/510. Three cuts
+     (after the early reviews): "resolved" is left out (9.4 tests it, and no joint depends on it), the walls are probed during the commit's run, and the
+     clean-up doesn't wait for the pods: the next check waits for them itself, up to 45 s (`DEVLAB_HELLO_BACK_WAIT=0`; other labs as before). Now 225 s solved, 430 at
+     worst, as estimates; measured are the times in the table below. devlab kills a script 600 s after its start and leaves 10 s for a clean-up, so all limits count from the start, also
+     after a restart of the VM: policies before second 110, the commit before 190 with its full 180 s, the errors before 405, no wait after 500. Later than
+     that, a step isn't begun, and the check says so.
+   - *What the logins may do* (`devlab_cap_may`): 13 questions about `deployer` and 11 for each login of the monitoring, in one request, with the groups. Without it,
+     `cluster-admin` for `deployer` in the code would pass, because the name is right. 9.1 has the complete list.
+   - *One trap:* `devlab_hello_check_trap cleanup`. The clean-up takes back policies, errors, the lock, the admission rule, and last main and the Deployment.
+   - *The pipeline's login* is told by the API server: one admission rule on the check's own image, as in 9.2; before it counts, it has to refuse the administrator.
+     `deployer` is said only when the check's version has reached the Deployment; a line in a log can be printed by any job.
+   - *The runbook* is judged by three things: it is there, it isn't empty, it has none of the secrets. No search for words.
+   - *Shared code:* 9.5's own parts are in two blocks of `capstone.sh`. The checks of 9.2 to 9.4 stay as they are; they could use
+     `devlab_cap_login_rule` and `devlab_cap_by_hand` later.
+
+   A check that still runs when a setup begins, looked at for the whole series: **no problem through devlab.** A setup on a used VM runs only after the VM was
+   stopped and restored to `clean`, which ends every check; "Continue" runs no setup; and no check starts while a job runs. Only somebody who starts
+   `setup.sh` by hand (the tests) can meet it. Smallest fix, proposed and not built: at the start of `devlab_ci_reset`, `fuser -k -KILL
+   /run/devlab-check.lock` (only the check's own shell holds that lock), before the notes of the check are deleted.
+
+   Left out: an admission policy against routes to `api@internal` (9.3's candidate). It would be new material for the learner, a second repository of rights to
+   explain, and a fifth joint in a check that has no time left. 9.3's gap stays as it is described there.
+   Accepted gaps: a thing made by hand with a name that the workflow, a script or a JSON file mentions (`shop`, `deployer`) counts as made by the pipeline; other kinds (PodDisruptionBudgets,
+   Leases) and other namespaces aren't looked at; logs of the pipeline aren't searched for secrets (9.2 and 9.3 do that); a token of Gitea that the lab doesn't know, inside base64 (as a login for the registry has it); an edit by hand of something that
+   is in `acme/shop` is seen only where another line looks (image, HTTPS, walls); whether the backup was played back or the orders typed in again.
+
+   Measured in the VM (`spike-cap`, Windows 11, 2026-12-27):
+   | What | Result |
+   |---|---|
+   | setup from a clean VM / on the solved VM / solve | 219–225 s / 288 s / 66 s (limit 900 s, estimate 520) |
+   | check: at the start / solved | 8 s / 101–141 s, at most 189 s when a commit is slow (estimate 225 s) |
+   | in a solved check | walls deleted and back at second 11–22, probes over at 22–34, commit live at 68–78, pager at 104–115, clean-up 5 s |
+   | Sam's lock | `tofu plan` shows Who and ID; `force-unlock` opens it |
+   | the platform again | 20 to add, 5 s; an apply from the empty cluster needs no second run |
+   | the pipeline with the old login | red at `kubectl`: `x509: certificate signed by unknown authority`; "Re-run" after the new secret works |
+   | without the way Prometheus → shop | both targets `down`, "connection refused"; "the shop is gone" rings although all is well |
+   | the backup into a running shop | under a second, no error in the log, products and orders answer |
+   | tutorial | all 12 `run` commands in one terminal of `learner`; one fails on purpose. Afterwards the task is untouched |
+   | wrong solutions / other right solutions | 32 cases fail with their own lines (13 of them on the final version, 19 on the one before the last fixes), and 3 where the cluster gives no answer / 11 cases pass (110–125 s; a commit that needs nearly 3 minutes: 189 s) |
+   | killed (`kill -KILL`) at 13 moments, the group and the script alone | the next check passes, all as before (101–141 s) |
+   | killed without walls, and nobody checks | all policies are back after 3 minutes |
+   | killed in the rollout, then a setup | a good start; nothing of the old cluster comes back |
+   | ended with TERM, as after 600 s | the clean-up needs 6 s, all as before |
+   | the learner's own `tofu` holds the lock during the check | their lock stays |
+   | three checks, one right after the other | all pass (130–140 s) |
+   | broken VM | cluster, Docker or Gitea stopped, folders gone or links to `/etc`, pager masked, setup killed after 100 and after 235 s, a check of 9.2, 9.3 or 9.4 killed: a good start each time, 284–312 s |
+   | full disk | at 97 % the check stops after 3 s with the reason (k3s itself evicts pods then, also the database's; its data stays), and passes when there is room again; k3s needs about five minutes for that |
+   | internet cut | setup 272 s, solution 74 s, solved check 131 s, all lines pass |
+   | a check right after a restart of the VM | begun 8 s after the start: passes the first time, 156 s; the next one 139 s |
+
+   Found in the VM or by the last reviews, and changed:
+   - *Hint 2* named `tofu plan -refresh-only`: on an empty cluster it ends with an error (`for_each` over names that nobody knows yet). Taken out; the plain plan shows the same.
+   - *What couldn't be tested passed:* when Alertmanager had no ready pod at the wrong moment, or the cluster gave no answer once, a line was left out, and
+     nothing failed. Now a last line, "everything could be tested", fails if something was left out and nothing else has failed.
+   - *A login of `kube-system` with all rights* came through the check's rule and counted as `deployer`, in 9.2 too. Now only `deployment-controller` comes
+     through, which writes the number of the version into a Deployment.
+     Tried in 9.2 in the VM: the solved lab passes (248–261 s), and with such a login only its line fails.
+   - *The pager's other ways* (from the shop, from another pod in `monitoring`) are probed, as in 9.4.
+   - *Tokens that the lab doesn't know:* every word of 40 hex characters that is no object of the two repositories is asked at Gitea, as in 5.2; the learner's
+     password counts, too.
+   - *The lock:* four more subshells close it.
+
+   Not tested: arm64, an 8 GB computer.
 10. *(Only if needed)* **labs-e2e split** (release-engineer): `9a` = 9.1–9.3, `9b` = 9.4, 9.5. This
     step has to build it: Module 8 stayed in one job (52 min 31 s with all eight labs), so neither
     `labs-e2e-modules.py` nor the workflow can split a module today. It needs a list of labs per part in the matrix, a
