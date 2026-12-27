@@ -31,7 +31,8 @@ DEVLAB_CLOUD_IMAGES=(
   "floci/floci-gcp:0.16.0 sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921 docker.io/floci/floci-gcp mirror.gcr.io/floci/floci-gcp"
   "alpine/socat:1.8.1.3 sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6 docker.io/alpine/socat mirror.gcr.io/alpine/socat"
 )
-# From docker.sh's list (D28).
+# From docker.sh's list (D28). The two images that this VM builds on them add packages of Ubuntu and Alpine (apt, apk):
+# those aren't pinned, the archives keep no old versions; they are signed, and come once, at the first boot.
 DEVLAB_CLOUD_BASE_IMAGES=(alpine:3.25 eclipse-temurin:21-jre-noble postgres:17-alpine)
 
 # AWS publishes a PGP signature and no checksum. The bump PR checks it inside a VM (2026-12-27: "Good
@@ -59,11 +60,12 @@ DEVLAB_CLOUD_FILTER_IMAGE=devlab/floci-helper:1
 DEVLAB_CLOUD_HELLO_IMAGE=devlab/hello:1
 
 # The emulators have fixed addresses; what they start gets one of the upper half, so that it never takes theirs.
+# 10.250.x as in D59: Windows' Default Switch, the VMs' way to the host, takes its addresses from 172.16-31 and 192.168.
 DEVLAB_CLOUD_NET=devlab-cloud
-DEVLAB_CLOUD_SUBNET=172.30.0.0/24
-DEVLAB_CLOUD_RANGE=172.30.0.128/25
-DEVLAB_CLOUD_IP=172.30.0.2
-DEVLAB_GCP_IP=172.30.0.3
+DEVLAB_CLOUD_SUBNET=10.250.60.0/24
+DEVLAB_CLOUD_RANGE=10.250.60.128/25
+DEVLAB_CLOUD_IP=10.250.60.2
+DEVLAB_GCP_IP=10.250.60.3
 
 # The resolver of this VM (D91), an address of the loopback that nothing else uses.
 DEVLAB_CLOUD_DNS=127.0.0.55
@@ -91,6 +93,7 @@ DEVLAB_CLOUD_ON="autoscaling ec2 elasticloadbalancing iam rds s3"
 # The same for floci-gcp: on are Cloud Storage, IAM, IAM's credentials, Resource Manager and Cloud Run.
 # Compute Engine has no switch in the documents and must answer: the provider asks it for the project whenever
 # it makes a bucket. In its mock mode it starts no containers.
+DEVLAB_GCP_ON="cloudrun compute gcs iam iamcredentials resourcemanager"
 DEVLAB_GCP_OFF="BIGQUERY BIGTABLE BILLINGBUDGETS CLOUDBILLING CLOUDDNS CLOUDFUNCTIONS CLOUDSQL CLOUDTASKS DATASTORE EVENTARC FIREBASEAUTH FIRESTORE GKE KAFKA KMS LOGGING MONITORING PUBSUB SCHEDULER SECRETMANAGER SERVICEUSAGE STS"
 
 # ---------------------------------------------------------------------------------------------
@@ -131,7 +134,7 @@ devlab_cloud_past_names() {
   local server list
   server=$(resolvectl dns "$(devlab_default_dev)" 2>/dev/null | sed 's/^[^:]*: *//' | cut -d' ' -f1)
   [ -n "$server" ] || return 0
-  list=$(dig +short +time=5 +tries=2 "@$server" "$1" A 2>/dev/null | grep -E '^[0-9.]+$' | paste -sd,)
+  list=$(dig +short +time=5 +tries=2 "@$server" "$1" A 2>/dev/null | grep -E '^[0-9.]+$' | paste -sd,) || true
   [ -z "$list" ] || echo "resolve = \"$1:443:$list\""
 }
 
@@ -283,7 +286,7 @@ devlab_cloud_environment() {
 
 # devlab_cloud_complete: everything that needs a download is here.
 devlab_cloud_complete() {
-  local entry ref digest list
+  local entry ref digest list sum
   devlab_cloud_awscli_ok || return 1
   [ "$(tofu version 2>/dev/null | head -n 1)" = "OpenTofu v$DEVLAB_TOFU_VERSION" ] || return 1
   for entry in $DEVLAB_TOFU_PROVIDERS; do devlab_tofu_provider_ok "$entry" || return 1; done
@@ -294,10 +297,14 @@ devlab_cloud_complete() {
   done <<<"$list"
   for entry in "$DEVLAB_CLOUD_AMI_IMAGE $DEVLAB_CLOUD_DIR/ami" \
     "$DEVLAB_CLOUD_FILTER_IMAGE $DEVLAB_CLOUD_DIR/filter" "$DEVLAB_CLOUD_HELLO_IMAGE $DEVLAB_CLOUD_DIR/hello"; do
-    [ "$(docker image inspect -f '{{index .Config.Labels "devlab.files"}}' "${entry% *}" 2>/dev/null)" = \
-      "$(devlab_tofu_folder_sha "${entry#* }")" ] || return 1
+    # First alone: with no folder and no image, both would be empty, and equal.
+    sum=$(devlab_tofu_folder_sha "${entry#* }") && [ -n "$sum" ] || return 1
+    [ "$(docker image inspect -f '{{index .Config.Labels "devlab.files"}}' "${entry% *}" 2>/dev/null)" = "$sum" ] ||
+      return 1
   done
-  [ -s "$DEVLAB_CLOUD_DIR/images.yaml" ] && command -v dnsmasq oathtool psql >/dev/null
+  # One by one: `command -v` with several names is content with one of them.
+  for entry in dnsmasq oathtool psql; do command -v "$entry" >/dev/null || return 1; done
+  [ -s "$DEVLAB_CLOUD_DIR/images.yaml" ]
 }
 
 # devlab_cloud_repair: Docker runs, and what is missing is downloaded (a learner may have removed it). The names of the
@@ -305,7 +312,12 @@ devlab_cloud_complete() {
 devlab_cloud_repair() {
   # After three restarts in a minute systemd refuses the next start.
   systemctl reset-failed docker.service docker.socket 2>/dev/null || true
-  systemctl start docker || return 1
+  if ! systemctl start docker 2>/dev/null; then
+    # Docker requires the wall, and somebody may have broken that.
+    devlab_cloud_wall_set || return 1
+    systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+    systemctl start docker || return 1
+  fi
   devlab_cloud_complete && return 0
   echo "Something of this VM is missing; downloading it again..."
   devlab_cloud_packages && devlab_cloud_awscli && devlab_tofu_install && devlab_cloud_images || return 1
@@ -339,7 +351,7 @@ devlab_cloud_provision() {
 # for IPv4 and refuse the others, which then go out; local= keeps every type here. Other names go their usual way.
 devlab_cloud_names() {
   local conf=/etc/systemd/resolved.conf.d/devlab-cloud.conf list
-  devlab_cloud_names_ok && return 0
+  systemctl is-enabled --quiet devlab-cloud-names.service 2>/dev/null && devlab_cloud_names_ok && return 0
   list=$(printf '%s/' "${DEVLAB_CLOUD_DOMAINS[@]}")
   install -d -m 755 "$DEVLAB_CLOUD_DIR" "${conf%/*}" || return 1
   cat >"$DEVLAB_CLOUD_DIR/dnsmasq.conf" <<CONF || return 1
@@ -383,7 +395,7 @@ devlab_cloud_names_ok() {
   for domain in "${DEVLAB_CLOUD_DOMAINS[@]}"; do
     name=devlab-test.$domain
     [ "$(dig +short +time=2 +tries=1 @127.0.0.53 "$name" A 2>/dev/null)" = 127.0.0.1 ] || return 1
-    dig +time=2 +tries=1 @127.0.0.53 "$name" AAAA 2>/dev/null | grep -q 'status: NOERROR' || return 1
+    dig +time=2 +tries=1 @127.0.0.53 "$name" AAAA 2>/dev/null | grep 'status: NOERROR' >/dev/null || return 1
     [ -z "$(dig +short +time=2 +tries=1 @127.0.0.53 "$name" AAAA 2>/dev/null)" ] || return 1
     # The resolver itself, not only the answer that systemd-resolved may still have.
     [ "$(dig +short +time=2 +tries=1 "@$DEVLAB_CLOUD_DNS" "$name" A 2>/dev/null)" = 127.0.0.1 ] || return 1
@@ -392,8 +404,10 @@ devlab_cloud_names_ok() {
 
 # devlab_cloud_wall: a second wall (as D59): nothing outside this VM starts a connection to a container,
 # whatever port an emulator opens. In DOCKER-USER, which Docker reads before its own rules and never empties;
-# set at every boot, before Docker starts.
-devlab_cloud_wall() {
+# set at every boot, before Docker starts, and without it Docker doesn't start.
+devlab_cloud_wall() { devlab_cloud_wall_set && devlab_cloud_wall_ok; }
+
+devlab_cloud_wall_set() {
   cat >/usr/local/sbin/devlab-cloud-wall <<'SH' || return 1
 #!/bin/sh
 # devlab (D91): new connections to containers come from other containers or from this VM (those don't pass
@@ -411,6 +425,8 @@ for t in iptables ip6tables; do
   $t -w -A DEVLAB-CLOUD -m conntrack --ctstate NEW -j DROP
   while $t -w -D DOCKER-USER -j DEVLAB-CLOUD 2>/dev/null; do :; done
   $t -w -I DOCKER-USER 1 -j DEVLAB-CLOUD
+  # Docker's own jump, first again; at a boot Docker makes it later.
+  if $t -w -D FORWARD -j DOCKER-USER 2>/dev/null; then $t -w -I FORWARD 1 -j DOCKER-USER; fi
 done
 SH
   chmod 755 /usr/local/sbin/devlab-cloud-wall || return 1
@@ -425,12 +441,12 @@ RemainAfterExit=yes
 ExecStart=/usr/local/sbin/devlab-cloud-wall
 
 [Install]
-WantedBy=multi-user.target
+RequiredBy=docker.service
 UNIT
   systemctl daemon-reload || return 1
   systemctl enable --quiet devlab-cloud-wall.service || return 1
-  systemctl restart devlab-cloud-wall.service || return 1
-  devlab_cloud_wall_ok
+  # Not `systemctl restart`: that would restart Docker too, which requires it.
+  /usr/local/sbin/devlab-cloud-wall && systemctl start devlab-cloud-wall.service
 }
 
 # devlab_cloud_order: when Docker or this VM stops, Floci is killed first. With a polite end it stops its machines and
@@ -458,23 +474,43 @@ UNIT
   systemctl start devlab-cloud-order.service
 }
 
-# devlab_cloud_wall_ok: the wall comes first in DOCKER-USER, and FORWARD goes there.
-devlab_cloud_wall_ok() {
-  [ "$(iptables -w -S DOCKER-USER 2>/dev/null | sed -n 2p)" = "-A DOCKER-USER -j DEVLAB-CLOUD" ] &&
-    iptables -w -S DEVLAB-CLOUD | grep -qE -- '--ctstate NEW -j DROP$' &&
-    iptables -w -S FORWARD | grep -qxF -- '-A FORWARD -j DOCKER-USER'
+devlab_cloud_order_ok() {
+  systemctl is-enabled --quiet devlab-cloud-order.service 2>/dev/null &&
+    systemctl is-active --quiet devlab-cloud-order.service
 }
 
-# devlab_cloud_listen_ok: nothing but SSH listens outside the loopback, and Docker publishes nothing there.
-# It names what does.
+# devlab_cloud_wall_ok: exactly our rules, first in DOCKER-USER, and FORWARD goes there first, for IPv4 and, where the VM
+# has it, IPv6; and the next boot sets them again.
+devlab_cloud_wall_ok() {
+  local t
+  systemctl is-enabled --quiet devlab-cloud-wall.service 2>/dev/null || return 1
+  for t in iptables ip6tables; do
+    if [ "$t" = ip6tables ] && ! { [ -e /proc/net/if_inet6 ] && ip6tables -w -S INPUT >/dev/null 2>&1; }; then
+      continue
+    fi
+    [ "$($t -w -S DEVLAB-CLOUD 2>/dev/null)" = "-N DEVLAB-CLOUD
+-A DEVLAB-CLOUD -i docker0 -j RETURN
+-A DEVLAB-CLOUD -i br-+ -j RETURN
+-A DEVLAB-CLOUD -m conntrack --ctstate NEW -j DROP" ] || return 1
+    [ "$($t -w -S DOCKER-USER 2>/dev/null | sed -n 2p)" = "-A DOCKER-USER -j DEVLAB-CLOUD" ] || return 1
+    [ "$($t -w -S FORWARD 2>/dev/null | sed -n 2p)" = "-A FORWARD -j DOCKER-USER" ] || return 1
+  done
+}
+
+# devlab_cloud_listen_ok: nothing but SSH listens outside the loopback, and Docker publishes nothing there, TCP or UDP. If
+# not, it names what does, and takes both emulators away: they aren't left running in reach of a network.
 devlab_cloud_listen_ok() {
   local open published
   open=$(ss -H -ltnp | awk '{ a = $4; sub(/:[0-9]+$/, "", a); p = $4; sub(/.*:/, "", p)
-    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }') || return 1
-  published=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '(0\.0\.0\.0|\[::\]):[0-9]' || true)
+    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }') || open="ss doesn't work"
+  # "<name> <address>:<port>-><port>/<tcp or udp>, ..."; without "->" a port isn't published.
+  published=$(docker ps --format '{{.Names}} {{.Ports}}' | awk '{ n = $1; $1 = ""; k = split($0, e, ",")
+    for (i = 1; i <= k; i++) { x = e[i]; gsub(/ /, "", x)
+      if (x ~ /->/ && x !~ /^127\./ && x !~ /^\[::1\]:/) print n, x } }') || published="docker doesn't work"
   [ -z "$open$published" ] && return 0
   echo "devlab: these are open to the network outside this VM; stop them and start the lab again:" >&2
-  printf '%s\n' "$open" "$published" | grep . >&2
+  printf '%s\n' "$open" "$published" | awk 'NF' >&2
+  docker rm -f -v floci floci-gcp >/dev/null 2>&1 || true
   return 1
 }
 
@@ -545,6 +581,7 @@ devlab_cloud_start() {
   devlab_cloud_environment || return 1
   devlab_cloud_names || return 1
   devlab_cloud_wall_ok || devlab_cloud_wall || return 1
+  devlab_cloud_order_ok || devlab_cloud_order || return 1
   devlab_cloud_network || return 1
   for service in $DEVLAB_CLOUD_OFF; do options+=(-e "FLOCI_SERVICES_${service}_ENABLED=false"); done
   devlab_cloud_settings options FLOCI_ \
@@ -590,9 +627,13 @@ devlab_cloud_start() {
 }
 
 # devlab_cloud_services_ok: Floci answers, and exactly the services of the labs are on.
-devlab_cloud_services_ok() {
-  [ "$(curl -fs -m 5 "$DEVLAB_CLOUD_URL/_floci/health" |
-    jq -r '[.services | to_entries[] | select(.value == "running") | .key] | sort | join(" ")')" = "$DEVLAB_CLOUD_ON" ]
+devlab_cloud_services_ok() { [ "$(devlab_cloud_running "$DEVLAB_CLOUD_URL")" = "$DEVLAB_CLOUD_ON" ]; }
+devlab_gcp_services_ok() { [ "$(devlab_cloud_running "$DEVLAB_GCP_URL")" = "$DEVLAB_GCP_ON" ]; }
+
+# devlab_cloud_running <address of an emulator>: the services that are on, in order.
+devlab_cloud_running() {
+  curl -q -fs -m 5 --noproxy '*' "$1/_floci/health" |
+    jq -r '[.services | to_entries[] | select(.value == "running") | .key] | sort | join(" ")' || true
 }
 
 # devlab_gcp_start <project> [setting=value...]: an empty Google Cloud with this project, next to Floci or alone.
@@ -608,6 +649,7 @@ devlab_gcp_start() {
   devlab_cloud_repair || return 1
   devlab_cloud_names || return 1
   devlab_cloud_wall_ok || devlab_cloud_wall || return 1
+  devlab_cloud_order_ok || devlab_cloud_order || return 1
   docker rm -f -v floci-gcp >/dev/null 2>&1 || true
   # What it started has names of its own; a machine of Floci is none of them.
   docker ps -aq --filter name=^/?floci-gcp- | xargs -r docker rm -f -v >/dev/null 2>&1
@@ -628,8 +670,8 @@ devlab_gcp_start() {
     --network "$DEVLAB_CLOUD_NET" --ip "$DEVLAB_GCP_IP" -p 127.0.0.1:4588:4588 \
     -v /var/run/docker.sock:/var/run/docker.sock -v devlab-floci-gcp:/app/data \
     "${options[@]}" floci/floci-gcp:0.16.0 >/dev/null || return 1
-  if ! devlab_cloud_until 90 curl -s -m 5 -o /dev/null "$DEVLAB_GCP_URL/"; then
-    echo "devlab: the emulator of Google Cloud didn't start; the end of its log:" >&2
+  if ! devlab_cloud_until 90 devlab_gcp_services_ok; then
+    echo "devlab: the emulator of Google Cloud didn't start as expected; the end of its log:" >&2
     docker logs --tail 20 floci-gcp >&2
     return 1
   fi
@@ -657,8 +699,14 @@ DEVLAB_CLOUD_HOME=/run/devlab-cloud-home
 DEVLAB_CLOUD_WHY=""
 
 # devlab_cloud_aws <key id> <secret> <session token, or ""> <aws arguments...>: one call, in a clean environment and
-# only to the emulator. The keys go through the environment: a command line can be read by everybody.
+# only to the emulator. The keys go through the environment: a command line can be read by everybody. `aws` reads a file
+# for an argument with file:// or fileb://, here as root, so a value of the learner's could be the name of any file: such
+# arguments are refused, unless the caller has written them itself and says so: DEVLAB_CLOUD_FILES=yes devlab_cloud_root ...
 devlab_cloud_aws() {
+  if [[ ${DEVLAB_CLOUD_FILES:-} != yes && "${*:4}" == *file://* || ${DEVLAB_CLOUD_FILES:-} != yes && "${*:4}" == *fileb://* ]]; then
+    echo "devlab: an argument would make aws read a file; refused" >&2
+    return 2
+  fi
   (
     key=$1 secret=$2 token=$3
     shift 3
@@ -695,7 +743,7 @@ devlab_cloud_session() {
   fi
   error=$(mktemp) || return 2
   if ! have=$(devlab_cloud_aws "$key" "$secret" "$token" sts get-caller-identity --query Arn --output text 2>"$error"); then
-    if devlab_cloud_is_refusal "$error"; then
+    if devlab_cloud_is_bad_key "$error"; then
       rm -f "$error"
       DEVLAB_CLOUD_WHY="AWS doesn't accept the keys of $name"
       return 1
@@ -720,7 +768,7 @@ devlab_cloud_profile() {
   (
     cd / && timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
       LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true aws configure get "$2" --profile "$1" </dev/null 2>/dev/null
-  ) | head -c 4096 | head -n 1
+  ) | head -c 4096 | sed -n 1p || true
 }
 
 # devlab_cloud_login <profile> <expected ARN>: devlab_cloud_session with the keys of the learner's profile.
@@ -753,21 +801,32 @@ devlab_cloud_as() {
   devlab_cloud_aws "$key" "$secret" "$token" "$@"
 }
 
-# devlab_cloud_is_refusal <file with the error text>: AWS said no, and not something else.
-devlab_cloud_is_refusal() {
-  grep -qE '\((AccessDenied|AccessDeniedException|UnauthorizedOperation|InvalidAccessKeyId|InvalidClientTokenId|SignatureDoesNotMatch|AuthFailure|ExpiredToken|403)\)|\(403\)' "$1"
+# devlab_cloud_error <file with the error text>: AWS's code for it, e.g. AccessDenied; empty without one.
+devlab_cloud_error() { sed -nE 's/.*An error occurred \(([A-Za-z0-9.]+)\).*/\1/p' "$1" | head -n 1; }
+
+# devlab_cloud_is_bad_key <file with the error text>: AWS doesn't take these keys at all.
+devlab_cloud_is_bad_key() {
+  case "$(devlab_cloud_error "$1")" in
+    InvalidAccessKeyId | InvalidClientTokenId | SignatureDoesNotMatch | AuthFailure | ExpiredToken | ExpiredTokenException) return 0 ;;
+    AccessDenied | AccessDeniedException | 403) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
-# devlab_cloud_refused <name> <aws arguments...>: 0 refused, 1 allowed, 2 something else went wrong, so nobody knows.
+# devlab_cloud_refused <name> <aws arguments...>: 0 the right is missing, 1 allowed, 2 nobody knows: another error, or the
+# keys don't work (any more), and then everything is refused.
 devlab_cloud_refused() {
-  local error rc
+  local error code rc=2
   error=$(mktemp) || return 2
   if devlab_cloud_as "$@" >/dev/null 2>"$error"; then
     rc=1
-  elif devlab_cloud_is_refusal "$error"; then
-    rc=0
   else
-    rc=2
+    code=$(devlab_cloud_error "$error")
+    case "$code" in
+      AccessDenied | AccessDeniedException | UnauthorizedOperation) rc=0 ;;
+      # The answer to a HEAD request has no text: a deleted key looks the same. So ask whether the key still works.
+      403) if devlab_cloud_as "$1" sts get-caller-identity >/dev/null 2>&1; then rc=0; fi ;;
+    esac
   fi
   rm -f "$error"
   return "$rc"
@@ -778,22 +837,25 @@ devlab_cloud_http() {
   curl -q -s -m 10 -o /dev/null --proto '=http' --noproxy '*' -w '%{http_code}' "$@" || true
 }
 
+# devlab_cloud_random <bytes>: as hex digits. (`tr </dev/urandom | head` fails under `pipefail`.)
+devlab_cloud_random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
 # devlab_cloud_enforced: the control of D86, before a check believes any "refused": at the same moment the root is let
 # in, and a user without rights, a stranger and a right key with a wrong secret are refused. 1: the test itself doesn't
 # work (or somebody has switched the emulator's rules off).
 devlab_cloud_enforced() {
   local name rc=1
-  name=devlab-check-$(tr -dc a-z0-9 </dev/urandom | head -c 10)
+  name=devlab-check-$(devlab_cloud_random 5)
   devlab_cloud_enforced_with "$name" && rc=0
   unset "DEVLAB_CLOUD_KEYS[$name]" "DEVLAB_CLOUD_KEYS[$name-wrong]"
-  devlab_cloud_back_user "$name"
-  devlab_cloud_back_bucket "$name"
+  devlab_cloud_back_user "$name" || true
+  devlab_cloud_back_bucket "$name" || true
   [ "$rc" = 0 ] || DEVLAB_CLOUD_WHY="the test itself didn't work: the emulator doesn't refuse what it must refuse"
   return "$rc"
 }
 
 devlab_cloud_enforced_with() {
-  local name=$1 key secret
+  local name=$1 key secret error
   devlab_cloud_root iam create-user --user-name "$name" >/dev/null 2>&1 || return 1
   read -r key secret < <(devlab_cloud_root iam create-access-key --user-name "$name" \
     --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text 2>/dev/null)
@@ -804,17 +866,34 @@ devlab_cloud_enforced_with() {
   devlab_cloud_root s3api put-object --bucket "$name" --key test >/dev/null 2>&1 || return 1
   devlab_cloud_refused "$name" s3api get-object --bucket "$name" --key test /dev/null || return 1
   devlab_cloud_refused "$name" iam list-users || return 1
-  devlab_cloud_refused "$name-wrong" sts get-caller-identity || return 1
+  error=$(devlab_cloud_as "$name-wrong" sts get-caller-identity 2>&1 >/dev/null) && return 1
+  devlab_cloud_is_bad_key <(echo "$error") || return 1
   [ "$(devlab_cloud_http "$DEVLAB_CLOUD_URL/$name/test")" = 403 ] || return 1
   devlab_cloud_root s3api head-object --bucket "$name" --key test >/dev/null 2>&1
 }
 
 # devlab_cloud_from <instance id> <command> [seconds]: runs it inside a machine, in bash. Without the keys that Floci
-# gives a machine that has no role: they are the root's.
+# gives a machine that has no role: they are the root's. A failure alone proves no refusal: the machine may be gone, or
+# the time over. Let the command print what it found, as devlab_cloud_port does.
 devlab_cloud_from() {
   [[ $1 =~ ^i-[0-9a-f]+$ ]] || return 1
   timeout -k 5 "${3:-30}" docker exec "floci-aws-ec2-$1" env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
     -u AWS_SESSION_TOKEN bash -c "$2" </dev/null
+}
+
+# devlab_cloud_port <instance id> <address> <port>: does a connection from inside the machine open within 3 s? 0 open,
+# 1 closed, 2 nobody knows (the machine isn't there, or couldn't try).
+devlab_cloud_port() {
+  local answer
+  [[ $2 =~ ^[0-9.]+$ && $3 =~ ^[0-9]+$ ]] || return 2
+  # shellcheck disable=SC2016 # the machine's bash reads $?
+  answer=$(devlab_cloud_from "$1" 'timeout 3 bash -c "exec 3<>/dev/tcp/'"$2/$3"'" 2>/dev/null
+    case $? in 0) echo open ;; 1 | 124) echo closed ;; esac' 10 2>/dev/null) || true
+  case "$answer" in
+    open) return 0 ;;
+    closed) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
 # devlab_cloud_address <instance id>: where a machine answers. Its private address answers nowhere (D86).
@@ -864,6 +943,11 @@ devlab_cloud_back_user() {
   for item in $(devlab_cloud_names_of iam list-attached-user-policies --user-name "$user" --query 'AttachedPolicies[].PolicyArn'); do
     devlab_cloud_root iam detach-user-policy --user-name "$user" --policy-arn "$item" >/dev/null 2>&1
   done
+  # AWS deletes no user that is in a group.
+  for item in $(devlab_cloud_names_of iam list-groups-for-user --user-name "$user" --query 'Groups[].GroupName'); do
+    devlab_cloud_root iam remove-user-from-group --user-name "$user" --group-name "$item" >/dev/null 2>&1
+  done
+  devlab_cloud_root iam delete-login-profile --user-name "$user" >/dev/null 2>&1
   devlab_cloud_root iam delete-user --user-name "$user" >/dev/null 2>&1
   return 0
 }
@@ -877,6 +961,16 @@ devlab_cloud_back_role() {
     devlab_cloud_root iam detach-role-policy --role-name "$role" --policy-arn "$item" >/dev/null 2>&1
   done
   devlab_cloud_root iam delete-role --role-name "$role" >/dev/null 2>&1
+  return 0
+}
+
+# devlab_cloud_back_profile <name>: an instance profile; neither it nor its role can be deleted while the role is in it.
+devlab_cloud_back_profile() {
+  local item
+  for item in $(devlab_cloud_names_of iam get-instance-profile --instance-profile-name "$1" --query 'InstanceProfile.Roles[].RoleName'); do
+    devlab_cloud_root iam remove-role-from-instance-profile --instance-profile-name "$1" --role-name "$item" >/dev/null 2>&1
+  done
+  devlab_cloud_root iam delete-instance-profile --instance-profile-name "$1" >/dev/null 2>&1
   return 0
 }
 
@@ -899,6 +993,10 @@ devlab_cloud_check_left() {
   case "$1" in
     iam)
       devlab_cloud_left user iam list-users --query "Users[?starts_with(UserName, 'devlab-check-')].UserName" &&
+        devlab_cloud_left profile iam list-instance-profiles \
+          --query "InstanceProfiles[?starts_with(InstanceProfileName, 'devlab-check-')].InstanceProfileName" &&
+        devlab_cloud_left mfa iam list-virtual-mfa-devices \
+          --query "VirtualMFADevices[?contains(SerialNumber, ':mfa/devlab-check-')].SerialNumber" &&
         devlab_cloud_left role iam list-roles --query "Roles[?starts_with(RoleName, 'devlab-check-')].RoleName"
       ;;
     s3) devlab_cloud_left bucket s3api list-buckets --query "Buckets[?starts_with(Name, 'devlab-check-')].Name" ;;
@@ -932,23 +1030,27 @@ devlab_cloud_left() {
 # of it. For a check's trap and its first lines. Only a check's own things, by name or tag. 1 when something is left.
 devlab_cloud_check_back() {
   local kind sort name left rc=0
-  [ $# -gt 0 ] || set -- iam s3 ec2 rds
+  # Machines before the roles they have.
+  [ $# -gt 0 ] || set -- ec2 rds s3 iam
   for kind in "$@"; do
     left=$(devlab_cloud_check_left "$kind") || rc=1
     [ -n "$left" ] || continue
     while read -r sort name; do
       case "$sort" in
-        user) devlab_cloud_back_user "$name" ;;
-        role) devlab_cloud_back_role "$name" ;;
-        bucket) devlab_cloud_back_bucket "$name" ;;
-        machine) devlab_cloud_root ec2 terminate-instances --instance-ids "$name" >/dev/null 2>&1 ;;
+        user) devlab_cloud_back_user "$name" || true ;;
+        profile) devlab_cloud_back_profile "$name" || true ;;
+        # One that isn't switched on belongs to no user; the others went with theirs.
+        mfa) devlab_cloud_root iam delete-virtual-mfa-device --serial-number "$name" >/dev/null 2>&1 || true ;;
+        role) devlab_cloud_back_role "$name" || true ;;
+        bucket) devlab_cloud_back_bucket "$name" || true ;;
+        machine) devlab_cloud_root ec2 terminate-instances --instance-ids "$name" >/dev/null 2>&1 || true ;;
         # Refused as long as a machine that is just ending is in it.
-        group) devlab_cloud_until 15 devlab_cloud_root ec2 delete-security-group --group-id "$name" ;;
+        group) devlab_cloud_until 15 devlab_cloud_root ec2 delete-security-group --group-id "$name" || true ;;
         database)
-          devlab_cloud_root rds modify-db-instance --db-instance-identifier "$name" --no-deletion-protection >/dev/null 2>&1
-          devlab_cloud_root rds delete-db-instance --db-instance-identifier "$name" --skip-final-snapshot >/dev/null 2>&1
+          devlab_cloud_root rds modify-db-instance --db-instance-identifier "$name" --no-deletion-protection >/dev/null 2>&1 || true
+          devlab_cloud_root rds delete-db-instance --db-instance-identifier "$name" --skip-final-snapshot >/dev/null 2>&1 || true
           ;;
-        snapshot) devlab_cloud_root rds delete-db-snapshot --db-snapshot-identifier "$name" >/dev/null 2>&1 ;;
+        snapshot) devlab_cloud_root rds delete-db-snapshot --db-snapshot-identifier "$name" >/dev/null 2>&1 || true ;;
       esac
     done <<<"$left"
     devlab_cloud_until 20 devlab_cloud_nothing_left "$kind" || rc=1
@@ -1005,14 +1107,9 @@ devlab_cloud_machine() {
     --security-group-ids "$group" "$@" --query 'Instances[0].InstanceId' --output text
 }
 
-# devlab_cloud_port <instance id> <address> <port>: from inside the machine, a connection opens within 3 s.
-devlab_cloud_port() {
-  devlab_cloud_from "$1" "timeout 3 bash -c 'exec 3<>/dev/tcp/$2/$3'" 10 2>/dev/null
-}
-
 # The packet filter (6.2, 6.3): SSH from `office` and not from `visitor`, at the same moment.
 devlab_cloud_selftest_filter() {
-  local office visitor web o v w address
+  local office visitor web o v w address rc=0
   devlab_cloud_start FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED=true || return 1
   office=$(devlab_cloud_group office) && visitor=$(devlab_cloud_group visitor) &&
     web=$(devlab_cloud_group web 22 --source-group "$office") || return 1
@@ -1023,10 +1120,8 @@ devlab_cloud_selftest_filter() {
   devlab_cloud_test "SSH opens for a machine in the right group" \
     devlab_cloud_until 40 devlab_cloud_port "$o" "$address" 22 || return 1
   devlab_cloud_until 30 devlab_cloud_from "$v" true || return 1
-  if devlab_cloud_port "$v" "$address" 22; then
-    devlab_cloud_test "the packet filter closes SSH for the others" false
-    return 1
-  fi
+  devlab_cloud_port "$v" "$address" 22 || rc=$?
+  devlab_cloud_test "the packet filter closes SSH for the others" test "$rc" = 1 || return 1
   devlab_cloud_test "machines are where AWS says" devlab_cloud_machines_ok 3
 }
 
@@ -1054,7 +1149,7 @@ chmod 755 /etc/rc.local
 /etc/rc.local
 FILE
   group=$(devlab_cloud_group web 8080 --cidr 0.0.0.0/0) || return 1
-  id=$(devlab_cloud_machine "$group" --iam-instance-profile Name=devlab-check-machine \
+  id=$(DEVLAB_CLOUD_FILES=yes devlab_cloud_machine "$group" --iam-instance-profile Name=devlab-check-machine \
     --user-data "file://$dir/user-data") || return 1
   devlab_cloud_until 60 devlab_cloud_address "$id" && address=$(devlab_cloud_address "$id") || return 1
   devlab_cloud_test "the app of a machine's user data answers" \
@@ -1078,12 +1173,12 @@ FILE
   devlab_cloud_test "a load balancer answers at its name" \
     devlab_cloud_until 60 curl -fs -m 2 "http://$name/" || return 1
 
-  password=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 24)
+  password=$(devlab_cloud_random 12)
   # In a file, not on the command line. The folder is for root only.
   SELFTEST_PASSWORD=$password jq -n '{DBInstanceIdentifier: "selftest", Engine: "postgres", EngineVersion: "17",
     DBInstanceClass: "db.t3.micro", AllocatedStorage: 20, DBName: "shop", MasterUsername: "shop",
     MasterUserPassword: env.SELFTEST_PASSWORD}' >"$dir/database" || return 1
-  devlab_cloud_root rds create-db-instance --cli-input-json "file://$dir/database" >/dev/null || return 1
+  DEVLAB_CLOUD_FILES=yes devlab_cloud_root rds create-db-instance --cli-input-json "file://$dir/database" >/dev/null || return 1
   devlab_cloud_test "a database answers" devlab_cloud_until 90 devlab_cloud_sql selftest shop shop "$password" 'select 1'
 }
 

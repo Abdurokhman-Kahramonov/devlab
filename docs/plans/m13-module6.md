@@ -132,7 +132,7 @@ tag `devlab-check`, is noted on disk before, and is taken back in a `trap` or by
 - **Every `aws` call of a setup or check** runs in a clean environment (all variables unset in a subshell; `env -i KEY=…` would show the keys on a command line) and with `--endpoint-url http://localhost:4566`, so nothing in the environment can send it elsewhere. OpenTofu has no such switch: it gets `AWS_ENDPOINT_URL` in the same clean environment.
 - **Secrets** (keys, seeds, passwords) never stand on a command line or in the journal. Files with keys are made with `umask 077` and deleted in the `trap`. A FAIL line never shows the raw error text of `aws`. After a kill the next check removes the check's own user and its key.
 
-**D91 — The emulator is only inside the VM.** Everything it opens is on 127.0.0.1: port 4566 (4588 for floci-gcp), the balancers' ports, the databases (7001–7099), SSH to
+**D91 — The emulator is only inside the VM.** Everything it opens is on 127.0.0.1: port 4566 (4588 for floci-gcp), the balancers' ports, SSH to
 machines (2200–2299) and the machines' open ports (30000–30999). With machines, a balancer and a database running, only SSH of the VM itself was open to the outside [spike]. So no guard page (D51) and no
 link in the lesson are needed. The balancers' names (`….elb.localhost.floci.io`) are answered by the public DNS otherwise [review], and not at all offline [spike], so the VM has a small resolver of its own (dnsmasq on a loopback address,
 asked by systemd-resolved, as in 2.3) that says 127.0.0.1 for `localhost.floci.io`: it works offline, and no name leaves the VM [2b]. (`FLOCI_HOSTNAME` is
@@ -150,6 +150,11 @@ Docker Hub, `mirror.gcr.io` and GitHub work with the names closed [2b]. A contai
 - No folder of the VM goes into either container but the Docker socket, Floci's data and the one file that names the machine image.
 - As a second wall, a rule in `DOCKER-USER` drops new connections to containers that come from any interface but Docker's own (as D59). Tried from a network beside the VM: a port published to all was closed, and open (200) without the rule [2b].
 - `cloud.sh` stops with an error if anything but SSH listens outside loopback; the self-test looks at `ss -ltn` with machines, a balancer, a database and a Cloud Run service up.
+
+- Docker doesn't start without the wall (`RequiredBy=docker.service`), and every start compares the whole chain, IPv6 too. If something else listens outside, both emulators are removed.
+- **No lab runs foreign or attacked code in a machine:** Floci gives a machine without a role the root's keys (`test`), so whatever runs there is root of the account.
+- `aws` reads files for arguments with `file://`, and the helpers run it as root: such arguments are refused unless the caller allows them (`DEVLAB_CLOUD_FILES=yes`).
+- Floci makes a real network of AWS's default one, 172.31.0.0/16, also in the Default Switch's range. The Switch's route (a /20) is narrower and wins, so the VM stays reachable; only a machine's *private* address could clash [assumed].
 
 The emulator's Docker socket makes whoever controls it root on the VM, but `learner` has `sudo` anyway. `AWS_ENDPOINT_URL` stands in
 `/etc/environment`, so the learner's `aws` and OpenTofu go to the emulator without thinking [spike]; no keys stand there, least of all `test`. *Instead:* open to the
@@ -173,7 +178,7 @@ gap in its numbers then.
 | provider `google` 8.12.0 | below | 42 MB |
 | AWS CLI 2.44.8 | x86_64 `26bcf80dd4a42ea441b4d0e6a993bc517814e4aa2af56d9b943996148cbeae32`, aarch64 `6310548fa94e90bfa2a789495d841076a5997ae484ede67dca89c7e649a8e348` | 81 MB |
 
-**Measured in step 2b** (amd64, two new VMs): **first boot 4 min 52 s and 5 min 16 s**, 1.0 GB downloaded (images 562 MB in 109 s, OpenTofu with providers 264 MB in 41 s, Docker 95 MB, AWS CLI 84 MB, packages 2 MB), the self-test 52 to 57 s of it. Disk afterwards 5.5 of 19 GB. Memory used with
+**Measured in step 2b** (amd64, three new VMs): **first boot 4 min 52 s to 5 min 16 s**, 1.0 GB downloaded (images 562 MB in 109 s, OpenTofu with providers 264 MB in 41 s, Docker 95 MB, AWS CLI 84 MB, packages 2 MB), the self-test 52 to 59 s of it. Disk afterwards 5.5 of 19 GB. Memory used with
 everything of the self-test running: 0.6 of 2.8 GB.
 
 | Pin (github.com/opentofu; the folders are computed from the checked zips) | amd64 | arm64 |
@@ -187,7 +192,7 @@ everything of the self-test running: 0.6 of 2.8 GB.
 1.9 GB. **Disk:** 6.1 GB of 20 in use with all of it, 0.9 GB of that the unpacked providers. The development computer has ~34 GB free: one spike VM at a time, deleted at the end.
 
 **After a restart of the VM** (closing the laptop, D13's resume) the learner's cloud must still be there. Floci keeps its data on disk with
-`FLOCI_STORAGE_MODE=persistent`. **With the packet filter off** account, buckets, machines and database were back after every restart (one of the VM, four of Docker); only the machines' addresses are new. The *app* on a machine, and so the balancer, came back only with the image that runs `/etc/rc.local` (D85): the VM's restart and three of Docker's. In the first try, without it, the app was gone and the balancer answered 502. **With it on** it wasn't (D86), so 6.2 and 6.3 need a Reset.
+`FLOCI_STORAGE_MODE=persistent`. **With the packet filter off** account, buckets, machines and database were back after every restart (one of the VM, four of Docker); only the machines' addresses are new. The *app* on a machine, and so the balancer, came back only with the image that runs `/etc/rc.local` (D85): the VM's restart and three of Docker's. In the first try, without it, the app was gone and the balancer answered 502. **With it on** it wasn't in the spike; step 2b mended that (D86), so no lab needs a Reset after a restart.
 
 ```
 learner's terminal:  aws / tofu ──► 127.0.0.1:4566  Floci ──Docker socket──► containers
@@ -335,6 +340,7 @@ devlab_cloud_refused <profile or name> <aws arguments>  # 0 refused, 1 allowed, 
 devlab_cloud_http <curl arguments>           # a stranger's status code
 devlab_cloud_enforced                        # D86's control: 0 works, 1 the test itself doesn't work (10 s)
 devlab_cloud_from <instance> <command> [seconds]   # runs inside a machine, without the root's keys
+devlab_cloud_port <instance> <address> <port>      # from inside a machine: 0 open, 1 closed, 2 the test itself didn't work
 devlab_cloud_address / _machines_ok <number> / _sql   # where a machine answers; all run where AWS says; one query
 devlab_gcp_api / devlab_gcp_token            # a request to floci-gcp; a service account's token
 devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devlab-check-… or tagged devlab-check
@@ -351,7 +357,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Restart of the VM.** Filter off: machine, balancer, database and the role's rights are back after 17 s (2 of 2). Filter on: addresses right, `office` in, `visitor` out (3 of 3, and 3 of 3 restarts of Docker alone). Once in about 13 restarts all machines came back `stopped`: Floci, ended politely, writes that down. Now a unit kills it before Docker stops: 19 of 19 (that alone could be luck; the journal shows the order).
      - **Repairs:** a missing AWS CLI, a changed provider, missing images: 11 to 25 s, names closed all the time, also after a kill. A changed file is refused.
      - **Offline** after the first boot: the whole self-test, 54 s.
-     - **Addresses:** machines get 172.30.0.128 and up; the emulators' .2 and .3 were never taken.
+     - **Addresses:** the network is 10.250.60.0/24 (Windows' Default Switch takes 172.16–31, and a /24 there could hide the way to the host); machines get .128 and up; the emulators' .2 and .3 were never taken.
      - **To the outside:** ten minutes with both emulators, a machine, a balancer, a database and a Cloud Run service up: only Ubuntu's own services (apt, firmware list, clock) asked anything.
      - Still open: arm64 (never run), and `devlab start` with a lab of this VM (step 3).
 
@@ -385,7 +391,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
    | f | A new machine serves after 17–19 s, also when the container was killed; 3–5 of ~100 requests fail; two zones. Instance refresh works but not one by one: 90 of 204 requests got 503 | 6.5, "Requests that fail" |
    | g | Yes, with both helper images prepared. **Disks not:** Floci pulls `alpine:3.21` and the command runs into its time limit. With `FLOCI_SERVICES_EC2_VOLUME_BLOCK_DEVICES=false` making, attaching, detaching, snapshots and deleting work, but the machine sees no disk | That setting, always; 6.6 needs no more, and its README says so. Names: D91 |
    | h | At least 1.8 GB free; `init` links (0.5 s, 28 KB) | 3 GB stay (D83). First boot as a whole: not measured |
-   | i | Filter off, image with `/etc/rc.local`: all back, 1 restart of the VM and 3 of Docker. Without `/etc/rc.local`, 1 of Docker: app gone, balancer 502. **Filter on: no**, 4 of 4 restarts of Docker gave a wrong address of at least one machine, and some stayed stopped (VM restart not tried) | "Reset after a restart" in 6.2 and 6.3 |
+   | i | Filter off, image with `/etc/rc.local`: all back, 1 restart of the VM and 3 of Docker. Without `/etc/rc.local`, 1 of Docker: app gone, balancer 502. **Filter on: no**, 4 of 4 restarts of Docker gave a wrong address of at least one machine, and some stayed stopped (VM restart not tried). **Mended in step 2b:** 19 of 19 restarts of the VM, 3 of 3 of Docker | No Reset needed; the checks look first |
    | j | PostgreSQL 17.12; 4 s, 1.5 s, 5 s; reached at Floci's address, port 7001; protection of an instance works | 6.4 stays |
    | k | 19 resources with only `AWS_ENDPOINT_URL` and keys, no `skip_…`; the second plan is empty (3 of 3); a rule made by hand is shown; the new port goes through; `destroy` leaves no containers. The plan against an empty state wasn't looked at | Step 7 tries that. `google`: 6.7 |
    | l | Nothing open but the VM's SSH; no connection of Floci to the outside in ten minutes (floci-gcp not looked at). PGP of the AWS CLI good; cosign for the images not done | Open points of step 2b |
