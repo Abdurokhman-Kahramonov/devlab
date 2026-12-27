@@ -51,7 +51,7 @@ Fixed are the names `acme-price-lists`, `price-page` (the template) and `~/link.
 - The old key is refused.
 
 **The link**
-- The link in `~/link.txt` opens Karim's contract, and no other file.
+- The link in `~/link.txt` opens Karim's contract, and no other file. It is signed with your own key, not with the root's.
 - It is made for 12 hours at most, and is still good for 30 minutes when you check. If it has ended meanwhile, make a new one.
 
 (The check takes **about a minute**. It writes some small files into the bucket, all called `devlab-check-…`, and removes them with all their versions. The server

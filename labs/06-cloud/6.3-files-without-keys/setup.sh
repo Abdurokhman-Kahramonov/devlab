@@ -41,8 +41,11 @@ for month in 2026-10 2026-11 2026-12; do
     "$((RANDOM % 40 + 20))" "$((RANDOM % 40 + 60))" "$((RANDOM % 9 + 10))" >"prices/$month.csv"
 done
 for supplier in Karim Salima; do
+  # Karim gets more: that is how the story begins.
+  price=$((RANDOM % 40 + 100))
+  [ "$supplier" = Salima ] || price=$((price + 50))
   printf 'Contract 2027 between Acme and %s, number %s\nAcme pays %s for a sack of tea.\nThis price is a secret.\n' "$supplier" \
-    "$(devlab_cloud_random 4)" "$((RANDOM % 90 + 100))" >"contracts/${supplier,,}-2027.txt"
+    "$(devlab_cloud_random 4)" "$price" >"contracts/${supplier,,}-2027.txt"
 done
 devlab_cloud_root s3api create-bucket --bucket "$BUCKET" >/dev/null
 # A new bucket is closed, here as on AWS. Somebody has switched that off, and then let in everybody.
