@@ -918,7 +918,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
      the pod to any address, as root of the VM. Limits: no redirects, only status 200, seconds and bytes. 9.3 uses it, too.
    - *Names of alerts with spaces, quotes or commas:* `amtool` gets every value in quotes. Without them it prints a warning in front of the receiver, and an
      alert that calls the pager was taken for one that doesn't; `alert add` could even make a new alert.
-   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, bash kept a copy of the lock in that subshell, up to 90 seconds
+   - *The lock of a killed check:* while the check waited for the pager in `$(…)`, and in the pipe to the probes, bash kept a copy of the lock in that subshell, up to 90 seconds
      longer than the check. The next check then said that another one is running. Now the subshell closes it first.
 
    One more accepted gap: a rule that looks back 5 minutes (`[5m]`) passes. It rings and it ends in time, so it does what the task asks.

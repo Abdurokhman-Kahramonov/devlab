@@ -656,7 +656,8 @@ b-shop|monitoring/$PROM|shop/$SHOP|8080|open|Prometheus -> the shop, port 8080
 b-alert|monitoring/$PROM|monitoring/$ALERT|9093|open|Prometheus -> Alertmanager, port 9093
 b-pager|monitoring/$ALERT|gateway|9095|open|Alertmanager -> the pager, 172.28.0.1 port 9095
 WAYS
-  awk -F'|' '{ print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | devlab_cap_probes 25 >"$PRIVATE/probed"
+  # exec: bash would keep a copy of the check's lock in the pipe's subshell, which outlives a killed check.
+  awk -F'|' '{ print $1, $2, $3, $4, $5 }' "$PRIVATE/ways" | (exec 9>&-; devlab_cap_probes 25) >"$PRIVATE/probed"
   # They go at once: a rollout needs the pods' share of the quota, and a second round makes its own.
   devlab_k8s_check_cleanup
   timeout 15 kubectl delete networkpolicies -A -l "$DEVLAB_K8S_CHECK_LABEL" >/dev/null 2>&1 9>&-
