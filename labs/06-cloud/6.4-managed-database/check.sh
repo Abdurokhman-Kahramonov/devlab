@@ -77,7 +77,7 @@ plain() { tr -cd 'A-Za-z0-9:/_+=,.@%* ()-' | cut -c 1-"${1:-300}"; }
 
 # databases <file>: the list of all databases, new. 1 when it doesn't come: that isn't an empty one.
 databases() { ask "$1" rds describe-db-instances; came "$1"; }
-# db_is <status> <name>: has the database this status? Without one: it is there.
+# db_is <status> <name>: does the database have this status now? No, too, when nobody answers.
 db_is() {
   local file=is-$2 status
   databases "$file" || return 1
