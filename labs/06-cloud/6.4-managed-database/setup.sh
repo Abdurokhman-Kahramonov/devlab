@@ -33,7 +33,8 @@ devlab_cloud_root iam create-user --user-name builder >/dev/null
 devlab_cloud_root iam put-user-policy --user-name builder --policy-name builder --policy-document "$(jq -n \
   --arg bucket "arn:aws:s3:::$BUCKET" --arg role "$role_arn" '{Version: "2012-10-17", Statement: [
     {Effect: "Allow", Action: ["rds:*", "ec2:*"], Resource: "*"},
-    {Effect: "Allow", Action: "s3:*", Resource: [$bucket, $bucket + "/*"]},
+    {Effect: "Allow", Action: "s3:ListBucket", Resource: $bucket},
+    {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: ($bucket + "/*")},
     {Effect: "Allow", Action: "iam:PassRole", Resource: $role}]}')"
 devlab_cloud_root iam create-access-key --user-name builder --output json |
   jq -r '.AccessKey | "[default]\naws_access_key_id = \(.AccessKeyId)\naws_secret_access_key = \(.SecretAccessKey)"' \
@@ -102,12 +103,15 @@ done | LC_ALL=C sort >"$STATE/vouchers"
   cat <<'END'
 -- The vouchers of the big sale on Friday, for the shop's database. Load this file once, with psql.
 \set ON_ERROR_STOP on
-begin;
+-- Before "begin": in a psql that stays open, an error after it would leave a transaction behind that takes no more commands.
 do $$ begin
   if to_regclass('public.products') is null then
     raise exception 'the tables of the shop are not in this database. Let the shop start with it first, then load this file.';
+  elsif to_regclass('public.vouchers') is not null then
+    raise exception 'the table vouchers is already in this database. Drop it first if you want to load it again.';
   end if;
 end $$;
+begin;
 create table public.vouchers (
   code        text    primary key,
   percent     integer not null,

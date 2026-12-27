@@ -11,14 +11,15 @@ trap 'rm -rf "$work"' EXIT
 have() { "$@" >/dev/null 2>&1; }
 value() { sed -n "s/^$1=//p" ~/shop/db.env; }
 DB_PASSWORD=$(value DB_PASSWORD)
-export DB_PASSWORD PGPASSWORD=$DB_PASSWORD
+export DB_PASSWORD PGPASSWORD=$DB_PASSWORD PGCONNECT_TIMEOUT=5
 db=$(value DB_INSTANCE)
 copy=acme-shop-copy
 
-# available <database>: waits until it runs. (`aws rds wait` looks only every 30 seconds.)
+# available <database>: waits until it runs and answers. (`aws rds wait` looks only every 30 seconds.)
 available() {
   for _ in $(seq 120); do
-    [ "$(aws rds describe-db-instances --db-instance-identifier "$1" --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null)" = available ] && return
+    [ "$(aws rds describe-db-instances --db-instance-identifier "$1" --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null)" = available ] &&
+      have sql "$1" -c 'select 1' && return
     sleep 1
   done
   echo "The database $1 doesn't start." >&2
@@ -98,6 +99,12 @@ if [ "$(sql "$db" -Atc "select to_regclass('public.vouchers') is not null")" = f
       --vpc-security-group-ids "$group" --no-publicly-accessible >/dev/null
   fi
   available "$copy"
+  # After a cut this copy may still be filling: it is available before its rows are in. The primary key comes after the rows. Until
+  # then there is no table, or for a moment not even the database, and so no answer.
+  for _ in $(seq 60); do
+    [ "$(sql "$copy" -Atc "select count(*) from pg_constraint where conrelid = to_regclass('public.vouchers') and contype = 'p'" 2>/dev/null)" != 1 ] || break
+    sleep 1
+  done
   sql "$copy" -c "\\copy public.vouchers to '$work/vouchers.csv' csv"
   # One transaction: after an error halfway there would be a table without its rows.
   sql "$db" -1 -c 'create table public.vouchers (code text primary key, percent integer not null, customer text not null, valid_until date not null)' \

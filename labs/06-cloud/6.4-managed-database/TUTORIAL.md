@@ -241,7 +241,7 @@ As expected: the teas, and no Timur.
 
 ## Only one table
 
-Now bring over the one table, and nothing else. In lab 2.8 you had a dump from `pg_dump`. Try it here:
+Now bring over the one table, and nothing else. If you did lab 2.8, you know `pg_dump`: it writes a table into a file, with everything that belongs to it. Try it here:
 
 ```run
 pg_dump -h $COPY_HOST -p $COPY_PORT -U tea tea -t teas | head -n 5
@@ -316,7 +316,7 @@ Refused. Whoever really wants to delete it has to switch the protection off firs
 
 ## When a data center goes dark
 
-This step is only to read. This emulator takes the options, but nothing happens.
+This step is only to read. This emulator takes the options, but there is nothing behind them.
 
 | Name | What it does |
 |---|---|
@@ -326,8 +326,11 @@ This step is only to read. This emulator takes the options, but nothing happens.
 
 None of the first two helps against `drop table`: it is copied to the other side at once, as every change is.
 
+Careful with the third one **in this emulator**: `aws rds restore-db-instance-to-point-in-time` works, but it gives you a copy of *now*, whatever time you ask
+for. What is lost in the database is lost in this copy, too. Here only a snapshot brings something back.
+
 ```quiz
-Somebody drops a table at 11:20. What helps?
+On the real AWS, somebody drops a table at 11:20. What helps?
 - [x] Point-in-time recovery to 11:19, into a new instance
 - [ ] Multi-AZ
 - [ ] A read replica
@@ -342,8 +345,8 @@ Somebody drops a table at 11:20. What helps?
   emulator takes the option and makes none, so never count on it here.
 - You pay for every hour in which an instance exists, for its disk, and for snapshots. A forgotten copy costs as much as the original.
 
-You have an account of your own and want to see it there? Then set up a budget alert first, take the smallest class, and delete the instances **and the snapshots**
-on the same day. DevLab never asks you for that, and it never checks it.
+You have an account of your own and want to see it there? Do that on your own computer, not in this VM: no real key belongs in here. Set up a budget alert
+first, take the smallest class, and delete the instances **and the snapshots** on the same day. DevLab never asks you for that, and it never checks it.
 
 ## Tidy up
 

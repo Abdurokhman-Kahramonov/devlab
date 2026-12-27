@@ -52,7 +52,7 @@ M_VOUCHERS="the table vouchers is back in acme-shop, with all its rows and its p
 M_ORDERS="the three orders of Friday are still in acme-shop"
 M_DELETE="acme-shop is protected: the cloud refuses to delete such a database"
 M_GROUP="only the shop's servers may go to acme-shop (as written)"
-M_SECRET="nobody finds the password: not in the user data of the template, and not in S3 without a key"
+M_SECRET="no password and no key is in the user data, and nobody reads the settings in S3 without a key"
 
 # --- Asking ---
 
@@ -72,6 +72,9 @@ came() { [ "$(cat "$DIR/$1-rc" 2>/dev/null)" = 0 ]; }
 of() { jq -r "${@:2}" "$DIR/$1" 2>/dev/null; }
 # plain: only what a name, an address or an id has, on one line.
 plain() { tr -cd 'A-Za-z0-9:/_+=,.@%* ()-' | cut -c 1-"${1:-300}"; }
+
+# left <until>: the seconds until then, at least 1.
+left() { local seconds=$(($1 - $(devlab_cloud_uptime))); echo $((seconds > 1 ? seconds : 1)); }
 
 # databases <file>: the list of all databases, new. 1 when it doesn't come: that isn't an empty one.
 databases() { ask "$1" rds describe-db-instances; came "$1"; }
@@ -96,30 +99,6 @@ shop() {
   ) 2>/dev/null || true
 }
 shop_ready() { [ "$(shop "ready-$1" "$2" /actuator/health/readiness)" = 200 ]; }
-
-# vouchers_at <file> <address> <port> <password>: the vouchers in a database, in one word: good, changed, short (rows are missing),
-# none (no such table), nokey, locked, or unknown.
-vouchers_at() {
-  local file=$DIR/$1 facts there key rc
-  shift
-  facts=$(db_sql "$@" "$DB_FACTS" 2>/dev/null) || { echo unknown; return; }
-  IFS='|' read -r _ _ there key _ <<<"$facts"
-  case "$there" in t) ;; f) echo none; return ;; *) echo unknown; return ;; esac
-  db_sql "$@" "$DB_VOUCHERS" >"$file" 2>"$file-error"
-  rc=$?
-  if [ "$rc" = 1 ] || [ "$rc" = 3 ]; then
-    # The database has answered, and refused: the table has other columns, or somebody holds it.
-    if grep -q 'timeout' "$file-error"; then echo locked; else echo changed; fi
-  elif [ "$rc" != 0 ]; then
-    echo unknown
-  elif ! same_vouchers "$file"; then
-    if [ "$(wc -l <"$file")" -lt "$(wc -l <"$STATE/vouchers")" ]; then echo short; else echo changed; fi
-  elif [ "$key" != code ]; then
-    echo nokey
-  else
-    echo good
-  fi
-}
 
 # refuses <name>: tries to delete a database of the check's own, and no other one. 0 it is refused, for its protection, and the
 # database still runs; 1 it was allowed; 2 nobody knows.
@@ -207,7 +186,8 @@ trap 'exit 1' INT TERM HUP
 # --- What is there ---
 
 NAME=devlab-check-$(devlab_cloud_random 5)
-# After a restart of the VM the servers and the database need a moment.
+# After a restart of the VM the servers and the database need a moment. One time for all of them together.
+COMING=$(($(devlab_cloud_uptime) + 75))
 devlab_cloud_until 40 devlab_cloud_machines_ok 0
 db_quiet() { databases databases && [[ ! "$(db_where "$DB" <"$DIR/databases")" =~ ^(creating|modifying|backing-up|rebooting|starting)\  ]]; }
 go ask snapshots rds describe-db-snapshots
@@ -222,8 +202,9 @@ named() {
   ! grep -q '"Name": "pending"' "$DIR/named"
 }
 devlab_cloud_until 15 named
-devlab_cloud_until 60 db_quiet
+devlab_cloud_until "$(left "$COMING")" db_quiet
 wait
+SHOP=$(of named '[.[] | select(.State.Name == "running") | .InstanceId] | if length == 1 then .[0] else empty end')
 
 # For a template that isn't there AWS has an error, and the emulator an empty list.
 case "$(of versions '.LaunchTemplateVersions | length')" in
@@ -258,7 +239,7 @@ elif [ "$STATUS" != available ]; then
   ACCESS="$DB isn't ready, its status is \"$(plain 30 <<<"$STATUS")\". A new database needs a moment. A stopped one: aws rds start-db-instance"
 elif [ -z "$PASSWORD" ]; then
   ACCESS="There is no line DB_PASSWORD=… in ~/shop/db.env. The check needs the password to look into the database."
-elif devlab_cloud_until 30 way_in; [ -z "$FACTS" ]; then
+elif devlab_cloud_until "$(left "$COMING")" way_in; [ -z "$FACTS" ]; then
   if grep -q 'password authentication failed' "$DIR/login-error"; then
     ACCESS="$DB refuses the user shop with the password from ~/shop/db.env. Both have to be as in this file. A new password: aws rds modify-db-instance --cli-input-json …"
   elif grep -q 'database "shop" does not exist' "$DIR/login-error"; then
@@ -292,25 +273,32 @@ new_server() {
 STARTED=$(devlab_cloud_uptime)
 
 # The snapshot's database gets a password of the check, because the old one belongs to the learner and may have changed since, and
-# the protection for the control. `restored` is the word of vouchers_at, `control` the answer of refuses.
+# the protection for the control. `restored` is the word of vouchers_at, `control` the answer of refuses. The first two waits end 180 s
+# after the start: what isn't known by then is unknown.
 restored() {
-  local address port password
+  local address port password until=$((STARTED + 180))
   devlab_cloud_root rds restore-db-instance-from-db-snapshot --db-instance-identifier "$NAME" --db-snapshot-identifier "$SNAPSHOT" \
-    >/dev/null 2>&1 && devlab_cloud_until 90 db_is available "$NAME" || return 1
+    >/dev/null 2>&1 && devlab_cloud_until "$(left "$until")" db_is available "$NAME" || return 1
   password=$(devlab_cloud_random 16)
   CHECK_PASSWORD=$password jq -n --arg name "$NAME" '{DBInstanceIdentifier: $name, MasterUserPassword: env.CHECK_PASSWORD,
     DeletionProtection: true, ApplyImmediately: true}' >"$DIR/modify.json" || return 1
   DEVLAB_CLOUD_FILES=yes devlab_cloud_root rds modify-db-instance --cli-input-json "file://$DIR/modify.json" >/dev/null 2>&1 || return 1
-  devlab_cloud_until 60 db_is available "$NAME" || return 1
+  devlab_cloud_until "$(left "$until")" db_is available "$NAME" || return 1
   read -r _ address port < <(db_where "$NAME" <"$DIR/is-$NAME")
-  devlab_cloud_until 30 db_sql "$address" "$port" "$password" 'select 1' || return 1
+  devlab_cloud_until "$(left "$until")" db_sql "$address" "$port" "$password" 'select 1' || return 1
   vouchers_at restored-rows "$address" "$port" "$password" >"$DIR/restored"
   refuses "$NAME"
   echo $? >"$DIR/control"
 }
+restoring() { restored; echo ended >"$DIR/restoring"; }
 read -r S_OWNER S_STATUS < <(of snapshots --arg name "$SNAPSHOT" \
   '.DBSnapshots[]? | select(.DBSnapshotIdentifier == $name) | "\(.DBInstanceIdentifier) \(.Status)"')
-[ "${S_STATUS:-}" != available ] || go restored
+# One of another database proves nothing about this one.
+COPY=no
+if [ "${S_OWNER:-}" = "$DB" ] && [ "${S_STATUS:-}" = available ]; then
+  COPY=yes
+  go restoring
+fi
 
 # --- An order survives its server ---
 
@@ -323,12 +311,9 @@ server_address() {
   done
   echo "$address"
 }
-# left <until>: the seconds until then, at least 1.
-left() { local seconds=$(($1 - $(devlab_cloud_uptime))); echo $((seconds > 1 ? seconds : 1)); }
-
 # at_shop_1: makes the check's order at shop-1. WHY says what is wrong.
 at_shop_1() {
-  local count running id address status
+  local count running address status
   count=$(of named length)
   running=$(of named '[.[] | select(.State.Name == "running")] | length')
   if [ -z "$count" ] || [ -z "$running" ]; then WHY=$BROKEN; return; fi
@@ -339,8 +324,7 @@ at_shop_1() {
     WHY="$running running servers have the name shop-1, so nobody knows which one you mean. Terminate the old one: aws ec2 terminate-instances --instance-ids …"
     return
   fi
-  id=$(of named '.[] | select(.State.Name == "running") | .InstanceId')
-  address=$(exec 9>&-; server_address "$id" $((STARTED + 15)))
+  address=$(exec 9>&-; server_address "$SHOP" $((STARTED + 15)))
   if [ -z "$address" ]; then WHY=$BROKEN; return; fi
   if ! devlab_cloud_until "$(left $((STARTED + 75)))" shop_ready shop-1 "$address"; then
     WHY="The shop on shop-1 isn't ready. Its log says why: ssh $address tail -n 30 /var/log/shop.log"
@@ -384,7 +368,7 @@ at_shop_1() {
 
 # at_the_new: is the order there on the new server?
 at_the_new() {
-  local address status
+  local address status until
   if [ "$TEMPLATE" = unknown ]; then
     WHY=$BROKEN
   elif [ "$TEMPLATE" = no ]; then
@@ -401,7 +385,10 @@ at_the_new() {
   fi
   address=$(exec 9>&-; server_address "$NEW" $((NEW_STARTED + 60)))
   if [ -z "$address" ]; then WHY=$BROKEN; return; fi
-  if ! devlab_cloud_until "$(left $((NEW_STARTED + 120)))" shop_ready new "$address"; then
+  # One that had to wait for shop-1 has less time: with the restore, all of this ends 180 s after the start.
+  until=$((NEW_STARTED + 120))
+  [ "$until" -le $((STARTED + 180)) ] || until=$((STARTED + 180))
+  if ! devlab_cloud_until "$(left "$until")" shop_ready new "$address"; then
     WHY="The shop doesn't start on a new server from the template, while it runs on shop-1. Are the settings in S3 still good? Start a server yourself, and look into its /var/log/shop.log.$OLD_DEFAULT"
     return
   fi
@@ -426,26 +413,42 @@ else
   line "$M_SURVIVES" "$WHY"
 fi
 
-# --- The snapshot ---
+# --- The snapshot, and after Friday ---
 
-wait
+# Not `wait`: a restore that hangs must not take the whole time of the check. cleanup waits for the rest of it.
+[ "$COPY" = no ] || devlab_cloud_until "$(left $((STARTED + 180)))" test -e "$DIR/restoring"
+RESTORED=$(cat "$DIR/restored" 2>/dev/null)
+CONTROL=$(cat "$DIR/control" 2>/dev/null)
+REAL=unknown
+[ -n "$ACCESS" ] || REAL=$(vouchers_at real-rows "$ADDRESS" "$PORT" "$PASSWORD")
+
+# How to get a good snapshot. After Friday a new one doesn't help when the vouchers are lost everywhere.
+if [ ! -e "$STATE/friday-done" ]; then
+  AGAIN="When the table vouchers is in $DB, take one: aws rds create-db-snapshot. An old one with this name has to go first."
+elif [ "$REAL" = good ]; then
+  AGAIN="The table is back in $DB, so you can take it again: aws rds create-db-snapshot. An old one with this name has to go first."
+elif [[ $REAL =~ ^(none|short|changed)$ ]]; then
+  AGAIN="Friday is over, and $DB doesn't have all vouchers either, so a new snapshot doesn't bring them back. If no other snapshot or database of yours has them, only Reset helps."
+else
+  AGAIN="First the table vouchers has to be in $DB as before, and then a new snapshot helps."
+fi
 if ! came snapshots; then
   WHY=$BROKEN
 elif [ -z "${S_OWNER:-}" ]; then
-  WHY="There is no snapshot with the name $SNAPSHOT. aws rds create-db-snapshot"
+  WHY="There is no snapshot with the name $SNAPSHOT. $AGAIN"
+elif [ "$S_OWNER" != "$DB" ]; then
+  WHY="The snapshot $SNAPSHOT is of another database ($(plain 63 <<<"$S_OWNER")), not of $DB. $AGAIN"
 elif [ "$S_STATUS" != available ]; then
   WHY="The snapshot $SNAPSHOT isn't ready, its status is \"$(plain 30 <<<"$S_STATUS")\". Check again in a moment."
 else
-  case "$(cat "$DIR/restored" 2>/dev/null)" in
+  case "$RESTORED" in
     good) WHY="" ;;
-    none) WHY="The check has restored the snapshot, and there is no table vouchers in it. It was taken before you loaded ~/shop/vouchers.sql, or of another database. Delete it, and take it again when the table is there." ;;
-    short | changed | nokey) WHY="The check has restored the snapshot, and the table vouchers in it isn't the one from ~/shop/vouchers.sql." ;;
+    none) WHY="The check has restored the snapshot, and there is no table vouchers in it: it was taken before you loaded ~/shop/vouchers.sql. $AGAIN" ;;
+    short | changed | nokey) WHY="The check has restored the snapshot, and the table vouchers in it isn't the one from ~/shop/vouchers.sql. $AGAIN" ;;
     *) WHY=$BROKEN ;;
   esac
 fi
 line "$M_SNAPSHOT" "$WHY"
-
-# --- After Friday ---
 
 BEFORE_FRIDAY=""
 if [ ! -e "$STATE/friday-done" ]; then
@@ -458,9 +461,12 @@ elif [ -n "$BEFORE_FRIDAY" ]; then
   line "$M_VOUCHERS" "$BEFORE_FRIDAY"
   line "$M_ORDERS" "$BEFORE_FRIDAY"
 else
-  case "$(vouchers_at real-rows "$ADDRESS" "$PORT" "$PASSWORD")" in
+  case "$REAL" in
     good) WHY="" ;;
-    none) WHY="There is no table vouchers in $DB." ;;
+    none)
+      WHY="There is no table vouchers in $DB."
+      [ "$RESTORED" != good ] || WHY+=" Your snapshot $SNAPSHOT still has it."
+      ;;
     short) WHY="The table vouchers is there, but it has $(wc -l <"$DIR/real-rows") rows. There were $(wc -l <"$STATE/vouchers")." ;;
     changed) WHY="The table vouchers is there, but it isn't as before: other rows, or other columns. Compare it with the one in the restored database." ;;
     nokey) WHY="All rows are back, but code isn't the primary key of the table. Without it the same code can come in twice. Look: \\d vouchers, in both databases." ;;
@@ -473,7 +479,7 @@ else
   LIST=$(cut -d'|' -f1 "$STATE/friday-orders" 2>/dev/null | paste -sd,)
   if [[ ! $LIST =~ ^[0-9]+,[0-9]+,[0-9]+$ ]]; then
     WHY="The check's notes about Friday are gone. Click Reset."
-  elif ! sql "$DB_ORDERS where id in ($LIST) order by id" >"$DIR/orders" 2>"$DIR/orders-error"; then
+  elif ! sql "$(db_orders "id in ($LIST)")" >"$DIR/orders" 2>"$DIR/orders-error"; then
     WHY=$BROKEN
     if grep -q 'timeout' "$DIR/orders-error"; then WHY=$LOCKED; fi
     if grep -q 'does not exist' "$DIR/orders-error"; then WHY="The table orders in $DB is gone, or it isn't the shop's any more."; fi
@@ -498,9 +504,9 @@ if databases now; then
 fi
 case "$SETTING" in
   true)
-    if came snapshots && [ "${S_STATUS:-}" != available ]; then
-      later "whether the cloud refuses to delete a protected database. The check tries that with a copy from your snapshot $SNAPSHOT."
-    elif [ "$(cat "$DIR/control" 2>/dev/null)" = 0 ]; then
+    if came snapshots && [ "$COPY" = no ]; then
+      later "whether the cloud refuses to delete a protected database. The check tries that with a copy, and needs a good snapshot $SNAPSHOT of $DB for it."
+    elif [ "$CONTROL" = 0 ]; then
       line "$M_DELETE" ""
     else
       line "$M_DELETE" "$BROKEN"
@@ -513,8 +519,8 @@ esac
 
 # --- Who may go to the database, as written ---
 
-# "good", "closed" (nothing lets the shop in), or "foreign <rule>": the first rule for somebody else. An error when a group isn't
-# in the list: then nobody knows its rules.
+# "good", "port" (the shop may go to the emulator's own port, but not to 5432), "closed" (nothing lets it in), or "foreign <rule>":
+# the first rule for somebody else. An error when a group isn't in the list: then nobody knows its rules.
 RULES='
 def list: if type == "array" then . else [] end;
 ($databases[0].DBInstances[] | select(.DBInstanceIdentifier == $name)) as $database
@@ -530,8 +536,8 @@ def list: if type == "array" then . else [] end;
 | first($rules[] | select(.source | IN($web[]) | not)
     | "foreign " + (if .all then "everything" else "\(.protocol) \([.from, .to] | unique | map(tostring) | join("-"))" end)
       + " from " + (if $names[.source] then "the group " + $names[.source] else .source end) + " (in the group " + .group + ")")
-  // (if any($rules[]; .all or (.protocol == "tcp" and any((5432, $database.Endpoint.Port) as $port | .from <= $port and .to >= $port; .)))
-      then "good" else "closed" end)'
+  // ($database.Endpoint.Port as $own | def opens($port): any($rules[]; .all or (.protocol == "tcp" and .from <= $port and .to >= $port));
+      if opens(5432) then "good" elif opens($own) then "port" else "closed" end)'
 if ! came databases || ! came groups; then
   line "$M_GROUP" "$BROKEN"
 elif [ -z "${STATUS:-}" ]; then
@@ -540,6 +546,7 @@ else
   ANSWER=$(jq -n -r --slurpfile databases "$DIR/databases" --slurpfile groups "$DIR/groups" --arg name "$DB" "$RULES" 2>/dev/null | plain 200)
   case "$ANSWER" in
     good) WHY="" ;;
+    port) WHY="The rule lets in the group shop-web on port $PORT. That is only this emulator's port. On the real AWS PostgreSQL answers on port 5432, so the rule has to say 5432." ;;
     closed) WHY="No rule in the security group of $DB lets in the group shop-web on port 5432. On the real AWS the shop would wait for its database for ever." ;;
     foreign\ *) WHY="A rule lets in others, too: ${ANSWER#foreign }. Only the group shop-web needs the database." ;;
     *) WHY=$BROKEN ;;
@@ -551,20 +558,35 @@ else
       *) WHY=$BROKEN ;;
     esac
   fi
-  line "$M_GROUP" "$WHY"
+  # And is a new server of the shop in this group? The security groups of the check's own one.
+  if [ -z "$WHY" ] && [ -z "$NEW" ]; then
+    later "whether a new server may go to $DB. First one has to start from the template."
+  else
+    if [ -z "$WHY" ]; then
+      ask new ec2 describe-instances --instance-ids "$NEW"
+      case "$(of new '[.Reservations[].Instances[].SecurityGroups[].GroupName] | if length == 0 then empty else any(. == "shop-web") end')" in
+        true) ;;
+        false) WHY="The rules are good, but a new server from the template isn't in the group shop-web, so on the real AWS the shop would wait for its database for ever.$OLD_DEFAULT" ;;
+        *) WHY=$BROKEN ;;
+      esac
+    fi
+    line "$M_GROUP" "$WHY"
+  fi
 fi
 
 # --- The password ---
 
-# has_secret: is one of the passwords in the text on stdin?
+# has_secret: stdin has one of the passwords, or something that looks like a key of AWS, as in 6.3. `test` is the root's key in this
+# emulator.
 SECRETS=("$PASSWORD" "$(cat "$STATE/password")")
 has_secret() {
   local text entry
   text=$(cat)
   for entry in "${SECRETS[@]}"; do [[ -n $entry && $text == *"$entry"* ]] && return 0; done
-  return 1
+  grep -qiE "secret_?access_?key[\"' ]*[:=][\"' ]*(test([^a-z0-9]|\$)|[a-z0-9/+]{16})|(^|[^a-z0-9])test:test([^a-z0-9]|\$)" <<<"$text" ||
+    grep -qE '(^|[^A-Z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Z0-9]|$)' <<<"$text"
 }
-# look: stdin is user data as AWS gives it, base64. 0: a password is in it, 1: none, 2: nobody can say. As in 6.2.
+# look: stdin is user data as AWS gives it, base64. 0: a password or a key is in it, 1: none, 2: nobody can say. As in 6.2.
 # The emulator and cloud-init unpack what is packed again (gzip, base64), so this does it too, layer by layer: the emulator
 # goes 5 deep. What a script puts together by itself isn't seen here.
 look() {
@@ -586,10 +608,11 @@ look() {
   done
   return 2
 }
+PACKED="is packed so often, or is so big, that the check can't look into it. Give the script itself, as base64 once."
 if [ "$TEMPLATE" = unknown ]; then
   line "$M_SECRET" "$BROKEN"
 elif [ "$TEMPLATE" = no ]; then
-  later "whether somebody finds the password. First there has to be a template."
+  later "whether a password or a key is in the user data. First there has to be a template."
 else
   WHY="" LOOKED=0
   while read -r version text; do
@@ -597,16 +620,32 @@ else
     LOOKED=$((LOOKED + 1))
     look <<<"$text"
     case $? in
-      0) WHY="Version $version of the template shop has the password in its user data, and everybody who may read templates sees it. It belongs into the settings in S3. Make a version without it, make that one the default, and delete this one." ;;
+      0) WHY="Version $version of the template shop has the password or a key in its user data, and everybody who may read templates sees it. The password belongs into the settings in S3. Make a version without it, make that one the default, and delete this one." ;;
       1) continue ;;
-      *) WHY="The user data in version $version of the template is packed so often, or is so big, that the check can't look into it. Give the script itself, as base64 once." ;;
+      *) WHY="The user data in version $version of the template $PACKED" ;;
     esac
     break
   done < <(of versions '.LaunchTemplateVersions[] | "\(.VersionNumber) \(.LaunchTemplateData.UserData // "")"')
   if [ -z "$WHY" ] && [ "$LOOKED" != "$(of versions '.LaunchTemplateVersions | length')" ]; then WHY=$BROKEN; fi
+  # shop-1 can have user data of its own. Without exactly one shop-1 the line about the order has failed already.
+  if [ -z "$WHY" ] && [ -n "$SHOP" ]; then
+    if ! devlab_cloud_root ec2 describe-instance-attribute --instance-id "$SHOP" --attribute userData --query UserData.Value \
+      --output text >"$DIR/shop-data" 2>/dev/null || [ ! -s "$DIR/shop-data" ]; then
+      WHY=$BROKEN
+    else
+      look <"$DIR/shop-data"
+      case $? in
+        0) WHY="shop-1 was started with the password or a key in its user data. Terminate it, and start a new one from the clean template." ;;
+        1) ;;
+        *) WHY="The user data of shop-1 $PACKED" ;;
+      esac
+    fi
+  fi
+  # Only a refusal counts. A stranger who gets "404" may look around in the bucket, or there is nothing to protect any more.
   if [ -z "$WHY" ]; then
     case "$(devlab_cloud_http "$SETTINGS_URL")" in
-      403 | 404) ;;
+      403) ;;
+      404) WHY="A stranger isn't refused, he hears that there is no file shop.env in acme-shop-settings. Is the file gone, or the bucket, or may everybody look into it? aws s3 ls s3://acme-shop-settings/" ;;
       2*) WHY="Everybody in the world can read the settings with the password, without any key: curl $SETTINGS_URL. Who has opened the bucket acme-shop-settings?" ;;
       *) WHY=$BROKEN ;;
     esac
@@ -617,6 +656,6 @@ fi
 # --- Only a word ---
 
 COPIES=$(of databases --arg name "$DB" '[.DBInstances[].DBInstanceIdentifier | select(. != $name and (startswith("devlab-check-") | not))] | join(", ")' | plain 200)
-[ -z "$COPIES" ] || info "There is another database: $COPIES. On the real AWS it costs as much as the first one, every hour. Delete it when you don't need it any more."
+[ -z "$COPIES" ] || info "There is another database: $COPIES. If it is a copy of $DB, it has all the shop's data and the same password, and nobody looks after it. And on the real AWS it costs as much as the first one, every hour. Delete it when you don't need it any more."
 
 end

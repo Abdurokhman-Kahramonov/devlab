@@ -45,20 +45,24 @@ The shop's log is `/var/log/shop.log` there.
 - The three orders of Friday are still in `acme-shop`.
 - `acme-shop` is protected, and the cloud refuses to delete such a database. (The check tries that with a copy of its own, never with your database.)
 - Only the group `shop-web` may go to the database, and it has no address on the internet. *As written:* the check reads this, see below.
-- The password isn't in the user data of the template, in no version of it, and nobody gets the settings out of S3 without a key.
+- No password and no AWS key is in the user data: not in the template, in no version of it, and not in that of `shop-1`. And nobody gets the settings out
+  of S3 without a key.
 
-The check needs a minute or two. It starts a server and a database of its own, and takes both away again.
+The check needs a minute or two. It starts a server and a database of its own, and takes both away again. Into `acme-shop` it writes one product and one order,
+and removes them afterwards, so the next order numbers jump. Everything that it makes is called `devlab-check-…`. Don't use such names yourself: the check
+deletes what is called like that.
 
 ## What is different in the real cloud
 
 - **The security group works there.** This emulator filters no traffic to a database, so your `psql` gets in from this VM. On the real AWS it would wait and
   then give up: this VM isn't in the group `shop-web`. People go through a server in the right group then.
 - **The address.** A real database has a name such as `acme-shop.c9akciq32.us-east-1.rds.amazonaws.com`, and port 5432. Here it is an IP address with a port
-  from 7001 on. In the rule of the security group you write 5432 all the same.
+  from 7001 on. In the rule of the security group you write 5432 all the same: a rule for 7001 would help nobody there.
 - **Time.** A new or a restored database takes 5 to 15 minutes there. Here it takes some seconds.
 - **The last snapshot.** When you delete a database, AWS can make a final snapshot (`--final-db-snapshot-identifier`). This emulator takes the option and
   makes **none**. It also always runs PostgreSQL 17, whatever version you ask for.
-- **Not here, only to read:** *Multi-AZ*, a second database in another data center that takes over when the first one fails. *Point-in-time recovery*, a
-  restore to any second of the last days, out of the automatic backups; on Friday that would have been the better tool. And AWS can keep the password for you
-  in its Secrets Manager (`ManageMasterUserPassword`), so that no person has to know it.
+- **Point-in-time recovery** is a restore to any second of the last days, out of the automatic backups. On the real AWS it would have been the better tool on
+  Friday. This emulator has the command, but it gives you a copy of **now**, whatever time you ask for. So here only your snapshot helps.
+- **Not here, only to read:** *Multi-AZ*, a second database in another data center that takes over when the first one fails. And AWS can keep the password for
+  you in its Secrets Manager (`ManageMasterUserPassword`), so that no person has to know it.
 - **The bill.** A database costs money every hour, also when nobody uses it, and a restored copy costs the same again.

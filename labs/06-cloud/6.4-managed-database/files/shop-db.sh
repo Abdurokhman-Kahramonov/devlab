@@ -24,11 +24,13 @@ db_where() {
 
 # db_sql <address> <port> <password> <query>: as the user shop in the database shop. The password goes through the environment.
 # Queries are the scripts' own words; what comes from outside gets into them only as a number or as a time that was looked at.
-# The check's lock (9) stays here. The path is set, because the learner can have changed it for his user.
+# The check's lock (9) stays here. The path is set, because the learner can have changed it for his user. What comes back is the
+# learner's, so it has limits: 10 MB in a file, and 256 MB of memory, where psql keeps an answer before it prints it.
 db_sql() {
   [[ $1 =~ ^[A-Za-z0-9.-]+$ && $2 =~ ^[0-9]{2,5}$ ]] || return 2
   (
     exec 9>&-
+    ulimit -f 10240 && ulimit -v 262144 || exit 2
     export PGPASSWORD=$3 PGCONNECT_TIMEOUT=5
     exec timeout -k 5 30 psql -X -q -w -At -F '|' -v ON_ERROR_STOP=1 -h "$1" -p "$2" -U shop -d shop \
       -c "set search_path = pg_catalog, public; set lock_timeout = '5s'; set statement_timeout = '20s'" -c "$4" </dev/null
@@ -48,9 +50,40 @@ DB_FACTS="select to_regclass('public.products') is not null, to_regclass('public
 DB_VOUCHERS="select left(code::text, 100), percent::int, left(customer::text, 100), to_char(valid_until::date, 'YYYY-MM-DD')
   from public.vouchers limit 1000"
 
-# One order per line. With "where" behind it.
-DB_ORDERS="select id, product_id, quantity, total_cents, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-  from public.orders"
+# db_orders <condition>: the query for orders, one per line. Three are wanted, so ten are enough to see that something is wrong.
+db_orders() {
+  echo "select left(id::text, 20), left(product_id::text, 20), left(quantity::text, 20), left(total_cents::text, 20),
+    to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+    from public.orders where $1 order by id limit 10"
+}
 
 # same_vouchers <file>: is this the list that setup has made? The order of the lines doesn't matter.
 same_vouchers() { LC_ALL=C sort "$1" | cmp -s - "$STATE/vouchers"; }
+
+# vouchers_at <file> <address> <port> <password>: the vouchers in a database, in one word: good, changed, short (rows are missing),
+# none (no such table), nokey, locked, or unknown. The rows are in the file, in $DIR.
+vouchers_at() {
+  local file=$DIR/$1 facts there key rc
+  shift
+  facts=$(db_sql "$@" "$DB_FACTS" 2>/dev/null) || { echo unknown; return; }
+  IFS='|' read -r _ _ there key _ <<<"$facts"
+  case "$there" in t) ;; f) echo none; return ;; *) echo unknown; return ;; esac
+  db_sql "$@" "$DB_VOUCHERS" >"$file" 2>"$file-error"
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    # Only a table that is built in another way is "changed". A lost connection or a slow database says nothing about it.
+    if grep -q 'lock timeout' "$file-error"; then
+      echo locked
+    elif grep -qE 'ERROR: .*(does not exist|cannot cast|cannot be cast|invalid input syntax|out of range)' "$file-error"; then
+      echo changed
+    else
+      echo unknown
+    fi
+  elif ! same_vouchers "$file"; then
+    if [ "$(wc -l <"$file")" -lt "$(wc -l <"$STATE/vouchers")" ]; then echo short; else echo changed; fi
+  elif [ "$key" != code ]; then
+    echo nokey
+  else
+    echo good
+  fi
+}

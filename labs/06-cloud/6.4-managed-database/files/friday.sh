@@ -5,6 +5,10 @@
 #
 # Orders and accident are one transaction. What will be written stands in the file friday-plan before, so that a second run after
 # a kill can tell by the times of the orders whether the first one came through. friday-done is the end.
+#
+# When this script is killed, its psql may go on for some seconds, and the database may even finish without it. So the next run waits
+# for both before it looks: for the programs of the first one, which have inherited the lock 8, and for its transaction, which holds
+# a lock in the database (settled). Without that it would say "nothing was changed", and a moment later everything is.
 set -uo pipefail
 # shellcheck source=/dev/null
 source /opt/devlab/lib/cloud.sh
@@ -33,6 +37,11 @@ if ! flock -n 9; then
   flock -w 300 9 || stop "the check is still running."
   [ ! -e "$STATE/friday-done" ] || over
 fi
+exec 8>"$STATE/friday.lock"
+if ! flock -n 8; then
+  echo "An interrupted run of this script is still ending..."
+  flock -w 70 8 || stop "an interrupted run of this script hasn't ended yet. Try again in a moment."
+fi
 
 DIR=$(devlab_cloud_temp folder) || stop "$BROKEN"
 trap 'rm -rf "${DIR:?}"' EXIT
@@ -48,6 +57,9 @@ read -r status address port < <(db_where "$DB" <"$DIR/databases")
 [ "$status" = available ] || stop "the database $DB isn't ready. Its status is \"$status\"."
 password=$(db_password) || stop "there is no DB_PASSWORD in ~/shop/db.env."
 q() { db_sql "$address" "$port" "$password" "$1" 2>"$DIR/error"; }
+# settled: no transaction of Friday is still running in the database. It holds the lock 64 until its end.
+settled() { q 'select pg_advisory_xact_lock(64)'; }
+if [ -e "$STATE/friday-plan" ]; then devlab_cloud_until 25 settled; fi
 if ! facts=$(q "$DB_FACTS"); then
   if grep -q 'password authentication failed' "$DIR/error"; then
     stop "the database $DB refuses the password from ~/shop/db.env."
@@ -56,12 +68,13 @@ if ! facts=$(q "$DB_FACTS"); then
   fi
   stop "$BROKEN"
 fi
-IFS='|' read -r products orders vouchers key comment <<<"$facts"
+IFS='|' read -r products orders _ _ comment <<<"$facts"
 
 # came_through: yes when the orders of the plan are in the database, no when none of them is; nothing when nobody knows.
 came_through() {
   local number
   [ -s "$STATE/friday-plan" ] || { echo no; return; }
+  devlab_cloud_until 25 settled || return 0
   number=$(q "select count(*) from public.orders where created_at in ($(times))") || return 0
   case "$number" in 3) echo yes ;; 0) echo no ;; esac
 }
@@ -75,11 +88,13 @@ THROUGH=$(came_through)
 [ -n "$THROUGH" ] || stop "$BROKEN"
 
 if [ "$THROUGH" = no ]; then
-  [ "$vouchers" = t ] || stop "the table vouchers isn't in the database. Load ~/shop/vouchers.sql, and then take the snapshot."
-  q "$DB_VOUCHERS" >"$DIR/vouchers" || stop "the table vouchers in the database isn't the one from ~/shop/vouchers.sql. Drop it, load the file again, and take a new snapshot."
-  if [ "$key" != code ] || ! same_vouchers "$DIR/vouchers"; then
-    stop "the table vouchers in the database isn't as in ~/shop/vouchers.sql any more. Drop it, load the file again, and take a new snapshot."
-  fi
+  case "$(vouchers_at vouchers "$address" "$port" "$password")" in
+    good) ;;
+    none) stop "the table vouchers isn't in the database. Load ~/shop/vouchers.sql, and then take the snapshot." ;;
+    locked) stop "another psql is still open, in the middle of a transaction, and holds the table vouchers. Close it." ;;
+    short | changed | nokey) stop "the table vouchers in the database isn't as in ~/shop/vouchers.sql. Drop it, load the file again, and take a new snapshot." ;;
+    *) stop "$BROKEN" ;;
+  esac
   read -r owner state taken < <(jq -r --arg name "$SNAPSHOT" '.DBSnapshots[]? | select(.DBSnapshotIdentifier == $name)
     | "\(.DBInstanceIdentifier) \(.Status) \(.SnapshotCreateTime)"' "$DIR/snapshots")
   [ -n "${owner:-}" ] || stop "there is no snapshot with the name $SNAPSHOT. After Friday, you would need it."
@@ -94,24 +109,29 @@ if [ "$THROUGH" = no ]; then
     stop "the snapshot $SNAPSHOT is older than the table vouchers, so the vouchers aren't in it. Delete it and take a new one."
 
   # --- The plan ---
-  ids=$(q "select id from public.products where name !~ '^devlab-check-' order by id limit 3") || stop "$BROKEN"
-  [[ $ids =~ ^[0-9]+$'\n'[0-9]+$'\n'[0-9]+$ ]] || stop "the shop needs three products at least in its table products."
-  now=$(date -u +%Y-%m-%dT%H:%M:%S)
-  part=$((RANDOM * 30))
-  : >"$STATE/friday-plan.new" || stop "$BROKEN"
-  while read -r id; do
-    part=$((part + 1000 + RANDOM % 4000))
-    printf '%s %s %s.%06dZ\n' "$id" "$((RANDOM % 5 + 1))" "$now" "$part" >>"$STATE/friday-plan.new" || stop "$BROKEN"
-  done <<<"$ids"
-  mv "$STATE/friday-plan.new" "$STATE/friday-plan" || stop "$BROKEN"
+  # That of an interrupted run is used again, if its products are still there: should that run come through after all, its orders are
+  # the ones that are noted below.
+  if [ ! -s "$STATE/friday-plan" ] ||
+    [ "$(q "select count(*) from public.products where id in ($(cut -d' ' -f1 "$STATE/friday-plan" | paste -sd,))")" != 3 ]; then
+    ids=$(q "select id from public.products where name !~ '^devlab-check-' order by id limit 3") || stop "$BROKEN"
+    [[ $ids =~ ^[0-9]+$'\n'[0-9]+$'\n'[0-9]+$ ]] || stop "the shop needs three products at least in its table products."
+    now=$(date -u +%Y-%m-%dT%H:%M:%S)
+    part=$((RANDOM * 30))
+    : >"$STATE/friday-plan.new" || stop "$BROKEN"
+    while read -r id; do
+      part=$((part + 1000 + RANDOM % 4000))
+      printf '%s %s %s.%06dZ\n' "$id" "$((RANDOM % 5 + 1))" "$now" "$part" >>"$STATE/friday-plan.new" || stop "$BROKEN"
+    done <<<"$ids"
+    mv "$STATE/friday-plan.new" "$STATE/friday-plan" || stop "$BROKEN"
+  fi
 
   # --- Friday ---
-  sql="begin;"
+  sql="begin; select pg_advisory_xact_lock(64);"
   while read -r id quantity at; do
     sql+=" insert into public.orders (product_id, quantity, total_cents, created_at) values
       ($id, $quantity, (select price_cents * $quantity from public.products where id = $id), '$at');"
   done <"$STATE/friday-plan"
-  if ! q "$sql drop table public.vouchers; commit;"; then
+  if ! q "$sql drop table public.vouchers; commit;" >/dev/null; then
     THROUGH=$(came_through)
     if [ "$THROUGH" = no ]; then
       stop "the database doesn't let anybody drop the table vouchers. Is another psql still open, in the middle of a transaction? Or does a view need the table?"
@@ -123,7 +143,7 @@ if [ "$THROUGH" = no ]; then
 fi
 
 # --- For the check: the orders with their numbers. And the file with the vouchers goes, too. ---
-if ! q "$DB_ORDERS where created_at in ($(times)) order by id" >"$DIR/orders" || [ "$(wc -l <"$DIR/orders")" != 3 ]; then
+if ! q "$(db_orders "created_at in ($(times))")" >"$DIR/orders" || [ "$(wc -l <"$DIR/orders")" != 3 ]; then
   echo "Friday has happened, but the database doesn't answer any more. Run ~/friday.sh again." >&2
   exit 1
 fi
