@@ -20,8 +20,8 @@ This is what is left:
 | Last night's **backup** | `~/backup/shop-….sql`, a copy of the whole database as SQL commands (made with `pg_dump --clean --if-exists`) |
 | The pager | As in lab 9.4: it runs on the VM, and writes into `/var/lib/pager/messages` |
 
-Your `kubectl` is the administrator of the new cluster already. Four things on the way back are broken. You know each of them from a lab before, and
-at least one of them doesn't say that it is broken.
+Your `kubectl` is the administrator of the new cluster already. Four things on the way back will stop you or surprise you. You know each of them from
+a lab before, and at least one of them keeps quiet.
 
 ## Your task
 1. **Bring the platform back** with OpenTofu, and **the shop** with its pipeline. Don't take a wall down to get there faster.
@@ -62,9 +62,10 @@ and OpenTofu no longer knows anything that it has built.
 **The runbook**
 - `~/runbook.md` isn't empty, and has no secrets in it. Nobody grades the text.
 
-(The check takes **about two minutes**, and longer when your pipeline is slow. Push before you click Check, and run no `tofu` and no push while it works. It takes its commit
-back at the end. If it is stopped in the middle, the walls and the errors repair themselves after a few minutes, and the next check puts
-back the rest: click Check again.)
+(The check takes **about two minutes**, and longer when your pipeline is slow. Push before you click Check, and run no `tofu` and
+no push while it works. It takes its commit back at the end. If it is stopped in the middle, the walls and the errors repair
+themselves after a few minutes, and the next check puts back the rest: click Check again. Only when the VM restarts in just that
+moment, the walls come back with the next Check, or with your `tofu apply`.)
 
 ## Commands you'll use
 `tofu plan`, `tofu apply`, `tofu force-unlock`, `kubectl create token`, `kubectl config view`, `kubectl exec -i`, `psql`, `git push`, `curl --cacert`,

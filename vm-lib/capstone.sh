@@ -2791,8 +2791,9 @@ except OSError:
 print("".join(c if c.isprintable() else " " for c in text).strip()[:300])' "$1"
 }
 
-# devlab_cap_login_rule <commit>: only `deployer`, and Kubernetes' own controllers, may bring the shop's image of this commit
-# into the Deployment shop: so the API server says who the pipeline is. Non-zero: the rule didn't count in time,
+# devlab_cap_login_rule <commit>: only `deployer`, and Kubernetes itself (the controller that writes the number of the version
+# into a Deployment), may bring the shop's image of this commit into the Deployment shop: so the API server says who the pipeline is.
+# Not every login of kube-system: one that somebody made there with all rights is an administrator, too. Non-zero: the rule didn't count in time,
 # which is known only once it has refused the administrator (a try that changes nothing).
 devlab_cap_login_rule() {
   timeout 30 kubectl --request-timeout=15s apply -f - >/dev/null 2>&1 <<YAML || return 1
@@ -2816,7 +2817,7 @@ spec:
     - name: cluster
       expression: >-
         variables.user.startsWith('system:') && variables.user != 'system:admin'
-        && (!variables.user.startsWith('system:serviceaccount:') || variables.user.startsWith('system:serviceaccount:kube-system:'))
+        && (!variables.user.startsWith('system:serviceaccount:') || variables.user == 'system:serviceaccount:kube-system:deployment-controller')
         && !(has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
   validations:
     - expression: >-

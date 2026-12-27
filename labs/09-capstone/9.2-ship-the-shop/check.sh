@@ -625,7 +625,7 @@ spec:
     - name: cluster
       expression: >-
         variables.user.startsWith('system:') && variables.user != 'system:admin'
-        && (!variables.user.startsWith('system:serviceaccount:') || variables.user.startsWith('system:serviceaccount:kube-system:'))
+        && (!variables.user.startsWith('system:serviceaccount:') || variables.user == 'system:serviceaccount:kube-system:deployment-controller')
         && !(has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
   validations:
     - expression: >-

@@ -38,7 +38,12 @@ left() {
   echo "$rest"
 }
 kube() { timeout 30 kubectl --request-timeout=15s "$@" 9>&-; }
-later() { info "Not tested yet: $1"; }
+# later <what>: a line that can't be tested now. If nothing else fails, the end says so: what wasn't tested doesn't pass.
+SKIPPED=no
+later() {
+  SKIPPED=yes
+  info "Not tested yet: $1"
+}
 # slow <what the check didn't do>: why a step doesn't begin any more.
 slow() { info "$(passed) seconds are gone already, so the check $1. After a restart of the VM, or after a check that was stopped, the first minutes go into waiting and cleaning up: check again. If that doesn't help, is something else running on the VM?"; }
 printable() { devlab_cap_printable "$PRIVATE/secrets"; }
@@ -112,6 +117,7 @@ REPO=$DEVLAB_CHECK_DIR/shop
     done' 2>/dev/null
   cat "$STATE/password"
   echo
+  echo "$DEVLAB_GITEA_LEARNER_PASSWORD"
   kubectl config view --raw --minify -o jsonpath='{.users[0].user.client-key-data}' 2>/dev/null
   echo
 } >"$PRIVATE/secrets"
@@ -216,7 +222,8 @@ fi
 # --- The shop as it is ---
 
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-HEAD_RUN=$(devlab_hello_run "$HEAD_SHA" "$(left 60)" push)
+# exec, here and below: a subshell that waits must not keep the check's lock when only the check is killed.
+HEAD_RUN=$(exec 9>&-; devlab_hello_run "$HEAD_SHA" "$(left 60)" push)
 # After a restart of the VM, or right after another check, pods need a moment. One limit for all of them.
 PODS_UNTIL=$(($(passed) + $(left 45)))
 LONGER=no
@@ -262,9 +269,17 @@ fi
 
 # In a cluster without the two namespaces, nothing is made by hand and nobody may do anything: that says nothing.
 PLACED=no
-if [ "$KNOWN" = yes ] && [ "$(kube get namespaces shop monitoring -o name 2>/dev/null | wc -l)" = 2 ]; then PLACED=yes; fi
+if [ "$KNOWN" = yes ]; then
+  if ! SPACES=$(kube get namespaces shop monitoring --ignore-not-found -o name 2>/dev/null); then
+    PLACED=unknown
+  elif [ "$(grep -c . <<<"$SPACES")" = 2 ]; then
+    PLACED=yes
+  fi
+fi
 export BY_HAND ASKED=no MAY MODEST=no
-if [ "$PLACED" != yes ]; then
+if [ "$PLACED" = unknown ]; then
+  later "whether something was made with kubectl only, and what the logins may do. The cluster didn't answer; check again in a moment."
+elif [ "$PLACED" != yes ]; then
   later "whether something was made with kubectl only, and what the logins may do. For that, the platform has to be there first."
 else
   if BY_HAND=$(devlab_cap_by_hand "$PRIVATE/known" "$REPO"); then ASKED=yes; fi
@@ -276,8 +291,11 @@ else
   fi
 
   # Who the pipeline is, the check's commit shows below. What this login may do is asked here, short: lab 9.1 has the whole list.
-  ACCOUNTS=$(kube -n monitoring get deployments -o json 2>/dev/null |
-    jq -r '[.items[] | .spec.template.spec.serviceAccountName // "default"] | unique | .[]' | head -n 5)
+  # Without this list, nobody knows whom to ask about.
+  ACCOUNTS=""
+  if WORKERS=$(kube -n monitoring get deployments -o json 2>/dev/null); then
+    ACCOUNTS=$(jq -r '[.items[] | .spec.template.spec.serviceAccountName // "default"] | unique | .[]' <<<"$WORKERS" | head -n 5)
+  fi
   {
     sed 's/^/shop\/deployer /' <<'RIGHTS'
 * * -
@@ -294,7 +312,7 @@ patch deployments monitoring
 get secrets kube-system
 create pods kube-system
 RIGHTS
-    for account in ${ACCOUNTS:-default}; do
+    for account in $ACCOUNTS; do
       sed "s/^/monitoring\/$account /" <<'RIGHTS'
 * * -
 get secrets shop
@@ -310,7 +328,7 @@ create clusterrolebindings -
 RIGHTS
     done
   } >"$PRIVATE/rights"
-  if MAY=$(devlab_cap_may <"$PRIVATE/rights"); then MODEST=yes; fi
+  if [ -n "$ACCOUNTS" ] && MAY=$(devlab_cap_may <"$PRIVATE/rights"); then MODEST=yes; fi
   check "the logins of the pipeline and of the monitoring may do no more than in lab 9.1 and 9.4" 'test "$MODEST" = yes && test -z "$MAY"'
   if [ "$MODEST" != yes ]; then
     info "The cluster didn't say what the logins may do. Check again in a moment."
@@ -419,7 +437,8 @@ check "the secrets in acme/shop are encrypted, and the pipeline's key and Nodira
 if [ -n "$CLOSED_WHY" ]; then info "${CLOSED_WHY# }"; fi
 
 # find.py <secrets> <runbook> <repository>...: where one of these values, or a private key, stands: "<what> in <where>". In every
-# object of the repositories, as it is or in base64 (once or twice).
+# object of the repositories, as it is or in base64 (once or twice). And "maybe <word> <where>": 40 characters that look like a
+# token of Gitea and are no object of these repositories. Whether they are one, only the server knows.
 cat >"$PRIVATE/find.py" <<'PY'
 import base64, os, re, subprocess, sys
 
@@ -446,6 +465,8 @@ values = {form for word in values for form in [re.sub(rb"\s+", b"", word), *form
 
 JWT = re.compile(rb"eyJ[\w-]{10,}\.(eyJ[\w-]{20,})\.[\w-]{20,}")
 CODED = re.compile(rb"[A-Za-z0-9+/]{100,}")
+HEX = re.compile(rb"(?<![0-9A-Za-z])[0-9a-f]{40}(?![0-9A-Za-z])")
+words, known = {}, set()
 
 
 def login(part):
@@ -473,8 +494,10 @@ def logins(text):
 
 def search(text, where):
     token = len(text) < 1 << 20 and logins(text)
-    text = re.sub(rb"\s+", b"", text)
     where = "".join(c if c.isprintable() else "?" for c in where)[:100]
+    for word in HEX.findall(text):
+        words.setdefault(word, where)
+    text = re.sub(rb"\s+", b"", text)
     if KEY.search(text) or any(key in text for key in keys):
         print("a private key in " + where, flush=True)
     if any(value in text for value in values):
@@ -494,6 +517,7 @@ for repository in sys.argv[3:]:
     for line in subprocess.run([*git, "rev-list", "--all", "--objects"], stdout=subprocess.PIPE, check=True).stdout.splitlines():
         sha, _, path = line.partition(b" ")
         names[sha] = path.decode("utf-8", "replace")
+    known.update(names)
     with subprocess.Popen([*git, "cat-file", "--batch", "--batch-all-objects"], stdout=subprocess.PIPE) as objects:
         for header in objects.stdout:
             sha, kind, size = header.split()
@@ -510,6 +534,9 @@ for repository in sys.argv[3:]:
                 search(text, title + ": " + (names.get(sha) or ("the message of " + sha[:8].decode() if kind == b"commit" else "a file")))
     if objects.returncode != 0:
         sys.exit(1)
+# The values above are found already. A thousand are more than any repository of these labs has.
+for word in [word for word in words if word not in known and word not in values][:1000]:
+    print("maybe", word.decode(), words[word], flush=True)
 PY
 as_learner head -c 1000000 /home/learner/runbook.md >"$PRIVATE/runbook" 2>/dev/null
 export BOOK=no SEARCHED=yes FOUND
@@ -518,9 +545,20 @@ check "there is a runbook in ~/runbook.md" 'test "$BOOK" = yes'
 if [ "$BOOK" != yes ]; then
   info "The file isn't there, or it is empty. What did you do, in which order, and what would have saved you time? The check doesn't grade the text."
 fi
-FOUND=$( (ulimit -v 2000000 && timeout 60 python3 -I "$PRIVATE/find.py" "$PRIVATE/secrets" "$PRIVATE/runbook" "$PRIVATE/history" "$PRIVATE/shop" 2>/dev/null 9>&-)) || SEARCHED=no
+FOUND=$(exec 9>&-; ulimit -v 2000000 && timeout 60 python3 -I "$PRIVATE/find.py" "$PRIVATE/secrets" "$PRIVATE/runbook" "$PRIVATE/history" "$PRIVATE/shop" 2>/dev/null) || SEARCHED=no
 PARTLY=$(grep -cx partly <<<"$FOUND")
-FOUND=$(grep -vx partly <<<"$FOUND" | sort -u)
+# 401: no such token (any more). 403: a real one that may not read this page. The word is on no command line.
+TOKENS=$(
+  exec 9>&-
+  while read -r _ word where; do
+    case $(curl -s -m 5 -o /dev/null -w '%{http_code}' -H @- "$DEVLAB_GITEA_URL/api/v1/user" <<<"Authorization: token $word") in
+    200 | 403) echo "a token of the Git server in $where" ;;
+    401) ;;
+    *) exit 1 ;;
+    esac
+  done < <(grep '^maybe ' <<<"$FOUND")
+) || SEARCHED=no
+FOUND=$(printf '%s\n' "$FOUND" "$TOKENS" | grep -vE '^(partly|maybe .*|)$' | sort -u)
 check "no password, token or private key is in a commit or in the runbook" 'test "$SEARCHED" = yes && test -z "$FOUND"'
 if [ -n "$FOUND" ]; then
   info "Found: $(list <<<"$FOUND"). Take it out of the runbook, and write there where it is kept. If it is in a commit, a new commit doesn't take it out of the history: in real life you would make a new one; here, click Reset and start again."
@@ -584,8 +622,9 @@ else
 fi
 
 # ready_pod <namespace> <Deployment>: a ready pod of it. As long as the Deployment is there, pods have until PODS_UNTIL.
-ready_pod() {
+ready_pod() { # always in $(...): the subshell doesn't keep the check's lock
   local pod
+  exec 9>&-
   while :; do
     if pod=$(devlab_cap_pod "$1" "$2") && [ -n "$pod" ]; then
       echo "$pod"
@@ -612,6 +651,7 @@ probe_walls() {
   PLACES=yes
   devlab_cap_outside on || PLACES="the check could not build its own \"internet\""
   place default probe
+  place monitoring probe
   # With a free way out: or its own closed door would hide that the other side lets everybody in.
   place shop free dev.devlab/free=1
   place monitoring free dev.devlab/free=1
@@ -633,6 +673,7 @@ a-names|shop/$SHOP|dns|53|open|the shop -> the cluster's DNS
 a-out|shop/$SHOP|outside|443|blocked|the shop -> the internet, port 443
 a-dataport|shop/$SHOP|outside|5432|blocked|the shop -> the internet, port 5432
 a-gitea|shop/$SHOP|gateway|3000|blocked|the shop -> Gitea on the VM
+a-pager|shop/$SHOP|gateway|9095|blocked|the shop -> the pager
 a-api|shop/$SHOP|api|443|blocked|the shop -> the API of Kubernetes
 a-dataout|shop/postgres-0|outside|443|blocked|the database -> the internet, port 443
 a-prom-out|monitoring/$PROM|outside|443|blocked|Prometheus -> the internet, port 443
@@ -651,6 +692,7 @@ a-web-alert|kube-system/$TRAEFIK|monitoring/$ALERT|9093|blocked|Traefik, so ever
 a-shop-prom|shop/devlab-free|monitoring/$PROM|9090|blocked|a pod in shop -> Prometheus
 a-mon-prom|monitoring/devlab-free|monitoring/$PROM|9090|blocked|another pod in monitoring -> Prometheus
 a-prom-pager|monitoring/$PROM|gateway|9095|blocked|Prometheus -> the pager
+a-mon-pager|monitoring/devlab-probe|gateway|9095|blocked|another pod in monitoring -> the pager
 a-mon-alert|monitoring/devlab-free|monitoring/$ALERT|9093|blocked|another pod in monitoring -> Alertmanager
 b-shop|monitoring/$PROM|shop/$SHOP|8080|open|Prometheus -> the shop, port 8080
 b-alert|monitoring/$PROM|monitoring/$ALERT|9093|open|Prometheus -> Alertmanager, port 9093
@@ -930,4 +972,8 @@ else
   fi
 fi
 
+if [ "$SKIPPED" = yes ] && [ "$DEVLAB_FAILED" = 0 ]; then
+  check "everything could be tested" 'false'
+  info "What was tested is right, but something was left out: see \"Not tested yet\". Pods may still have been starting. Check again in a moment."
+fi
 finish
