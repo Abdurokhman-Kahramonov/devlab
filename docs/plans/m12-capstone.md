@@ -1010,7 +1010,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
     step has to build it: Module 8 stayed in one job (52 min 31 s with all eight labs), so neither
     `labs-e2e-modules.py` nor the workflow can split a module today. It needs a list of labs per part in the matrix, a
     self-test that every lab is in exactly one part, and a report name per part.
-    **Not needed** (2026-12-27): with all five labs, Module 9's job took 51 min 39 s and Module 8's 57 min 48 s (#118). Module 8 is close: its next lab needs the split.
+    **Not needed** (2026-12-27): with all five labs, Module 9's job took 51 min 39 s and 57 min 36 s, Module 8's 57 min 48 s and 50 min 51 s (#118). Both are close: the next lab in one of them needs the split.
 11. **Prepare v0.8.0** (release-engineer; security-reviewer: everything since v0.7.0): notes, README (seven modules
     and the Capstone), 9.2 and 9.5 by hand with the packaged app on Windows. **No tag without the owner's yes.**
 
