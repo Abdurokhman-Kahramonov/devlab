@@ -255,7 +255,7 @@ taught that already. No other table points to `vouchers`, so there is no foreign
 - **If it never ran**, the lines about the accident fail with "Friday hasn't happened yet: run ~/friday.sh after your snapshot"; the other lines are judged as usual.
 
 Must fail: shop still on its built-in database (the order is gone with the server); the whole database put back or replaced by the copy (Friday's orders lost); rows of `vouchers` missing or changed; `vouchers` back without its key. Must pass: `pg_dump` from
-the restored copy; `INSERT … SELECT` with the key made by hand. A learner who kept a copy of the file and loads it again passes too: the result is the same, and the check can't tell. The learner restores into a second database first, as on AWS: a snapshot never overwrites.
+the restored copy (version 17; the VM's own is too old, see step 6); `INSERT … SELECT` with the key made by hand. A learner who kept a copy of the file and loads it again passes too: the result is the same, and the check can't tell. The learner restores into a second database first, as on AWS: a snapshot never overwrites.
 **Deletion:** the protection works for single databases [spike]. The check reads the setting first and tries to delete only when it is on; otherwise a failing check would delete the learner's work.
 
 **6.5** Must fail: both machines in one zone; machines without the group (the one taken away doesn't come back); version 2 only on new machines; something made with `aws` and not in the
@@ -443,6 +443,20 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The link** isn't believed: its date may be 5 minutes in the future at most (Floci takes any), and no name in it may have a `%`, or AWS would read a second date or time that the check doesn't see.
      - **`builder` may do everything with S3, EC2 and IAM.** The README says why that is too much at work.
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
+   Draft (2026-12-27), written without a VM: nothing below has run yet. Decided in the draft, for review:
+     - **`pg_dump` of this VM can't be used:** it is version 16, the emulator's PostgreSQL is always 17, and `pg_dump` refuses a newer server. So the way back is `\copy` with `psql` (rows into a file, the table with its key made by hand, rows in). That is also the lesson: a file of rows has no key. The tutorial shows the
+       refusal. The must-pass case "`pg_dump` from the copy" runs with version 17 out of the container image.
+     - **The shop has a server from the start** (`shop-1`, from the template `shop`), and it keeps its orders in memory. Setup starts a second one, orders there, and proves that `shop-1` doesn't know the order. The settings are in S3 (`acme-shop-settings/shop.env`), and every server reads them with its role when its shop starts. So the
+       password never has to be in user data. A line of its own fails if it is there, in any version of the template, or if a stranger gets the settings out of S3.
+     - **The check's order** needs a product of the check's own, `devlab-check-…`, which it writes into `acme-shop` by SQL. Only when `shop-1` shows this product is an order made there. So nothing is left in the memory of a server that uses another database, and no stock of the learner's changes. Product and order are deleted afterwards,
+       or by the next check. Friday's three orders are compared by number, product, quantity, sum and time.
+     - **Deleting is tried in three steps:** first on the check's own restored database, with the same protection (the control); then a snapshot of the learner's database as a net; then on the learner's, if its setting is on at that moment. If the emulator deletes it all the same, it comes back from the net with its port, its groups and
+       its protection, also after a kill, and the line fails. The net is deleted only when the database is there for sure.
+     - **`friday.sh`** is a small file in the home that starts root's script with `sudo`. It writes its plan first (three orders with times of their own), and then does orders and `drop table` in one transaction. So after a kill the second run knows whether the first one came through. It waits for a running check.
+     - **The security group:** the only source may be the group `shop-web`, on 5432 or on the port that the emulator has given. An address, another group, and `PubliclyAccessible` fail. So does the learner's own laptop: on AWS it couldn't get in that way either.
+     - **`skip-final-snapshot`:** Floci makes no final snapshot, whatever is asked for. The README and the tutorial say so.
+     - **A copy that is left** costs money on AWS. The check says so (INFO), and passes.
+     - **Not seen by the check:** `not null` and the types of the columns (the content counts, and the key); whether the rows came out of the snapshot or out of a file that the learner has kept; whether the old server is gone, unless it is still called `shop-1`; a password that a script in the user data puts together by itself.
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
 8. **Lab 6.6.**
    Results (2026-12-29, amd64): setup about 60 s, `solve.sh` 34 to 44 s, the check 6 s.
