@@ -28,6 +28,9 @@ final class FakeVmProvider implements VmProvider {
   /** The VM exists although launch failed: Multipass ran out of time waiting for cloud-init. */
   boolean launchFailureLeavesVm;
 
+  /** Its state then. UNKNOWN only for the first question, as when Multipass is busy. */
+  VmState stateAfterFailedLaunch = VmState.RUNNING;
+
   /** Called when a VM's disk is wiped (restore or delete); tests clear in-VM state with it. */
   java.util.function.Consumer<String> onWipe = name -> {};
 
@@ -41,7 +44,11 @@ final class FakeVmProvider implements VmProvider {
 
   @Override
   public synchronized List<VmStatus> list() {
-    return List.copyOf(vms.values());
+    List<VmStatus> now = List.copyOf(vms.values());
+    now.stream()
+        .filter(v -> v.state() == VmState.UNKNOWN)
+        .forEach(v -> with(v.name(), VmState.RUNNING));
+    return now;
   }
 
   @Override
@@ -49,7 +56,7 @@ final class FakeVmProvider implements VmProvider {
     ops.add("launch " + spec.name());
     if (launchFailure != null) {
       if (launchFailureLeavesVm) {
-        with(spec.name(), VmState.RUNNING);
+        with(spec.name(), stateAfterFailedLaunch);
       }
       throw launchFailure;
     }

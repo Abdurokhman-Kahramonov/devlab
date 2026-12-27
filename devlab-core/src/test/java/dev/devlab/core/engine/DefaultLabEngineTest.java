@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
@@ -313,7 +314,7 @@ class DefaultLabEngineTest {
     assertThat(done.status()).isEqualTo(JobStatus.SUCCEEDED);
     assertThat(vms.ops).containsExactly("launch lab1", "stop lab1", "snapshot lab1", "start lab1");
     assertThat(jobs.lines(done.id()))
-        .anyMatch(l -> l.contains("the first boot of lab1 goes on"))
+        .anyMatch(l -> l.contains("The first boot of lab1 goes on"))
         .filteredOn(l -> l.startsWith("  "))
         .containsExactly("  Downloading k3d...", "  devlab: images ready", "  devlab: lab1 ready");
   }
@@ -322,23 +323,51 @@ class DefaultLabEngineTest {
   void launchTimeout_someQuestionsWithoutAnswer_doNotEndTheWait() {
     launchTimesOut();
     SshException lost = new SshException("Lost the SSH connection");
+    // 9 in all, more than devlab accepts in a row.
     remote.respondInTurn(
-        PROGRESS, lost, "", "status: running", lost, lost, lost, lost, lost, "status: done");
+        PROGRESS,
+        lost,
+        "",
+        "status: running",
+        lost,
+        lost,
+        lost,
+        lost,
+        lost,
+        lost,
+        lost,
+        "status: done");
 
     assertThat(run(engine.start(LAB)).status()).isEqualTo(JobStatus.SUCCEEDED);
   }
 
   @Test
-  void launchTimeout_longQuiet_saysThatItGoesOn() {
+  void launchTimeout_longQuiet_saysThatItGoesOn_butNewsStartsTheCountAgain() {
     launchTimesOut();
-    Object[] answers = new Object[2 + DefaultLabEngine.FIRST_BOOT_QUIET];
-    java.util.Arrays.fill(answers, "status: running");
-    answers[answers.length - 1] = "status: done";
-    remote.respondInTurn(PROGRESS, answers);
+    int quiet = DefaultLabEngine.FIRST_BOOT_QUIET;
+    List<Object> answers = new ArrayList<>(Collections.nCopies(quiet, "status: running"));
+    answers.addAll(Collections.nCopies(quiet, "status: running\nDownloading k3d..."));
+    answers.add("status: done");
+    remote.respondInTurn(PROGRESS, answers.toArray());
 
     Job done = run(engine.start(LAB));
 
     assertThat(jobs.lines(done.id())).containsOnlyOnce("  still at work...");
+  }
+
+  @Test
+  void launchTimeout_multipassBusyOrVmStarting_isAskedAgain() {
+    launchTimesOut();
+    remote.respondInTurn(PROGRESS, "status: running", "status: done");
+    for (VmState first : List.of(VmState.STARTING, VmState.UNKNOWN)) {
+      vms.vms.clear();
+      vms.snapshots.clear();
+      vms.stateAfterFailedLaunch = first;
+
+      Job done = run(engine.reset(LAB));
+
+      assertThat(done.status()).as(first.name()).isEqualTo(JobStatus.SUCCEEDED);
+    }
   }
 
   @Test

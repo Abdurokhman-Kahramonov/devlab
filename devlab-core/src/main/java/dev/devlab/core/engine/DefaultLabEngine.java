@@ -61,7 +61,10 @@ public final class DefaultLabEngine implements LabEngine {
   static final Duration MARKER_TIMEOUT = Duration.ofSeconds(60);
   static final Duration CLOUD_INIT_TIMEOUT = Duration.ofMinutes(30);
 
-  /** A slow first boot (D93): asked every 15 seconds, for 90 minutes; 2 minutes without answer. */
+  /**
+   * A slow first boot (D93): asked every 15 seconds, for about 90 minutes; given up after about 2
+   * minutes without an answer. Counted and not timed: a computer may sleep meanwhile.
+   */
   static final int FIRST_BOOT_QUESTIONS = 360;
 
   static final int FIRST_BOOT_NO_ANSWERS = 8;
@@ -558,6 +561,7 @@ public final class DefaultLabEngine implements LabEngine {
     if (!mayBeBooting(name)) {
       return false;
     }
+    log.line("Multipass has stopped waiting. Asking " + name + " itself...");
     d.hostKeys().forget(name);
     boolean atWork = false;
     int shown = 0;
@@ -579,10 +583,7 @@ public final class DefaultLabEngine implements LabEngine {
       }
       if (!atWork) {
         atWork = true;
-        log.line(
-            "Multipass has stopped waiting, but the first boot of "
-                + name
-                + " goes on. That's all right: devlab waits for it.");
+        log.line("The first boot of " + name + " goes on. That's all right: devlab waits for it.");
       }
       // The first line is the status.
       List<String> news = answer.subList(Math.min(shown + 1, answer.size()), answer.size());
@@ -600,15 +601,23 @@ public final class DefaultLabEngine implements LabEngine {
     return atWork;
   }
 
+  /** Whether there is a VM to ask. Multipass gets three tries: it may be busy at this moment. */
   private boolean mayBeBooting(String name) {
-    try {
-      return d.vms()
-          .status(name)
-          .filter(vm -> vm.state() == VmState.RUNNING || vm.state() == VmState.STARTING)
-          .isPresent();
-    } catch (VmException e) {
-      return false;
+    for (int i = 0; i < 3 && (i == 0 || sleep(firstBootPause)); i++) {
+      try {
+        Optional<VmState> state = d.vms().status(name).map(VmStatus::state);
+        if (state.isEmpty()) {
+          return false;
+        }
+        if (state.get() == VmState.RUNNING || state.get() == VmState.STARTING) {
+          return true;
+        }
+      } catch (RuntimeException e) {
+        // As above: must not hide why the launch failed.
+        LOG.log(System.Logger.Level.WARNING, "Could not get the state of VM " + name, e);
+      }
     }
+    return false;
   }
 
   /** The status first, then the lines about downloads; empty when the VM doesn't answer. */
@@ -621,7 +630,7 @@ public final class DefaultLabEngine implements LabEngine {
           .dropWhile(l -> !l.startsWith("status: "))
           .toList();
     } catch (RuntimeException e) {
-      LOG.log(System.Logger.Level.INFO, "No answer from the first boot of VM " + name, e);
+      LOG.log(System.Logger.Level.INFO, "No answer from the first boot of VM " + name + ": " + e);
       return List.of();
     }
   }
