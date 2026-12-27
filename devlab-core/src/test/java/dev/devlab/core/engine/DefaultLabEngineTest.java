@@ -339,6 +339,8 @@ class DefaultLabEngineTest {
         "status: done");
 
     assertThat(run(engine.start(LAB)).status()).isEqualTo(JobStatus.SUCCEEDED);
+    // Given up too early, the job would succeed too, with cloud-init's own wait.
+    assertThat(remote.commands).filteredOn(c -> c.contains(PROGRESS)).hasSize(11);
   }
 
   @Test
