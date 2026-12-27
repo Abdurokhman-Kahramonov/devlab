@@ -1014,6 +1014,20 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 11. **Prepare v0.8.0** (release-engineer; security-reviewer: everything since v0.7.0): notes, README (seven modules
     and the Capstone), 9.2 and 9.5 by hand with the packaged app on Windows. **No tag without the owner's yes.**
 
+    **Packaged app on Windows 11** (2026-12-27; built from the release branch, with its own home folder and new VMs; the
+    solutions were run over SSH):
+    - *The first start of `cap` failed:* it took 32 minutes (1.8 GB, parts at 0.25 MB/s), and Multipass gives up after 30. The
+      next Start would have deleted the VM and downloaded everything again. Now devlab goes on waiting (D93, #120). Tried with
+      limits made short: `cap` (1486 s with the setup of 9.2; an earlier version of the fix) and `lab1` (122 s; the final one).
+    - *9.2:* 3 of 5 lines pass before, all 12 after (252 and 234 s); solution 66 s. After a reset it fails again.
+    - *9.5:* fails before, all 17 lines pass after (118 and 120 s); solution 61 s. After a reset it fails again.
+    - Start page, the pages of all five labs, VMs and Settings open; the course page shows both labs as done.
+
+    **Security review of everything since 0.7.0** (2026-12-27, by reading): nothing blocking, high or medium. The small points are
+    fixed (9.5, 9.2's login rule) or in the notes under "Known limits". The OK holds for #118 and #120.
+
+    **Yes for this release:** the owner, 2026-12-24.
+
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases above
 tried, the check killed at three moments, setup on a solved VM, once with the internet cut; `tester` and
 `code-reviewer` before the merge.
