@@ -425,6 +425,15 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Not seen by the check:** whether `web-1` really came from the template. AWS tags such a machine with `aws:ec2launchtemplate:id`, Floci doesn't. So the check starts one from the template itself. Its disk has the tag `devlab-check`, too: with `DeleteOnTermination: false` in the template it stays behind, and is taken back by its tag.
      - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word.
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
+   Draft (2026-12-27), written without a VM: nothing below has run yet. Decided in the draft, for review:
+     - **No server runs at the start.** The price page is switched off in the evening and started from the template `price-page` every morning. So only the template counts, and no old server with the old key is left to explain. Setup starts one server itself, to prove that the page works with the old key, and removes it.
+     - **The page is 20 lines of bash** (`socat`, one process per visitor) in the user data. With the key it uses `curl --aws-sigv4`, with the role `s3get` from the image.
+     - **A page without a role proves nothing:** Floci gives such a server the root's keys. The line about the page is left out then, and the lab can't pass.
+     - **"No public policy again"** is tried only when the block is on; otherwise the check reads the settings and fails. A policy that would be taken after all is put back to what it was, also after a kill.
+     - **The link** may be made for 12 hours at most, not signed with the root's key, and has to be good for 30 minutes more.
+     - **Whom the role trusts** is only read ("as written"): Floci gives a server its role's keys whatever the trust policy says.
+     - **Keys are looked for in the template's default version only.** Version 1 keeps the old key, which is dead by then. A key that the script gets from somewhere else isn't seen.
+     - **`builder` may do everything with S3, EC2 and IAM.** The README says why that is too much at work.
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
 8. **Lab 6.6.**

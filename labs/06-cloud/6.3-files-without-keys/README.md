@@ -90,5 +90,5 @@ curl "$(cat ~/link.txt)"                                                     # l
 - **On AWS, a new role needs some seconds** until a server can start with it. If it says "Invalid IAM Instance Profile", try again.
 - **You may do everything with IAM here,** to keep the lab short. Whoever may do that can give himself all other rights, so at work only a few people have it.
 
-What was public for a year has been copied. In real life, closing the bucket isn't the end: tell the people whose contracts were in it, and look into the logs who
+What was public has been copied; always take that for sure. In real life, closing the bucket isn't the end: tell the people whose contracts were in it, and look into the logs who
 has read them.

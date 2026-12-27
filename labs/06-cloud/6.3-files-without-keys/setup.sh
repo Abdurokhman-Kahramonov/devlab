@@ -16,6 +16,8 @@ URL=$DEVLAB_CLOUD_URL/$BUCKET
 
 fail() { echo "This lab didn't come up as it should: $1" >&2; exit 1; }
 
+# As in 6.1 and 6.2: everything that is written into the learner's home below is deleted first (~/.aws by devlab_cloud_start). `rm`
+# takes a link away and not what it leads to, so root writes only into new files.
 rm -rf "$STATE" "$HOME_DIR/price-page" "$HOME_DIR/practice" "$HOME_DIR/link.txt"
 rm -f "$HOME_DIR"/.ssh/{config,acme}
 echo "Starting an empty cloud, with its packet filter..."
@@ -62,21 +64,19 @@ devlab_cloud_root iam put-user-policy --user-name price-page --policy-name read 
 devlab_cloud_root iam create-access-key --user-name price-page \
   --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text >"$STATE/old-key"
 read -r key_id secret <"$STATE/old-key"
-install -d -m 700 "$HOME_DIR/price-page"
 script=$(cat files/price-page.sh)
 script=${script//@KEY_ID@/"$key_id"}
-printf '%s\n' "${script//@SECRET@/"$secret"}" >"$HOME_DIR/price-page/start.sh"
+printf '%s\n' "${script//@SECRET@/"$secret"}" >"$STATE/start.sh"
 
 # This VM's own address in the network of the servers: for them the learner's laptop.
 laptop=$(ip -4 -o addr show to "$DEVLAB_CLOUD_SUBNET" | awk '{ sub("/.*", "", $4); print $4; exit }')
 [[ $laptop =~ ^[0-9.]+$ ]] || fail "this VM has no address in the servers' network."
 group=$(devlab_cloud_group price-page 22 --cidr "$laptop/32" 8080 --cidr 0.0.0.0/0)
-ssh-keygen -q -t ed25519 -N '' -C acme -f "$HOME_DIR/.ssh/acme" </dev/null
+ssh-keygen -q -t ed25519 -N '' -C acme -f "$STATE/acme" </dev/null
 DEVLAB_CLOUD_FILES=yes devlab_cloud_root ec2 import-key-pair --key-name acme \
-  --public-key-material "fileb://$HOME_DIR/.ssh/acme.pub" >/dev/null
-rm -f "$HOME_DIR/.ssh/acme.pub"
+  --public-key-material "fileb://$STATE/acme.pub" >/dev/null
 # In a file, not on the command line: the key is in it.
-jq -n --arg group "$group" --arg image "$DEVLAB_CLOUD_AMI" --rawfile script "$HOME_DIR/price-page/start.sh" \
+jq -n --arg group "$group" --arg image "$DEVLAB_CLOUD_AMI" --rawfile script "$STATE/start.sh" \
   '{ImageId: $image, InstanceType: "t3.micro", KeyName: "acme", SecurityGroupIds: [$group], UserData: ($script | @base64)}' \
   >"$STATE/template.json"
 DEVLAB_CLOUD_FILES=yes devlab_cloud_root ec2 create-launch-template --launch-template-name price-page \
@@ -92,6 +92,9 @@ Host 10.250.60.*
   UserKnownHostsFile /dev/null
   LogLevel ERROR
   ConnectTimeout 5" >"$HOME_DIR/.ssh/config"
+cp "$STATE/acme" "$HOME_DIR/.ssh/acme"
+mkdir -p "$HOME_DIR/price-page"
+cp "$STATE/start.sh" "$HOME_DIR/price-page/start.sh"
 
 echo "Looking whether everything is as bad as the story says..."
 for path in "" /contracts/karim-2027.txt /prices/2026-12.csv; do

@@ -63,14 +63,15 @@ M_LINK="the link in ~/link.txt opens Karim's contract and nothing else, and it e
 
 # go <command...>: in the background; `wait` afterwards.
 go() { "$@" 9>&- & }
-# ask <file> <aws arguments...>: an answer of AWS, for `go`. Its errors are in <file>-error, and <file>-rc is 0 when it came.
+# ask <file> <aws arguments...>: an answer of AWS, for `go`. Its errors are in <file>-error, and <file>-rc is 0 when it came. No
+# answer that is asked for here can be empty, so an empty one is none.
 ask() {
   local file=$DIR/$1
   shift
-  devlab_cloud_root "$@" --output json >"$file" 2>"$file-error"
+  devlab_cloud_root "$@" --output json >"$file" 2>"$file-error" && [ -s "$file" ]
   echo $? >"$file-rc"
 }
-# came <file>: AWS has answered. An empty list can be an empty file.
+# came <file>: AWS has answered.
 came() { [ "$(cat "$DIR/$1-rc" 2>/dev/null)" = 0 ]; }
 # of <file> <jq arguments...>: a value from one of these answers.
 of() { jq -r "${@:2}" "$DIR/$1" 2>/dev/null; }
@@ -160,13 +161,20 @@ if [ -z "${OLD_SECRET:-}" ] || [ -z "$NUMBER" ] || [ ! -s "$ORIGINALS/$LOST" ] |
 fi
 DIR=$(devlab_cloud_temp folder) || exit 1
 if ! devlab_cloud_root s3api head-bucket --bucket "$BUCKET" >/dev/null 2>"$DIR/head"; then
-  if [ "$(devlab_cloud_error "$DIR/head")" = 404 ]; then
-    check "the bucket $BUCKET is there" false
-    info "The bucket is gone, and all versions of its files with it. Only Reset brings them back."
-  else
-    check "the cloud answers" false
-    info "$BROKEN"
-  fi
+  case "$(devlab_cloud_error "$DIR/head")" in
+    404)
+      check "the bucket $BUCKET is there" false
+      info "The bucket is gone, and all versions of its files with it. Only Reset brings them back."
+      ;;
+    403)
+      check "the check can look into the bucket $BUCKET" false
+      info "The bucket's policy refuses even the root of the account, with which the check looks into it. Take the \"Deny\" out of it: aws s3api get-bucket-policy --bucket $BUCKET"
+      ;;
+    *)
+      check "the cloud answers" false
+      info "$BROKEN"
+      ;;
+  esac
   finish
 fi
 if ! cleanup; then
@@ -217,17 +225,17 @@ STARTED=$(devlab_cloud_uptime)
 # A small file of the check, once under prices/ and once outside; the second one twice, for the versions.
 echo "one $NAME" >"$DIR/one"
 echo "two $NAME" >"$DIR/two"
-# put <key> <file>: prints the version it has got. In a bucket without versions that is "None" or "null".
+# put <key> <file>: prints the version it has got. In a bucket without versions that is "None" or "null", so nothing is no answer.
 put() { devlab_cloud_root s3api put-object --bucket "$BUCKET" --key "$1" --body "$DIR/$2" --query VersionId --output text 2>/dev/null; }
-FILES=yes
-put "prices/$NAME.csv" one >/dev/null || FILES=no
-FIRST=$(put "$NAME" one) || FILES=no
-SECOND=$(put "$NAME" two) || FILES=no
+OTHER=$(put "prices/$NAME.csv" one)
+FIRST=$(put "$NAME" one)
+SECOND=$(put "$NAME" two)
 
 # get <file> <key> [version]: as the root, for `go`: the limit for the size stays in its own process.
 get() {
   ulimit -f 10240
-  devlab_cloud_root s3api get-object --bucket "$BUCKET" --key "$2" ${3:+--version-id "$3"} "$DIR/$1" >/dev/null 2>"$DIR/$1-error"
+  devlab_cloud_root s3api get-object --bucket "$BUCKET" --key "$2" ${3:+--version-id "$3"} "$DIR/$1" >/dev/null 2>"$DIR/$1-error" &&
+    [ -e "$DIR/$1" ]
   echo $? >"$DIR/$1-rc"
 }
 
@@ -255,24 +263,22 @@ short_link() {
 }
 
 old_key() {
-  devlab_cloud_aws "$OLD_ID" "$OLD_SECRET" "" sts get-caller-identity >/dev/null 2>"$DIR/old-key-error"
+  devlab_cloud_aws "$OLD_ID" "$OLD_SECRET" "" sts get-caller-identity >"$DIR/old-key" 2>"$DIR/old-key-error" && [ -s "$DIR/old-key" ]
   echo $? >"$DIR/old-key-rc"
 }
 
 go short_link
 go old_key
 go ask objects s3api list-objects-v2 --bucket "$BUCKET"
-go ask lost-versions s3api list-object-versions --bucket "$BUCKET" --prefix "$LOST"
+go ask versions s3api list-object-versions --bucket "$BUCKET"
 wait_for() { local file; for file in "$@"; do devlab_cloud_until 70 test -s "$DIR/$file-rc"; done; }
-wait_for objects lost-versions old-key
+wait_for objects versions old-key
 go get lost "$LOST"
 go get first "$NAME" "$FIRST"
-go ask written s3api list-object-versions --bucket "$BUCKET" --prefix "$NAME"
-wait_for lost first written
 go ask block-bucket s3api get-public-access-block --bucket "$BUCKET"
 go ask block-account s3control get-public-access-block --account-id "$DEVLAB_CLOUD_ACCOUNT"
 go ask versioning s3api get-bucket-versioning --bucket "$BUCKET"
-wait_for block-bucket block-account versioning
+wait_for lost first block-bucket block-account versioning
 
 # What somebody without any key gets: "<status> <what>" per line. The names of the files are the learner's; jq writes them as an
 # address has them.
@@ -281,7 +287,7 @@ ask_stranger "the list of its files" "$URL?list-type=2"
 ask_stranger "the list of its old versions" "$URL?versions"
 ask_stranger "the right to write files" -X PUT --data-binary x "$URL/$NAME-stranger"
 ask_stranger "the right to delete files" -X DELETE "$URL/$NAME-none"
-OLD_VERSION=$(of lost-versions --arg key "$LOST" '[(.Versions // [])[] | select(.Key == $key and .VersionId != "null")][0].VersionId // empty' | plain 100)
+OLD_VERSION=$(of versions --arg key "$LOST" '[(.Versions // [])[] | select(.Key == $key and .VersionId != "null")][0].VersionId // empty' | plain 100)
 [ -z "$OLD_VERSION" ] || ask_stranger "an old version of $LOST" "$URL/$LOST?versionId=$OLD_VERSION"
 while IFS= read -r path; do
   ask_stranger "$path" "$URL/$path"
@@ -299,7 +305,7 @@ fail_all() {
 }
 wait_for_control() { devlab_cloud_until 90 test -s "$DIR/enforced"; }
 wait_for_control
-if [ "$FILES" = no ] || [ "$(cat "$DIR/enforced" 2>/dev/null)" != 0 ]; then fail_all; fi
+if [ -z "$OTHER" ] || [ -z "$FIRST" ] || [ -z "$SECOND" ] || [ "$(cat "$DIR/enforced" 2>/dev/null)" != 0 ]; then fail_all; fi
 
 # A stranger. A bucket isn't closed because its files are gone, so the files of the beginning have to be there.
 WHY=""
@@ -354,16 +360,16 @@ line "$M_BLOCK" "$WHY"
 
 # The lost file.
 WHY=""
-HAS_OLD=$(of lost-versions --arg key "$LOST" --argjson size "$(stat -c %s "$ORIGINALS/$LOST")" \
+HAS_OLD=$(of versions --arg key "$LOST" --argjson size "$(stat -c %s "$ORIGINALS/$LOST")" \
   '[(.Versions // [])[] | select(.Key == $key and .Size == $size)] | length > 0')
 if came lost; then
   if ! cmp -s "$DIR/lost" "$ORIGINALS/$LOST"; then
     WHY="There is a file $LOST, but it isn't the one that was deleted. The right one is an old version: aws s3api list-object-versions --bucket $BUCKET --prefix $LOST"
-    if came lost-versions && [ "$HAS_OLD" = false ]; then
+    if came versions && [ "$HAS_OLD" = false ]; then
       WHY="There is a file $LOST, but it isn't the one that was deleted, and that one's old version is gone for ever. Only Reset brings it back."
     fi
   fi
-elif [ "$(devlab_cloud_error "$DIR/lost-error")" != NoSuchKey ] || ! came lost-versions; then
+elif [ "$(devlab_cloud_error "$DIR/lost-error")" != NoSuchKey ] || ! came versions; then
   WHY=$BROKEN
 elif [ "$HAS_OLD" = true ]; then
   WHY="$LOST still looks deleted, but its old version is there: aws s3api list-object-versions --bucket $BUCKET --prefix $LOST"
@@ -374,17 +380,12 @@ line "$M_BACK" "$WHY"
 
 # Versions.
 WHY=""
-BOTH=$(of written --arg key "$NAME" --arg one "$FIRST" --arg two "$SECOND" '[(.Versions // [])[] | select(.Key == $key) | .VersionId]
+BOTH=$(of versions --arg key "$NAME" --arg one "$FIRST" --arg two "$SECOND" '[(.Versions // [])[] | select(.Key == $key) | .VersionId]
   | length == 2 and $one != $two and all(.[]; . != "null") and (index($one) != null) and (index($two) != null)')
-if ! came written || ! came versioning; then
+if ! came versions || { [ "$BOTH" != true ] && [ "$(of versioning .Status)" = Enabled ]; }; then
   WHY=$BROKEN
 elif [ "$BOTH" != true ]; then
-  STATUS=$(of versioning '.Status // empty' | plain 20)
-  if [ "$STATUS" = Enabled ]; then
-    WHY=$BROKEN
-  else
-    WHY="The check has written a file twice, and only the second one is left. The versions of the bucket are \"${STATUS:-never switched on}\": aws s3api put-bucket-versioning"
-  fi
+  WHY="The check has written a file twice, and only the second one is left: the bucket doesn't keep versions now. aws s3api get-bucket-versioning shows it, put-bucket-versioning changes it."
 elif ! came first || ! cmp -s "$DIR/first" "$DIR/one"; then
   WHY=$BROKEN
 fi
@@ -511,7 +512,7 @@ else
   else
     WHY=""
     case "$(tried may-page) $(tried may-new)" in
-      "1 1") ;;
+      "1 1") { grep -qF "number $NUMBER" "$DIR/role-1" && cmp -s "$DIR/role-2" "$DIR/one"; } 2>/dev/null || WHY=$BROKEN ;;
       "0 0" | "0 1") WHY="The role $ROLE may not read $PAGE_FILE. It needs s3:GetObject on arn:aws:s3:::$BUCKET/prices/*" ;;
       "1 0") WHY="The role $ROLE reads $PAGE_FILE, but not every list under prices/. Next month the page shows another one. The resource for all of them: arn:aws:s3:::$BUCKET/prices/*" ;;
       *) WHY=$BROKEN ;;
@@ -598,7 +599,7 @@ fi
 
 # --- The old key ---
 
-if [ "$(cat "$DIR/old-key-rc" 2>/dev/null)" = 0 ]; then
+if came old-key; then
   line "$M_KEY" "The key from ~/price-page/start.sh still works, and it has been in every server since. Delete it: aws iam list-access-keys --user-name price-page, then delete-access-key"
 elif devlab_cloud_is_bad_key "$DIR/old-key-error"; then
   line "$M_KEY" ""

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Acme's price page: shows one file of S3 to everybody who comes to port 8080. (Timur)
 # This is the user data of the launch template price-page: a new server runs it once, at its first start.
 
