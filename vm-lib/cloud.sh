@@ -498,19 +498,24 @@ devlab_cloud_wall_ok() {
 }
 
 # devlab_cloud_listen_ok: nothing but SSH listens outside the loopback, and Docker publishes nothing there, TCP or UDP. If
-# not, it names what does, and takes both emulators away: they aren't left running in reach of a network.
+# not, it names what does, and takes both emulators and the containers it has named away: they aren't left running in reach of a network. For setups only,
+# never in a check: a web server that the learner has started for a moment would cost the whole lab.
 devlab_cloud_listen_ok() {
   local open published
-  open=$(ss -H -ltnp | awk '{ a = $4; sub(/:[0-9]+$/, "", a); p = $4; sub(/.*:/, "", p)
-    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }') || open="ss doesn't work"
+  docker info >/dev/null 2>&1 || { echo "devlab: Docker doesn't answer, so nobody knows which ports it publishes." >&2; return 1; }
+  # Two steps each, not one pipe: without `pipefail` a failing `ss` or `docker ps` would look like "nothing is open".
+  open=$(ss -H -ltnp) && open=$(awk 'NF { a = $4; sub(/:[0-9]+$/, "", a); p = $4; sub(/.*:/, "", p)
+    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }' <<<"$open") || open="ss doesn't work"
   # "<name> <address>:<port>-><port>/<tcp or udp>, ..."; without "->" a port isn't published.
-  published=$(docker ps --format '{{.Names}} {{.Ports}}' | awk '{ n = $1; $1 = ""; k = split($0, e, ",")
+  published=$(docker ps --format '{{.Names}} {{.Ports}}') || { echo "devlab: Docker doesn't say which ports it publishes." >&2; return 1; }
+  published=$(awk '{ n = $1; $1 = ""; k = split($0, e, ",")
     for (i = 1; i <= k; i++) { x = e[i]; gsub(/ /, "", x)
-      if (x ~ /->/ && x !~ /^127\./ && x !~ /^\[::1\]:/) print n, x } }') || published="docker doesn't work"
+      if (x ~ /->/ && x !~ /^127\./ && x !~ /^\[::1\]:/) print n, x } }' <<<"$published") || return 1
   [ -z "$open$published" ] && return 0
   echo "devlab: these are open to the network outside this VM; stop them and start the lab again:" >&2
   printf '%s\n' "$open" "$published" | awk 'NF' >&2
-  docker rm -f -v floci floci-gcp >/dev/null 2>&1 || true
+  # What Docker publishes, too: it would stay open, and the next start would find it again.
+  { echo floci; echo floci-gcp; awk 'NF { print $1 }' <<<"$published"; } | sort -u | xargs docker rm -f -v >/dev/null 2>&1 || true
   return 1
 }
 
@@ -543,7 +548,7 @@ devlab_cloud_reset() {
   [ -z "$(docker ps -aq)" ] || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
-  rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}"
+  rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
 }
 
 # devlab_cloud_network: the emulators' network; what is there with other settings is made again.
@@ -602,6 +607,7 @@ devlab_cloud_start() {
     FLOCI_SERVICES_EC2_IMAGE_CATALOG_OVERLAY_PATH=/etc/floci/devlab-images.yaml \
     FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true \
     FLOCI_SERVICES_EC2_VOLUME_BLOCK_DEVICES=false \
+    FLOCI_SERVICES_EC2_VPC_NETWORKS_ENABLED=false \
     FLOCI_SERVICES_EC2_SOCAT_IMAGE=alpine/socat:1.8.1.3 \
     "FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_HELPER_IMAGE=$DEVLAB_CLOUD_FILTER_IMAGE" \
     FLOCI_SERVICES_RDS_DEFAULT_POSTGRES_IMAGE=postgres:17-alpine \
@@ -609,6 +615,9 @@ devlab_cloud_start() {
   # The image itself starts Floci with allow-unsafe-network-exposure=true, and in a container it can't do without:
   # it would listen on the container's own loopback only. What keeps it inside this VM is the -p 127.0.0.1 here, the
   # bind address above, devlab_cloud_listen_ok, and the wall.
+  # No VPC networks: Floci would make a Docker network of AWS's 172.31.0.0/16, and Docker would take its 172.31.0.1. If
+  # Windows gives the Default Switch just that network, it is the host's own address, and nobody reaches the VM any more.
+  # The machines keep their private addresses in AWS's answers and in the rules of security groups.
   # Published are the API and the port of the labs' balancer. No --hostname: Floci finds its own container by
   # its name, and with that the addresses it may open ports on.
   # --restart always: `unless-stopped` would keep it down after devlab_cloud_order's kill.
@@ -695,6 +704,17 @@ devlab_gcp_start() {
 # an old one a refusal would look like "allowed".
 DEVLAB_CLOUD_HOME=/run/devlab-cloud-home
 
+# What checks write down, for root only: it can hold a copy of a learner's seed. One fixed folder, so that the next check
+# empties it after a kill (devlab_cloud_alone); a new name in it every time, so that what a killed check left running can't
+# write into the files of the next one.
+DEVLAB_CLOUD_WORK=/run/devlab-cloud-work
+
+# devlab_cloud_temp <file|folder>: a new one in there; prints its name.
+devlab_cloud_temp() {
+  install -d -m 700 "$DEVLAB_CLOUD_WORK" || return 1
+  if [ "$1" = folder ]; then mktemp -d -p "$DEVLAB_CLOUD_WORK"; else mktemp -p "$DEVLAB_CLOUD_WORK"; fi
+}
+
 # Why the last helper below failed, in words for the learner. Never the raw text of `aws`: it can hold keys.
 DEVLAB_CLOUD_WHY=""
 
@@ -717,8 +737,24 @@ devlab_cloud_aws() {
     export AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$secret
     [ -z "$token" ] || export AWS_SESSION_TOKEN=$token
     install -d -m 700 "$HOME" || exit 1
+    # Without the check's lock (9): a check that is killed must not hold it through what it has started.
+    exec 9>&-
     exec timeout -k 5 60 aws --endpoint-url "$DEVLAB_CLOUD_URL" "$@"
   )
+}
+
+# devlab_cloud_alone: for the first lines of a check (it needs check.sh). Ends this one when another is still running (the
+# page reloaded, a second window): both would clean up each other's users. The lock goes away with the process. Then it
+# empties the folder of devlab_cloud_temp.
+devlab_cloud_alone() {
+  exec 9>/run/devlab-check.lock
+  if flock -w 5 9; then
+    rm -rf "${DEVLAB_CLOUD_WORK:?}"
+    return
+  fi
+  check "no other check is running" 'false'
+  info "Another check is still running, perhaps from another window. Wait until it has finished, then check again."
+  finish
 }
 
 # devlab_cloud_root <aws arguments...>: as the account's root, which may do everything.
@@ -741,7 +777,7 @@ devlab_cloud_session() {
     DEVLAB_CLOUD_WHY="the keys of $name don't look like keys"
     return 1
   fi
-  error=$(mktemp) || return 2
+  error=$(devlab_cloud_temp file) || return 2
   if ! have=$(devlab_cloud_aws "$key" "$secret" "$token" sts get-caller-identity --query Arn --output text 2>"$error"); then
     if devlab_cloud_is_bad_key "$error"; then
       rm -f "$error"
@@ -761,14 +797,27 @@ devlab_cloud_session() {
   DEVLAB_CLOUD_KEYS[$name]="$key $secret $token"
 }
 
+# devlab_cloud_learner <command...>: runs it as `learner`, with a clean environment and for at most 10 seconds, and prints
+# the first 4096 bytes of its output. For everything in the learner's home: a link there can lead to a file of root's, and
+# `aws` starts what its settings name. Through a file and not through a pipe: a program left in the background would keep a
+# pipe open, and the check would wait for it. The file has a limit, too (10 MB), and the check's lock (9) stays here.
+devlab_cloud_learner() {
+  local out
+  out=$(devlab_cloud_temp file) || return 1
+  (
+    cd / && ulimit -f 10240 && exec 9>&- &&
+      exec timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
+        LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true "$@" </dev/null >"$out" 2>/dev/null
+  ) || true
+  head -c 4096 "$out"
+  rm -f "$out"
+}
+
 # devlab_cloud_profile <profile> <setting>: one value of the learner's ~/.aws, read as `learner`: such a file can name
 # programs to run, and `aws` would run them as root. Empty when there is none.
 devlab_cloud_profile() {
   [[ $1 =~ ^[A-Za-z0-9_-]+$ && $2 =~ ^[a-z_]+$ ]] || return 1
-  (
-    cd / && timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
-      LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true aws configure get "$2" --profile "$1" </dev/null 2>/dev/null
-  ) | head -c 4096 | sed -n 1p || true
+  devlab_cloud_learner aws configure get "$2" --profile "$1" | sed -n 1p || true
 }
 
 # devlab_cloud_login <profile> <expected ARN>: devlab_cloud_session with the keys of the learner's profile.
@@ -817,7 +866,7 @@ devlab_cloud_is_bad_key() {
 # keys don't work (any more), and then everything is refused.
 devlab_cloud_refused() {
   local error code rc=2
-  error=$(mktemp) || return 2
+  error=$(devlab_cloud_temp file) || return 2
   if devlab_cloud_as "$@" >/dev/null 2>"$error"; then
     rc=1
   else
@@ -882,7 +931,8 @@ devlab_cloud_from() {
 }
 
 # devlab_cloud_port <instance id> <address> <port>: does a connection from inside the machine open within 3 s? 0 open,
-# 1 closed, 2 nobody knows (the machine isn't there, or couldn't try).
+# 1 closed, 2 nobody knows (the machine isn't there, or couldn't try). "Closed" is also the answer without a route, so a
+# line that wants it needs a way that is open, from the same place at the same moment.
 devlab_cloud_port() {
   local answer
   [[ $2 =~ ^[0-9.]+$ && $3 =~ ^[0-9]+$ ]] || return 2

@@ -185,7 +185,7 @@ def self_test():
     assert select(eight, ["vm-lib/sectools.sh"]) == ["5", "8"]
     assert select(eight, ["vms/web-cache-cloud-init.yaml"]) == ["2", "8"]
     real = course_modules()
-    assert select(real, ["vm-lib/tofu.sh"]) == ["9"]
+    assert select(real, ["vm-lib/tofu.sh"]) == ["6", "9"]
     with tempfile.TemporaryDirectory() as fake:  # a shared helper that starts to use an owned one
         for d in ("labs", "vm-lib", "vms"):
             os.mkdir(os.path.join(fake, d))
