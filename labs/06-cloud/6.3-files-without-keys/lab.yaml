@@ -1,0 +1,22 @@
+id: 6.3-files-without-keys
+module: 6
+order: 3
+title:
+  en: Files without keys
+  uz: Kalitsiz fayllar
+difficulty: medium
+minutes: 55
+requires: [6.2-first-server]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [aws, cloud, s3, bucket-policy, versioning, iam-role, instance-profile, presigned-url]
