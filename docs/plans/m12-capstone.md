@@ -1018,10 +1018,14 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
     solutions were run over SSH):
     - *The first start of `cap` failed:* it took 32 minutes (1.8 GB, parts at 0.25 MB/s), and Multipass gives up after 30. The
       next Start would have deleted the VM and downloaded everything again. Now devlab goes on waiting (D93, #120). Tried with
-      limits made short: `cap` (1486 s with the setup of 9.2; an earlier version of the fix) and `lab1` (122 s; the final one).
+      Multipass's limit made short: `cap` (2 minutes; 1486 s with the setup of 9.2; an earlier version of the fix) and `lab1`
+      (90 s; 122 s in all; the final one, but its wait was short). The final version's long wait is covered by unit tests only.
+    - 9.2 and 9.5 ran with that first test build: the labs' final files, the app with the earlier version of the fix.
     - *9.2:* 3 of 5 lines pass before, all 12 after (252 and 234 s); solution 66 s. After a reset it fails again.
     - *9.5:* fails before, all 17 lines pass after (118 and 120 s); solution 61 s. After a reset it fails again.
-    - Start page, the pages of all five labs, VMs and Settings open; the course page shows both labs as done.
+    - The start page and the pages of all five labs open; `devlab list` shows both labs as done.
+    - The final code with the normal limits: lab 1.1 starts and its check fails as it should; the pages of 9.5 and 1.1, VMs and
+      Settings open.
 
     **Security review of everything since 0.7.0** (2026-12-27, by reading): nothing blocking, high or medium. The small points are
     fixed (9.5, 9.2's login rule) or in the notes under "Known limits". The OK holds for #118 and #120.
