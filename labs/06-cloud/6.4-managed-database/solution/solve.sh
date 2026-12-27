@@ -87,7 +87,8 @@ if [ -e ~/shop/vouchers.sql ]; then
   if ! have aws rds describe-db-snapshots --db-snapshot-identifier before-friday; then
     aws rds create-db-snapshot --db-instance-identifier "$db" --db-snapshot-identifier before-friday >/dev/null
   fi
-  ~/friday.sh
+  # Without this script as its input: the rest of it would be gone.
+  ~/friday.sh </dev/null
 fi
 
 # The table back, out of a copy.
