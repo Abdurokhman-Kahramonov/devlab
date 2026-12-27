@@ -1024,8 +1024,8 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
     - *9.2:* 3 of 5 lines pass before, all 12 after (252 and 234 s); solution 66 s. After a reset it fails again.
     - *9.5:* fails before, all 17 lines pass after (118 and 120 s); solution 61 s. After a reset it fails again.
     - The start page and the pages of all five labs open; `devlab list` shows both labs as done.
-    - The final code with the normal limits: lab 1.1 starts and its check fails as it should; the pages of 9.5 and 1.1, VMs and
-      Settings open.
+    - The final code with the normal limits: lab 1.1 goes on in the VM made before, and its check fails as it should; the pages of
+      9.5 and 1.1, VMs and Settings open.
 
     **Security review of everything since 0.7.0** (2026-12-27, by reading): nothing blocking, high or medium. The small points are
     fixed (9.5, 9.2's login rule) or in the notes under "Known limits". The OK holds for #118 and #120.
