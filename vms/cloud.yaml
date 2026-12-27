@@ -1,0 +1,6 @@
+name: cloud
+image: "24.04"
+# Fixed on both profiles (D83): an emulator of AWS with machines, a load balancer and a database as
+# containers, and OpenTofu with the big `aws` provider.
+size: { cpus: 2, memory: 3G, disk: 20G }
+cloudInit: [base-cloud-init.yaml, cloud-cloud-init.yaml]

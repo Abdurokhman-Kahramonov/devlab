@@ -103,8 +103,8 @@ Switched on: rights (`FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED`), S3's rules (`FLO
 (`FLOCI_AUTH_VALIDATE_SIGNATURES`), and in 6.2 and 6.3 the packet filter (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED`); **in 6.5 and 6.8 it is
 off**, so there the groups are "as written", SSH in 6.8 too: Floci's balancer has no group, and a filter that lets in only the balancer's group shuts it out (`Target.Timeout`) [spike].
 **With the filter on** [spike]: `FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true` is needed, or a machine's address is only 127.0.0.1 with a port. A machine answers at its *public* address; the private one
-(172.31.x) answers nowhere, but a rule for one machine (`/32`) must name exactly the private one. A rule that names a group needs no address, so the README asks for that. **After a restart of the VM or of Docker** the reported addresses can be wrong and machines stay
-stopped, so the READMEs of 6.2 and 6.3 say "Reset after a restart", and the check looks at this first and says it too.
+(172.31.x) answers nowhere, but a rule for one machine (`/32`) must name exactly the private one. A rule that names a group needs no address, so the README asks for that. **After a restart of the VM** the spike saw wrong addresses with the filter on and machines that stayed stopped.
+Step 2b mended both (the machines' own address range; Floci is killed before Docker stops): 19 of 19 restarts were good. The check still looks first (`devlab_cloud_machines_ok <number>`), and "Reset" is the answer if it fails.
 **The `aws` command keeps the sessions of roles** in `~/.aws/cli/cache`, also after the rule was changed, and then a refusal looks like "allowed" [spike]. The checks never use that cache (D90); the tutorial of 6.1 shows how to empty it.
 Requests from inside a machine use the keys of the metadata address only: the `test` keys that Floci gives a machine without a role may do everything,
 and a check that used them would pass with no role at all. Before a check believes any "refused", a user of its own without rights must be refused, a stranger's request must be refused, and the root must be let in, all
@@ -129,23 +129,32 @@ tag `devlab-check`, is noted on disk before, and is taken back in a `trap` or by
 **The learner's keys in a check** [review]:
 - **Root never runs `aws` on the learner's files:** a `credential_process` or a plugin in them would run as root. The few values that are needed are read as `learner`, with `env -i` and a time limit, and their format is checked. Then they are passed on in the environment,
   with `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` set to `/dev/null`. A profile with `credential_process` gets a clear message.
-- **Every `aws` call of a setup or check** runs with `env -i` and `--endpoint-url http://localhost:4566`, so nothing in the environment can send it elsewhere. OpenTofu has no such switch: it gets `AWS_ENDPOINT_URL` in the same clean environment.
+- **Every `aws` call of a setup or check** runs in a clean environment (all variables unset in a subshell; `env -i KEY=…` would show the keys on a command line) and with `--endpoint-url http://localhost:4566`, so nothing in the environment can send it elsewhere. OpenTofu has no such switch: it gets `AWS_ENDPOINT_URL` in the same clean environment.
 - **Secrets** (keys, seeds, passwords) never stand on a command line or in the journal. Files with keys are made with `umask 077` and deleted in the `trap`. A FAIL line never shows the raw error text of `aws`. After a kill the next check removes the check's own user and its key.
 
-**D91 — The emulator is only inside the VM.** Everything it opens is on 127.0.0.1: port 4566 (4588 for floci-gcp), the balancers' ports, the databases (7001–7099), SSH to
+**D91 — The emulator is only inside the VM.** Everything it opens is on 127.0.0.1: port 4566 (4588 for floci-gcp), the balancers' ports, SSH to
 machines (2200–2299) and the machines' open ports (30000–30999). With machines, a balancer and a database running, only SSH of the VM itself was open to the outside [spike]. So no guard page (D51) and no
 link in the lesson are needed. The balancers' names (`….elb.localhost.floci.io`) are answered by the public DNS otherwise [review], and not at all offline [spike], so the VM has a small resolver of its own (dnsmasq on a loopback address,
-asked by systemd-resolved, as in 2.3) that says 127.0.0.1 for `localhost.floci.io`: it works offline, and no name leaves the VM. (The spike reached the balancer by name with an entry in `/etc/hosts` and through Floci's own DNS server; dnsmasq itself wasn't tried. `FLOCI_HOSTNAME` is
+asked by systemd-resolved, as in 2.3) that says 127.0.0.1 for `localhost.floci.io`: it works offline, and no name leaves the VM [2b]. (`FLOCI_HOSTNAME` is
 no way: with it a new machine didn't work.) The client's address is `http://localhost:4566`, not 127.0.0.1: `aws s3control` puts the account's number in front of the name.
-**The real clouds are never asked:** the same dnsmasq answers all of `googleapis.com` and `amazonaws.com` with 127.0.0.1. It starts that only after the downloads of the first boot, which need such names.
+**The real clouds are never asked:** the same dnsmasq answers all of `googleapis.com` and `amazonaws.com` with 127.0.0.1. `address=` alone answers only questions for IPv4: `AAAA` got "refused" and could go out, so `local=/<domain>/` stands there too, and the self-test asks for both.
+It starts after the downloads of the first boot and is never opened again. Of all downloads only the AWS CLI has such a name; a repair looks up that one name at the network's own resolver and gives it to `curl` (`resolve`), still pinned by SHA-256.
+Docker Hub, `mirror.gcr.io` and GitHub work with the names closed [2b]. A container on Docker's *default* bridge asks Docker's copy of the outer DNS server; the emulators and machines are on a network of their own, where the VM's resolver is asked.
 **What may run and listen** [review]:
 - `FLOCI_DOCKER_PUBLISHED_PORT_BIND_ADDRESS=127.0.0.1` is **required**: without it Floci takes the address from its own container, and *every* interface if it can't look there. So the container also gets no `hostname`.
-- Only the services that the labs use are on: IAM, STS, S3, EC2, ELBv2, Auto Scaling, RDS. All others (Lambda, ECS, EKS, CodeBuild, SSM, Step Functions, both API Gateways, Cognito, OpenSearch, the console, …) are switched off by name, and dangerous options are written out as `false`, also where that is the default.
+- Only the services that the labs use are on: IAM, STS, S3, EC2, ELBv2, Auto Scaling, RDS. All others (Lambda, ECS, EKS, CodeBuild, SSM, Step Functions, both API Gateways, Cognito, OpenSearch, the console, …) are switched off by name, and dangerous options are written out as `false`, also where that is the default. Off are 133 of the 139 switches in 2.7.0's `application.yml`; every start compares Floci's list of running services with the expected six, so a new one is noticed.
+- **`allow-unsafe-network-exposure` can't be `false`:** the image itself sets it on Floci's command line, which beats the environment, and without it Floci refuses to start in a container [2b]. What keeps it inside is the published address, the bind address, the look at `ss`, and the wall.
+- The databases' ports aren't published: the VM reaches the database at Floci's own address in the Docker network [2b].
 - floci-gcp publishes some ports on every interface (Compute Engine) and starts GKE privileged. On are only Cloud Storage, IAM, its credentials, Resource Manager and Cloud Run; 6.7's code works like that [spike]. **Compute Engine can't be off:** the provider asks it for the project whenever it makes a bucket, and with its
-  503 it was still waiting after a minute [spike]. So it stays with `FLOCI_GCP_SERVICES_COMPUTE_MOCK=true`, which starts no containers, and `…_ALLOW_PRIVILEGED_CONTAINERS=false`. `FLOCI_GCP_DNS_CONTAINER_FALLBACK_ENABLED=false`: no public DNS servers in its containers.
+  503 it was still waiting after a minute [spike]. So it stays with `FLOCI_GCP_SERVICES_COMPUTE_MOCK=true`: an instance made there started no container and opened no port [2b]; and `…_ALLOW_PRIVILEGED_CONTAINERS=false`. `FLOCI_GCP_DNS_CONTAINER_FALLBACK_ENABLED=false`: no public DNS servers in its containers.
 - No folder of the VM goes into either container but the Docker socket, Floci's data and the one file that names the machine image.
-- As a second wall, a rule in `DOCKER-USER` drops new connections that come in through the VM's outer interface (as D59).
+- As a second wall, a rule in `DOCKER-USER` drops new connections to containers that come from any interface but Docker's own (as D59). Tried from a network beside the VM: a port published to all was closed, and open (200) without the rule [2b].
 - `cloud.sh` stops with an error if anything but SSH listens outside loopback; the self-test looks at `ss -ltn` with machines, a balancer, a database and a Cloud Run service up.
+
+- Docker doesn't start without the wall (`RequiredBy=docker.service`), and every start compares the whole chain, IPv6 too. If something else listens outside, both emulators are removed.
+- **No lab runs foreign or attacked code in a machine:** Floci gives a machine without a role the root's keys (`test`), so whatever runs there is root of the account.
+- `aws` reads files for arguments with `file://`, and the helpers run it as root: such arguments are refused unless the caller allows them (`DEVLAB_CLOUD_FILES=yes`).
+- Floci makes a real network of AWS's default one, 172.31.0.0/16, also in the Default Switch's range. The Switch's route (a /20) is narrower and wins, so the VM stays reachable; only a machine's *private* address could clash [assumed].
 
 The emulator's Docker socket makes whoever controls it root on the VM, but `learner` has `sudo` anyway. `AWS_ENDPOINT_URL` stands in
 `/etc/environment`, so the learner's `aws` and OpenTofu go to the emulator without thinking [spike]; no keys stand there, least of all `test`. *Instead:* open to the
@@ -163,13 +172,14 @@ gap in its numbers then.
 | Floci's helpers: `alpine/socat:1.8.1.3` (open ports; `FLOCI_SERVICES_EC2_SOCAT_IMAGE`) | index `sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6`, amd64 and arm64 | 4 MB |
 | the packet filter's helper, built in `clean` from `alpine:3.25` with `nftables iproute2 socat curl iptables` (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_HELPER_IMAGE`); otherwise Floci builds one itself, only with internet | base `sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc` | 9 MB |
 | `eclipse-temurin:21-jre-noble`, `postgres:17-alpine` | D28 | 237 MB |
-| Packages for `ami-devlab`, and for the VM: `dnsmasq` (D91), `oathtool` (6.1), `postgresql-client` (6.4); `go-hello`, `shop.jar` | Ubuntu; `apps-v0.4.0`, `apps-v0.1.0` | 82 MB for the two programs, packages ~20 MB [assumed] |
+| Packages for `ami-devlab`, and for the VM: `dnsmasq-base` (D91), `oathtool` (6.1), `postgresql-client` (6.4); `go-hello`, `shop.jar` | Ubuntu; `apps-v0.4.0`, `apps-v0.1.0` | 82 MB for the two programs, packages ~20 MB [assumed] |
 | OpenTofu 1.13.13 | D71 | 35 MB |
 | provider `aws` 6.75.0 | below | 174 MB |
 | provider `google` 8.12.0 | below | 42 MB |
 | AWS CLI 2.44.8 | x86_64 `26bcf80dd4a42ea441b4d0e6a993bc517814e4aa2af56d9b943996148cbeae32`, aarch64 `6310548fa94e90bfa2a789495d841076a5997ae484ede67dca89c7e649a8e348` | 81 MB |
 
-Sum: **about 0.95 GB** once, half of `cap` (the parts are measured, amd64). Estimated first boot: 7 to 12 minutes; not measured as a whole. Both providers together took 46 s to download, check and unpack.
+**Measured in step 2b** (amd64, three new VMs): **first boot 4 min 52 s to 5 min 16 s**, 1.0 GB downloaded (images 562 MB in 109 s, OpenTofu with providers 264 MB in 41 s, Docker 95 MB, AWS CLI 84 MB, packages 2 MB), the self-test 52 to 59 s of it. Disk afterwards 5.5 of 19 GB. Memory used with
+everything of the self-test running: 0.6 of 2.8 GB.
 
 | Pin (github.com/opentofu; the folders are computed from the checked zips) | amd64 | arm64 |
 |---|---|---|
@@ -182,7 +192,7 @@ Sum: **about 0.95 GB** once, half of `cap` (the parts are measured, amd64). Esti
 1.9 GB. **Disk:** 6.1 GB of 20 in use with all of it, 0.9 GB of that the unpacked providers. The development computer has ~34 GB free: one spike VM at a time, deleted at the end.
 
 **After a restart of the VM** (closing the laptop, D13's resume) the learner's cloud must still be there. Floci keeps its data on disk with
-`FLOCI_STORAGE_MODE=persistent`. **With the packet filter off** account, buckets, machines and database were back after every restart (one of the VM, four of Docker); only the machines' addresses are new. The *app* on a machine, and so the balancer, came back only with the image that runs `/etc/rc.local` (D85): the VM's restart and three of Docker's. In the first try, without it, the app was gone and the balancer answered 502. **With it on** it wasn't (D86), so 6.2 and 6.3 need a Reset.
+`FLOCI_STORAGE_MODE=persistent`. **With the packet filter off** account, buckets, machines and database were back after every restart (one of the VM, four of Docker); only the machines' addresses are new. The *app* on a machine, and so the balancer, came back only with the image that runs `/etc/rc.local` (D85): the VM's restart and three of Docker's. In the first try, without it, the app was gone and the balancer answered 502. **With it on** it wasn't in the spike; step 2b mended that (D86), so no lab needs a Reset after a restart.
 
 ```
 learner's terminal:  aws / tofu ──► 127.0.0.1:4566  Floci ──Docker socket──► containers
@@ -264,13 +274,13 @@ learner can see: attached, running and asked for, or named in the file `~/invent
 Run service: that is how a public web page is made on Google Cloud (here it is only written down). An unknown role gives nothing in floci-gcp [web], so the check has a control: its own
 service account with the right role must be let in.
 **What floci-gcp doesn't guard** [spike]. (1) *Anybody* can ask it for a token of any service account, without logging in: a stranger got one for `deployer`. (2) `public_access_prevention = "enforced"` is stored but not enforced: `allUsers` could still be
-put on such a bucket, and then a stranger read it. **No check line rests on either, and the README names both**: "a stranger is refused" means a request without a token, or with a made-up one, on a bucket without `allUsers`.
+put on such a bucket, and then a stranger read it. (3) **Outside buckets a request without a token, or with a made-up one, may do everything** [2b]: read and *set* the project's rules, make keys, read Cloud Run. The token of an account without rights is refused (403) there, too. **No check line rests on any of them, and the README names them**: "a stranger is refused" means a request without a token, or with a made-up one, on a bucket without `allUsers`.
 **Open:** after a request had replaced a bucket's whole policy, `deployer` itself was refused there (403 on reading the bucket), and `tofu destroy` failed (2 of 2); with only the binding of the reference code it worked. Why wasn't looked at. Step 9 tries it with
 `google_storage_bucket_iam_policy`, which a learner may choose.
 **So that the provider talks only to floci-gcp** [spike]: `GOOGLE_STORAGE_CUSTOM_ENDPOINT` (`…/storage/v1/`), `GOOGLE_IAM_BETA_CUSTOM_ENDPOINT` (`…/v1/`), `GOOGLE_COMPUTE_CUSTOM_ENDPOINT` (`…/compute/v1/`) and `GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT` (`…/v2/`)
 in the environment. `iam_custom_endpoint` in the code doesn't move service accounts: the provider still called the real `iam.googleapis.com`; and a bucket asks Compute Engine for the project's name. It also looked for
 `openidconnect.googleapis.com`. dnsmasq answers all these names with 127.0.0.1 (D91); the lab's own test looks with `tcpdump` for any other. floci-gcp needs `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
-`FLOCI_GCP_SERVICES_IAM_BOOTSTRAP_ADMIN_MEMBER` (setup's `deployer`, whose token OpenTofu uses). Cloud Run's address (`….run.localhost.floci.io:4588`) needs the VM's resolver, as the balancers' names do.
+`FLOCI_GCP_SERVICES_IAM_BOOTSTRAP_ADMIN_MEMBER` (`deployer`, whose token OpenTofu uses). That one is only about buckets: `devlab_gcp_start` also makes `deployer` and gives it `roles/owner` in the project. Cloud Run's address (`….run.localhost.floci.io:4588`) needs the VM's resolver, as the balancers' names do.
 
 **6.8, the faults:** (1) a typing error in the user data of the newest template: new machines don't start the app; (2) the target group sends to the wrong
 port; (3) the role lost the right to the settings' new place; (4) SSH was opened to the world by hand, so the code doesn't say so: `plan` shows it; (5) the
@@ -320,12 +330,20 @@ Helpers in `cloud.sh` (signatures only):
 ```
 devlab_cloud_provision                       # cloud-init: everything into `clean`
 devlab_cloud_start [setting=value ...]       # an empty Floci with this lab's settings; waits until it answers
-devlab_gcp_start
+devlab_gcp_start <project> [setting=value ...]   # an empty floci-gcp, with the owner deployer@<project>
+devlab_cloud_reset                           # nothing runs, no data, no ~/.aws
 devlab_cloud_root <aws arguments>            # as the account's root, for setups and checks
-devlab_cloud_as <profile> <aws arguments>    # with the learner's own keys; first compares get-caller-identity
-devlab_cloud_enforced                        # D86's control: 0 works, 1 the test itself doesn't work
-devlab_cloud_from <instance> <command>       # runs inside a machine
-devlab_cloud_check_back                      # takes back all that is tagged devlab-check
+devlab_cloud_login <profile> <expected ARN>  # reads the learner's keys and compares get-caller-identity; why not: $DEVLAB_CLOUD_WHY
+devlab_cloud_session <name> <expected ARN> <key id> <secret> [token]   # the same with other keys, e.g. a role's
+devlab_cloud_as <profile or name> <aws arguments>       # with the keys of the two above; 2 without them
+devlab_cloud_refused <profile or name> <aws arguments>  # 0 refused, 1 allowed, 2 the test itself didn't work
+devlab_cloud_http <curl arguments>           # a stranger's status code
+devlab_cloud_enforced                        # D86's control: 0 works, 1 the test itself doesn't work (10 s)
+devlab_cloud_from <instance> <command> [seconds]   # runs inside a machine, without the root's keys
+devlab_cloud_port <instance> <address> <port>      # from inside a machine: 0 open, 1 closed, 2 the test itself didn't work
+devlab_cloud_address / _machines_ok <number> / _sql   # where a machine answers; all run where AWS says; one query
+devlab_gcp_api / devlab_gcp_token            # a request to floci-gcp; a service account's token
+devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devlab-check-… or tagged devlab-check
 ```
 
 ## Steps (one PR each, in order)
@@ -333,12 +351,15 @@ devlab_cloud_check_back                      # takes back all that is tagged dev
 2. Two PRs, after the spike (2026-12-27, no PR of its own):
    - **2a. The providers in `tofu.sh` and the owners in `labs-e2e-modules.py`** (lab-author; security-reviewer: a CI script, pinned downloads), nothing else. That script is shared, so **CI runs all modules**, once, for a small change. *Done when:* all are green, and `cap`'s
      files are the same as before.
-   - **2b. The VM `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`. Module 6 has no lab until step 3, so CI tests nothing of it, and the PR says so. Open there:
-     - **Signatures of the images.** Floci: cosign, with a pinned cosign. floci-gcp's workflow has no signing step [review]: its digest is trusted on first use, and the pin's comment says so.
-     - What floci-gcp sends to the outside: `tcpdump` for ten minutes, as was done for Floci.
-     - The first boot as a whole: seconds, bytes, disk.
-     - **Addresses.** Floci and floci-gcp have fixed ones in the Docker network, and a machine can take one of them first (it happened: "Address already in use"). So the network gets an `--ip-range` for the machines that leaves the fixed ones out.
-     - The rules "What may run and listen" of D91, each with its self-test, and dnsmasq. Do the labs' parts work with all other services off? For floci-gcp: yes [spike].
+   - **2b. The VM `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`. Module 6 has no lab until step 3, so CI tests nothing of it, and the PR says so. Done, with the numbers under "The VM `cloud`" and:
+     - **Signatures.** Floci: cosign 3.1.7 says yes for `release.yml@refs/tags/2.7.0`, no for another tag. floci-gcp isn't signed: trusted on first use, said at the pin.
+     - **Start and reset:** Floci 2.8 s with everything of the lab before removed, floci-gcp 2.6 s. After `kill -9` at four moments of a start the next one was good.
+     - **Restart of the VM.** Filter off: machine, balancer, database and the role's rights are back after 17 s (2 of 2). Filter on: addresses right, `office` in, `visitor` out (3 of 3, and 3 of 3 restarts of Docker alone). Once in about 13 restarts all machines came back `stopped`: Floci, ended politely, writes that down. Now a unit kills it before Docker stops: 19 of 19 (that alone could be luck; the journal shows the order).
+     - **Repairs:** a missing AWS CLI, a changed provider, missing images: 11 to 25 s, names closed all the time, also after a kill. A changed file is refused.
+     - **Offline** after the first boot: the whole self-test, 54 s.
+     - **Addresses:** the network is 10.250.60.0/24 (Windows' Default Switch takes 172.16–31, and a /24 there could hide the way to the host); machines get .128 and up; the emulators' .2 and .3 were never taken.
+     - **To the outside:** ten minutes with both emulators, a machine, a balancer, a database and a Cloud Run service up: only Ubuntu's own services (apt, firmware list, clock) asked anything.
+     - Still open: arm64 (never run), and `devlab start` with a lab of this VM (step 3).
 
    **The spike's questions:**
 
@@ -370,7 +391,7 @@ devlab_cloud_check_back                      # takes back all that is tagged dev
    | f | A new machine serves after 17–19 s, also when the container was killed; 3–5 of ~100 requests fail; two zones. Instance refresh works but not one by one: 90 of 204 requests got 503 | 6.5, "Requests that fail" |
    | g | Yes, with both helper images prepared. **Disks not:** Floci pulls `alpine:3.21` and the command runs into its time limit. With `FLOCI_SERVICES_EC2_VOLUME_BLOCK_DEVICES=false` making, attaching, detaching, snapshots and deleting work, but the machine sees no disk | That setting, always; 6.6 needs no more, and its README says so. Names: D91 |
    | h | At least 1.8 GB free; `init` links (0.5 s, 28 KB) | 3 GB stay (D83). First boot as a whole: not measured |
-   | i | Filter off, image with `/etc/rc.local`: all back, 1 restart of the VM and 3 of Docker. Without `/etc/rc.local`, 1 of Docker: app gone, balancer 502. **Filter on: no**, 4 of 4 restarts of Docker gave a wrong address of at least one machine, and some stayed stopped (VM restart not tried) | "Reset after a restart" in 6.2 and 6.3 |
+   | i | Filter off, image with `/etc/rc.local`: all back, 1 restart of the VM and 3 of Docker. Without `/etc/rc.local`, 1 of Docker: app gone, balancer 502. **Filter on: no**, 4 of 4 restarts of Docker gave a wrong address of at least one machine, and some stayed stopped (VM restart not tried). **Mended in step 2b:** 19 of 19 restarts of the VM, 3 of 3 of Docker | No Reset needed; the checks look first |
    | j | PostgreSQL 17.12; 4 s, 1.5 s, 5 s; reached at Floci's address, port 7001; protection of an instance works | 6.4 stays |
    | k | 19 resources with only `AWS_ENDPOINT_URL` and keys, no `skip_…`; the second plan is empty (3 of 3); a rule made by hand is shown; the new port goes through; `destroy` leaves no containers. The plan against an empty state wasn't looked at | Step 7 tries that. `google`: 6.7 |
    | l | Nothing open but the VM's SSH; no connection of Floci to the outside in ten minutes (floci-gcp not looked at). PGP of the AWS CLI good; cosign for the images not done | Open points of step 2b |
@@ -392,7 +413,7 @@ devlab_cloud_check_back                      # takes back all that is tagged dev
     hand with the packaged app on Windows. **No tag without the owner's yes.**
 
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases tried, the check killed at three moments, setup on a
-solved VM, once with the internet cut, once after a restart of the VM (6.2 and 6.3: the check says "Reset after a restart" there, instead of blaming the learner); `tester` and `code-reviewer` before the merge.
+solved VM, once with the internet cut, once after a restart of the VM (if a machine isn't back, the check says "Reset", instead of blaming the learner); `tester` and `code-reviewer` before the merge.
 
 If time gets short, 6.6 and 6.7 can be left for later without touching the others.
 
