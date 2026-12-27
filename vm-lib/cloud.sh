@@ -502,13 +502,15 @@ devlab_cloud_wall_ok() {
 # never in a check: a web server that the learner has started for a moment would cost the whole lab.
 devlab_cloud_listen_ok() {
   local open published
-  docker info >/dev/null 2>&1 || return 1
-  open=$(ss -H -ltnp | awk '{ a = $4; sub(/:[0-9]+$/, "", a); p = $4; sub(/.*:/, "", p)
-    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }') || open="ss doesn't work"
+  docker info >/dev/null 2>&1 || { echo "devlab: Docker doesn't answer, so nobody knows which ports it publishes." >&2; return 1; }
+  # Two steps each, not one pipe: without `pipefail` a failing `ss` or `docker ps` would look like "nothing is open".
+  open=$(ss -H -ltnp) && open=$(awk 'NF { a = $4; sub(/:[0-9]+$/, "", a); p = $4; sub(/.*:/, "", p)
+    if (p != 22 && a !~ /^127\./ && a != "[::1]" && a !~ /^\[::ffff:127\./) print $4, $6 }' <<<"$open") || open="ss doesn't work"
   # "<name> <address>:<port>-><port>/<tcp or udp>, ..."; without "->" a port isn't published.
-  published=$(docker ps --format '{{.Names}} {{.Ports}}' | awk '{ n = $1; $1 = ""; k = split($0, e, ",")
+  published=$(docker ps --format '{{.Names}} {{.Ports}}') || { echo "devlab: Docker doesn't say which ports it publishes." >&2; return 1; }
+  published=$(awk '{ n = $1; $1 = ""; k = split($0, e, ",")
     for (i = 1; i <= k; i++) { x = e[i]; gsub(/ /, "", x)
-      if (x ~ /->/ && x !~ /^127\./ && x !~ /^\[::1\]:/) print n, x } }') || { echo "devlab: Docker doesn't say which ports it publishes." >&2; return 1; }
+      if (x ~ /->/ && x !~ /^127\./ && x !~ /^\[::1\]:/) print n, x } }' <<<"$published") || return 1
   [ -z "$open$published" ] && return 0
   echo "devlab: these are open to the network outside this VM; stop them and start the lab again:" >&2
   printf '%s\n' "$open" "$published" | awk 'NF' >&2
@@ -546,7 +548,7 @@ devlab_cloud_reset() {
   [ -z "$(docker ps -aq)" ] || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
-  rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}"
+  rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
 }
 
 # devlab_cloud_network: the emulators' network; what is there with other settings is made again.
@@ -702,6 +704,17 @@ devlab_gcp_start() {
 # an old one a refusal would look like "allowed".
 DEVLAB_CLOUD_HOME=/run/devlab-cloud-home
 
+# What checks write down, for root only: it can hold a copy of a learner's seed. One fixed folder, so that the next check
+# empties it after a kill (devlab_cloud_alone); a new name in it every time, so that what a killed check left running can't
+# write into the files of the next one.
+DEVLAB_CLOUD_WORK=/run/devlab-cloud-work
+
+# devlab_cloud_temp <file|folder>: a new one in there; prints its name.
+devlab_cloud_temp() {
+  install -d -m 700 "$DEVLAB_CLOUD_WORK" || return 1
+  if [ "$1" = folder ]; then mktemp -d -p "$DEVLAB_CLOUD_WORK"; else mktemp -p "$DEVLAB_CLOUD_WORK"; fi
+}
+
 # Why the last helper below failed, in words for the learner. Never the raw text of `aws`: it can hold keys.
 DEVLAB_CLOUD_WHY=""
 
@@ -731,10 +744,14 @@ devlab_cloud_aws() {
 }
 
 # devlab_cloud_alone: for the first lines of a check (it needs check.sh). Ends this one when another is still running (the
-# page reloaded, a second window): both would clean up each other's users. The lock goes away with the process.
+# page reloaded, a second window): both would clean up each other's users. The lock goes away with the process. Then it
+# empties the folder of devlab_cloud_temp.
 devlab_cloud_alone() {
   exec 9>/run/devlab-check.lock
-  flock -w 5 9 && return
+  if flock -w 5 9; then
+    rm -rf "${DEVLAB_CLOUD_WORK:?}"
+    return
+  fi
   check "no other check is running" 'false'
   info "Another check is still running, perhaps from another window. Wait until it has finished, then check again."
   finish
@@ -760,7 +777,7 @@ devlab_cloud_session() {
     DEVLAB_CLOUD_WHY="the keys of $name don't look like keys"
     return 1
   fi
-  error=$(mktemp) || return 2
+  error=$(devlab_cloud_temp file) || return 2
   if ! have=$(devlab_cloud_aws "$key" "$secret" "$token" sts get-caller-identity --query Arn --output text 2>"$error"); then
     if devlab_cloud_is_bad_key "$error"; then
       rm -f "$error"
@@ -780,14 +797,27 @@ devlab_cloud_session() {
   DEVLAB_CLOUD_KEYS[$name]="$key $secret $token"
 }
 
+# devlab_cloud_learner <command...>: runs it as `learner`, with a clean environment and for at most 10 seconds, and prints
+# the first 4096 bytes of its output. For everything in the learner's home: a link there can lead to a file of root's, and
+# `aws` starts what its settings name. Through a file and not through a pipe: a program left in the background would keep a
+# pipe open, and the check would wait for it. The file has a limit, too (10 MB), and the check's lock (9) stays here.
+devlab_cloud_learner() {
+  local out
+  out=$(devlab_cloud_temp file) || return 1
+  (
+    cd / && ulimit -f 10240 && exec 9>&- &&
+      exec timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
+        LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true "$@" </dev/null >"$out" 2>/dev/null
+  ) || true
+  head -c 4096 "$out"
+  rm -f "$out"
+}
+
 # devlab_cloud_profile <profile> <setting>: one value of the learner's ~/.aws, read as `learner`: such a file can name
 # programs to run, and `aws` would run them as root. Empty when there is none.
 devlab_cloud_profile() {
   [[ $1 =~ ^[A-Za-z0-9_-]+$ && $2 =~ ^[a-z_]+$ ]] || return 1
-  (
-    cd / && timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
-      LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true aws configure get "$2" --profile "$1" </dev/null 2>/dev/null
-  ) | head -c 4096 | sed -n 1p || true
+  devlab_cloud_learner aws configure get "$2" --profile "$1" | sed -n 1p || true
 }
 
 # devlab_cloud_login <profile> <expected ARN>: devlab_cloud_session with the keys of the learner's profile.
@@ -836,7 +866,7 @@ devlab_cloud_is_bad_key() {
 # keys don't work (any more), and then everything is refused.
 devlab_cloud_refused() {
   local error code rc=2
-  error=$(mktemp) || return 2
+  error=$(devlab_cloud_temp file) || return 2
   if devlab_cloud_as "$@" >/dev/null 2>"$error"; then
     rc=1
   else

@@ -41,26 +41,28 @@ call them and the MFA device, is up to you.
 - `reader` can list and read what is under `monthly/` in `reports`,
 - but can't write or delete there,
 - can't look into `salaries`,
-- can't write into `releases` without the role,
-- and can't change any rights (IAM).
-- The right to read comes from the group: another user in `readers` can read the reports, too.
+- can neither read nor write in `releases` without the role,
+- and can't change any rights (IAM): make no users, and give nobody a policy.
+- The rights come from the group: another user in `readers` can list and read the reports, too.
 
 **The role**
 - `reader` has a second factor. The seed in `~/.aws/mfa-seed` is the right one, and only you can read the file. The profile `deployer` names the
   role, the profile `reader` and the MFA device.
 - Without a code, `reader` can't take on `deployer`.
 - With a code, `deployer` can put files under `shop/` into `releases`,
-- but can neither look into `salaries` nor change rights.
-- No other user can take on `deployer`, also not one with a second factor and the right to take on every role.
+- but can put them nowhere else: not outside `shop/`, and not into another bucket. It can't look into `salaries` or change rights either.
+- No other user can take on `deployer`, also not one with a second factor and the right to take on every role. The role's trust policy names
+  the user `reader` and nobody else.
 
 **The old things**
 - The leaked key is refused.
 - `ci-old` has no active key at all, or is gone.
-- No user may do everything (`Action: *` on `Resource: *`), neither directly nor through a group.
+- No user may do everything (`Action: *` on `Resource: *`), neither directly nor through a group. The check looks only for this. Rights such as
+  `iam:*` are nearly as much: whoever has them can give himself all the others.
 
-(The check takes **about a minute**. If you have just used a code, it waits up to 30 seconds for the next one, because a code
-works only once. It makes a user, a role and some small files of its own, all called `devlab-check-…`, and removes them. It uses your
-real keys from `~/.aws`, but it never prints them.)
+(The check takes **a little more than a minute**. If you have just used a code, it waits up to 30 seconds for the next one, because a code
+works only once. It makes two users, a role, an MFA device and some small files of its own, all called `devlab-check-…`, and removes them. One of
+its users is in your group `readers` for a moment. It uses your real keys from `~/.aws`, but it never prints them.)
 
 ## Commands you'll use
 `aws iam create-group`, `create-user`, `add-user-to-group`, `put-group-policy`, `create-access-key`, `create-role`, `put-role-policy`,
@@ -71,10 +73,10 @@ real keys from `~/.aws`, but it never prints them.)
 
 ## Good to know: what is different in the real cloud
 - **Works here as there:** users, groups, roles, policies, keys, and the second factor. The emulator really refuses, and the check tries it.
-- **AWS is stricter in reading a policy.** The emulator lets some things pass that it doesn't know. AWS tells you about a
-  wrong action name; here nobody does. So type names carefully.
+- **Nobody warns you here about a wrong action name.** On AWS, the web console does. With `aws iam put-…-policy` you have to ask there, too:
+  `aws accessanalyzer validate-policy`. So type names carefully.
 - **On AWS, a change needs some seconds** until it works everywhere. Here it works at once.
-- **The root user has no key there.** It has a password and a second factor, and you lock it away on the first day. People get their rights
+- **The root user should have no key there.** It has a password and a second factor, and you lock it away on the first day. People get their rights
   from one central place (**IAM Identity Center**), with keys that end after some hours. Users with keys that never end, as in this lab, are the
   old way; you will still meet it everywhere.
 - **The name of a bucket is unique in the whole world.** `reports` was taken long ago.
@@ -82,4 +84,5 @@ real keys from `~/.aws`, but it never prints them.)
 - **Not here: the bill.** The emulator has no costs. The tutorial tells you what to switch on first in an account of your own.
 
 If a key of yours gets into a commit in real life: first switch it off, then look for what was done with it, and only then clean up
-the commit. Robots find such keys within minutes.
+the commit. Robots find such keys within minutes. Switching it off isn't all: whoever had the key may have made temporary keys with it. They live
+on until they expire, so also take away the user's rights, and look for new users and keys.

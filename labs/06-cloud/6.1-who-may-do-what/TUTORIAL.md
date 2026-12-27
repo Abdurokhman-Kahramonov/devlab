@@ -11,7 +11,7 @@ Press **Run it** to try each command in the terminal.
 ## An account, and its root
 
 An **account** is the box that a company's things are in: its machines, files, users and its bill. Whoever opens the account is the **root user**. Root may do
-everything, and no rule can stop it.
+everything in the account, and no policy of a user or a group limits it.
 
 Your terminal has a root key, under the name `root`. Such a named key is a **profile**. Say that you want to use it in this terminal:
 
@@ -322,6 +322,9 @@ aws --profile tea-lena s3 ls s3://tea-recipes
 Another message this time: not "you may not", but "I don't know this key". So the message tells you where to look: `AccessDenied` is about rights,
 `InvalidAccessKeyId` and `InvalidClientTokenId` are about the key.
 
+On the real AWS, switching the key off isn't all. Whoever had the key may have made temporary keys with it. They live on until they expire, so also take
+away the user's rights, and look for new users and keys.
+
 When nobody complains for some days, `delete-access-key` deletes it for good. And ask what this user may do at all: a dead key of a user with all rights is one command away
 from a new one.
 
@@ -330,7 +333,7 @@ A key leaked an hour ago. You have deleted the commit and pushed again. Are you 
 - [ ] Yes, nobody can see it any more
 - [x] No, the key still works
 - [ ] Yes, if the repository is private now
-> Whoever has copied it can use it until it is switched off.
+> Whoever has copied it can use it until it is switched off, and temporary keys made with it even longer.
 ```
 
 ## Clean up
@@ -350,7 +353,8 @@ The policies in `~/practice` stay: you can copy them for the task. The two profi
 ## What is different in the real cloud
 
 - **AWS needs some seconds** until a change of rights works everywhere. Here it works at once.
-- **Policies are checked more strictly there.** The emulator doesn't tell you about every mistake in the name of an action.
+- **Somebody can check your policies there.** The web console warns about a wrong action name. With `aws iam put-…-policy` you have to ask:
+  `aws accessanalyzer validate-policy`. Here nobody warns you.
 - **People get no keys that never end.** They log in at one place (IAM Identity Center) and get keys for some hours. Programs on a server get a role:
   you will see that in the next labs.
 - **There is a bill.** That is why a **budget alert** is the first thing to switch on in a new account, before the first machine: in the console under *Billing → Budgets* you name a sum, for example

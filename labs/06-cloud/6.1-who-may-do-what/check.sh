@@ -6,7 +6,8 @@
 # A code of the second factor works once. The check uses at most one of the learner's codes, the one of now, and waits for the
 # next one if that was used already. It never sends a code of the future: the learner's own next code would be refused.
 #
-# Nothing here prints a key, a seed or a code, or has one on a command line.
+# Nothing here prints a key, a seed or a code. Keys and seeds are never on a command line, where everybody can read them.
+# Codes are, but only in the call that uses them up.
 # shellcheck source=/dev/null
 source /opt/devlab/lib/check.sh
 # shellcheck source=/dev/null
@@ -106,6 +107,20 @@ with_code() {
   done
 }
 
+# trust_of_reader <role>: whom the role's trust policy lets in. 0: only the user reader; 1: somebody else, too, who is then in
+# OTHER; 2: nobody knows. Read and not tried: the check has no keys of the learner's other users.
+trust_of_reader() {
+  # The answer starts with "=", so that no answer isn't taken for "nobody else". Of a name only what an ARN can have, on one line.
+  OTHER=$(devlab_cloud_root iam get-role --role-name "$1" --output json 2>/dev/null | jq -r --arg reader "$ACCOUNT:user/reader" '
+    def list: if type == "array" then . else [.] end;
+    [.Role.AssumeRolePolicyDocument.Statement | list | .[] | select(.Effect == "Allow") | .Principal
+      | if type == "object" then to_entries[] | .key as $kind | .value | list | .[] | select($kind != "AWS" or . != $reader)
+        else . // "everybody who is not in NotPrincipal" end]
+    | "=" + (map(tostring | gsub("[^A-Za-z0-9:/_+=,.@* -]"; "")) | unique | join(", "))' 2>/dev/null)
+  case "$OTHER" in "=") return 0 ;; "="*) OTHER=${OTHER:1:300} ;; *) return 2 ;; esac
+  return 1
+}
+
 # --- Is the cloud there? ---
 
 if ! systemctl is-active --quiet docker || ! devlab_cloud_until 60 devlab_cloud_services_ok; then
@@ -125,8 +140,8 @@ if ! cleanup; then
   info "The emulator didn't answer. Check again in a moment."
   finish
 fi
-DIR=$(mktemp -d) || exit 1
-trap 'cleanup || info "The check could not remove everything it has made (devlab-check-…). The next check does it first."; rm -rf "${DIR:?}"' EXIT
+DIR=$(devlab_cloud_temp folder) || exit 1
+trap 'cleanup || info "The check could not remove everything it has made (devlab-check-…). The next check does it first."; rm -rf "${DEVLAB_CLOUD_WORK:?}"' EXIT
 trap 'exit 1' INT TERM HUP
 
 for bucket in reports salaries releases; do
@@ -143,7 +158,12 @@ echo "$WORD" >"$DIR/word"
 # The second one is for the try to delete.
 devlab_cloud_root s3 cp --quiet "$DIR/word" "s3://reports/monthly/$NAME" >/dev/null 2>&1 &&
   devlab_cloud_root s3 cp --quiet "$DIR/word" "s3://reports/monthly/$NAME-x" >/dev/null 2>&1 &&
-  devlab_cloud_root s3 cp --quiet "$DIR/word" "s3://salaries/$NAME" >/dev/null 2>&1 || BROKEN_FILES=yes
+  devlab_cloud_root s3 cp --quiet "$DIR/word" "s3://salaries/$NAME" >/dev/null 2>&1 &&
+  devlab_cloud_root s3 cp --quiet "$DIR/word" "s3://releases/shop/$NAME" >/dev/null 2>&1 || BROKEN_FILES=yes
+# Somebody whose rights the check tries to change. The policy allows nothing: there is no such bucket.
+VICTIM=$NAME-t
+NOTHING='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::devlab-check-none/*"}]}'
+devlab_cloud_root iam create-user --user-name "$VICTIM" >/dev/null 2>&1 || BROKEN_FILES=yes
 ENFORCED=yes
 if [ -n "${BROKEN_FILES:-}" ] || ! devlab_cloud_enforced; then ENFORCED=no; fi
 
@@ -153,13 +173,13 @@ M_KEYS="the profile reader has the keys of the user reader, and this user is in 
 M_READ="reader can list and read the reports"
 M_WRITE="reader can't write or delete in reports"
 M_SALARIES="reader can't look into salaries"
-M_RELEASES="without the role, reader can't write into releases"
+M_RELEASES="without the role, reader can neither read nor write in releases"
 M_IAM="reader can't change any rights"
-M_GROUP="another user in the group readers can read the reports, too"
+M_GROUP="another user in the group readers can list and read the reports, too"
 M_DEVICE="reader has a second factor, its seed is in ~/.aws/mfa-seed for you alone, and the profile deployer uses it"
 M_NOCODE="without a code, reader can't take on deployer"
 M_DEPLOY="with a code, deployer can put a file under shop/ into releases"
-M_LIMITS="deployer can neither look into salaries nor change rights"
+M_LIMITS="deployer can put files nowhere else, can't look into salaries and can't change any rights"
 M_OTHERS="no other user can take on deployer"
 M_LEAKED="the leaked key is refused"
 
@@ -205,6 +225,10 @@ else
     try release reader s3api put-object --bucket releases --key "shop/$NAME-r"
     try rights reader iam create-user --user-name "$NAME-u"
     wait
+    try look3 reader s3api get-object --bucket releases --key "shop/$NAME" /dev/null
+    try list3 reader s3api list-objects-v2 --bucket releases
+    try policy reader iam put-user-policy --user-name "$VICTIM" --policy-name reader --policy-document "$NOTHING"
+    wait
     if [ "$LISTED" = yes ] && [ "$GOT" = "$WORD" ]; then
       line "$M_READ" 0
     elif [ "$LISTED" = yes ]; then
@@ -216,15 +240,20 @@ else
     fi
     tested "$M_WRITE" "$(worst write delete)" "The check could write or delete a file there with reader's key. For reading, s3:ListBucket and s3:GetObject are enough."
     tested "$M_SALARIES" "$(worst look list)" "reader can list or read the bucket salaries. Look at Resource in the policies of the user and of its groups."
-    tested "$M_RELEASES" "$(worst release)" "The right to write into releases must belong only to the role, not to the user or its groups."
-    tested "$M_IAM" "$(worst rights)" "The check could make a new user with reader's key. Who may do that gets every other right, too."
+    if [ "$(worst release)" = 1 ]; then
+      WHY="The right to write into releases must belong only to the role, not to the user or its groups."
+    else
+      WHY="reader can list or read the bucket releases. The group may read reports and nothing else."
+    fi
+    tested "$M_RELEASES" "$(worst release look3 list3)" "$WHY"
+    tested "$M_IAM" "$(worst rights policy)" "The check could make a new user with reader's key, or give a user a policy. Who may do that gets every other right, too."
   fi
 
   # The check's own user: may ask for every role, has a second factor, and is in the group for a moment.
   OWN=no
   devlab_cloud_root iam create-user --user-name "$NAME" >/dev/null 2>&1 &&
     devlab_cloud_root iam put-user-policy --user-name "$NAME" --policy-name roles --policy-document \
-      '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sts:*","Resource":"*"}]}' >/dev/null 2>&1 &&
+      '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sts:AssumeRole","Resource":"*"}]}' >/dev/null 2>&1 &&
     KEYS=$(devlab_cloud_root iam create-access-key --user-name "$NAME" --query 'AccessKey.[AccessKeyId,SecretAccessKey]' \
       --output text 2>/dev/null) && read -r KEY_ID SECRET <<<"$KEYS" &&
     devlab_cloud_session own "$ACCOUNT:user/$NAME" "$KEY_ID" "$SECRET" && OWN=yes
@@ -235,12 +264,13 @@ else
     line "$M_GROUP" 1 "There is no group readers yet."
   elif ! devlab_cloud_root iam add-user-to-group --group-name readers --user-name "$NAME" >/dev/null 2>&1; then
     line "$M_GROUP" 1 "$BROKEN"
-  elif [ "$(devlab_cloud_as own s3 cp "s3://reports/monthly/$NAME" - 2>/dev/null)" = "$WORD" ]; then
+  elif devlab_cloud_as own s3 ls s3://reports/monthly/ 2>/dev/null | grep "$NAME" >/dev/null &&
+    [ "$(devlab_cloud_as own s3 cp "s3://reports/monthly/$NAME" - 2>/dev/null)" = "$WORD" ]; then
     line "$M_GROUP" 0
-  elif [ "$READER" = yes ] && [ "$GOT" != "$WORD" ]; then
-    line "$M_GROUP" 1 "The check put a user of its own into the group, and this user couldn't read a report, as reader couldn't."
+  elif [ "$READER" = yes ] && { [ "$GOT" != "$WORD" ] || [ "$LISTED" = no ]; }; then
+    line "$M_GROUP" 1 "The check put a user of its own into the group, and this user couldn't list and read the reports, as reader couldn't."
   else
-    line "$M_GROUP" 1 "The check put a user of its own into the group, and this user couldn't read a report. Give the right to the group, not to the user reader."
+    line "$M_GROUP" 1 "The check put a user of its own into the group, and this user couldn't list and read the reports. Give both rights to the group, not to the user reader."
   fi
   devlab_cloud_root iam remove-user-from-group --group-name readers --user-name "$NAME" >/dev/null 2>&1
 
@@ -254,8 +284,8 @@ else
   if [ "$READER" = yes ]; then
     DEVICE=$(devlab_cloud_names_of iam list-mfa-devices --user-name reader --query 'MFADevices[].SerialNumber')
     # The learner's file is read as the learner: it could be a link to a file of root's.
-    SEED=$(timeout -k 2 5 runuser -u learner -- head -c 400 "$SEED_FILE" 2>/dev/null </dev/null | tr -d '[:space:]')
-    MODE=$(timeout -k 2 5 runuser -u learner -- stat -L -c %a "$SEED_FILE" 2>/dev/null </dev/null)
+    SEED=$(devlab_cloud_learner head -c 400 "$SEED_FILE" | tr -d '[:space:]')
+    MODE=$(devlab_cloud_learner stat -L -c %a "$SEED_FILE")
     P_ROLE=$(devlab_cloud_profile deployer role_arn)
     P_SOURCE=$(devlab_cloud_profile deployer source_profile)
     P_DEVICE=$(devlab_cloud_profile deployer mfa_serial)
@@ -263,7 +293,7 @@ else
     if [ -z "$DEVICE" ]; then
       WHY="No MFA device is switched on for reader. After create-virtual-mfa-device comes enable-mfa-device, with two codes."
     elif [ -z "$SEED" ]; then
-      WHY="There is no seed in ~/.aws/mfa-seed. create-virtual-mfa-device writes it with --outfile and --bootstrap-method Base32StringSeed."
+      WHY="There is no seed in ~/.aws/mfa-seed, or you can't read it. create-virtual-mfa-device writes it with --outfile and --bootstrap-method Base32StringSeed."
     elif [[ ! $SEED =~ ^[A-Z2-7]{16,200}=*$ ]]; then
       WHY="What is in ~/.aws/mfa-seed is no seed: it has only capital letters and the digits 2 to 7. (With --bootstrap-method QRCodePNG you get a picture.)"
     else
@@ -322,12 +352,22 @@ else
         try list2 deployer s3api list-objects-v2 --bucket salaries
         try rights2 deployer iam create-user --user-name "$NAME-v"
         wait
+        try policy2 deployer iam put-user-policy --user-name "$VICTIM" --policy-name deployer --policy-document "$NOTHING"
+        try put2 deployer s3api put-object --bucket releases --key "$NAME-o"
+        try put3 deployer s3api put-object --bucket reports --key "monthly/$NAME-p"
+        try put4 deployer s3api put-object --bucket salaries --key "$NAME-q"
+        wait
         case "$(cat "$DIR/put")" in
           1) line "$M_DEPLOY" 0 ;;
           0) line "$M_DEPLOY" 1 "The role can be taken on, but s3:PutObject on arn:aws:s3:::releases/shop/* is missing in its own policy: aws --profile root iam list-role-policies --role-name deployer" ;;
           *) line "$M_DEPLOY" 1 "$BROKEN" ;;
         esac
-        tested "$M_LIMITS" "$(worst look2 list2 rights2)" "deployer can look into salaries, or make users. It needs only s3:PutObject on arn:aws:s3:::releases/shop/*"
+        if [ "$(worst look2 list2 rights2 policy2)" = 1 ]; then
+          WHY="deployer can look into salaries, make users or change their policies. It needs only s3:PutObject on arn:aws:s3:::releases/shop/*"
+        else
+          WHY="deployer can also put files outside shop/, or into other buckets. Look at Resource: only arn:aws:s3:::releases/shop/*"
+        fi
+        tested "$M_LIMITS" "$(worst look2 list2 rights2 policy2 put2 put3 put4)" "$WHY"
       elif [ "$WITH_CODE" = yes ]; then
         line "$M_DEPLOY" 1 "The code was right, but the role refuses reader. Does its trust policy name $ACCOUNT:user/reader? aws --profile root iam get-role --role-name deployer"
         later "what deployer can do."
@@ -338,7 +378,8 @@ else
   fi
 
   # The check's user gives a right code of a device of its own. Only the role's own trust policy can refuse it then. The
-  # counterpart: at the same moment it takes on a role of the check with the same condition.
+  # counterpart: at the same moment it takes on a role of the check with the same condition. That says nothing about a
+  # user whom the trust policy names beside reader, so it is read as well.
   if [ "$ROLE_THERE" = yes ] && [ "$OWN" = no ]; then
     line "$M_OTHERS" 1 "$BROKEN"
   elif [ "$ROLE_THERE" = yes ]; then
@@ -358,6 +399,9 @@ else
     fi
     if [ "$OTHERS" = 0 ] && [ "$DEPLOYER" = no ]; then
       later "that $M_OTHERS. First reader has to get it."
+    elif [ "$OTHERS" = 0 ]; then
+      trust_of_reader deployer
+      tested "$M_OTHERS" $? "The trust policy must name one user, $ACCOUNT:user/reader. This one also names: $OTHER"
     else
       tested "$M_OTHERS" "$OTHERS" "A user of the check could take on deployer. The trust policy must name one user, $ACCOUNT:user/reader. \"$ACCOUNT:root\" and \"*\" mean many."
     fi
