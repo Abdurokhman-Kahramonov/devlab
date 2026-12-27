@@ -1,10 +1,12 @@
 # Plan: M12 — Capstone → v0.8
 
+**Done (2026-12-27):** v0.8.0 released, with the owner's yes of 2026-12-24. D68–D80 and D93 are still for the owner's review.
+
 Status: **written on the owner's behalf (2026-12-23), for review.** The owner's conditions: everything runs in
 Multipass VMs on the learner's own computer; no cloud account, payment, card, registration or token of an outside
 service; order Module 8 → Capstone → Module 6 (cloud, simulated and free). All other points (D68–D80,
-project.md §17) were decided by the architect while the owner was away. **State:** the spike (step 2) is done, its
-results are below step 2; lab 9.1 (step 5) is written. What is measured, read at a source or only assumed is marked.
+project.md §17) were decided by the architect while the owner was away. **State:** all steps are done; the results are
+below each step. What is measured, read at a source or only assumed is marked.
 
 Order: M11's labs are all merged. The owner said that the Capstone starts right after them, without asking.
 v0.7.0 was published on 2026-12-23, after their yes. Its preparation (PR #100) was merged before
@@ -1016,7 +1018,7 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
 
     **Packaged app on Windows 11** (2026-12-27; built from the release branch, with its own home folder and new VMs; the
     solutions were run over SSH):
-    - *The first start of `cap` failed:* it took 32 minutes (1.8 GB, parts at 0.25 MB/s), and Multipass gives up after 30. The
+    - *The first start of `cap` failed:* it took 32 minutes (1.8 GB, parts at 0.25 MB/s), and Multipass gives up after 29. The
       next Start would have deleted the VM and downloaded everything again. Now devlab goes on waiting (D93, #120). Tried with
       Multipass's limit made short: `cap` (2 minutes; 1486 s with the setup of 9.2; an earlier version of the fix), `lab1`
       (30 s; 122 s in all; the final version, with a short wait) and `cap` again (30 s; 1773 s; the final version: it asked
@@ -1032,6 +1034,10 @@ The READMEs of 9.3 and 9.5 start with "attack only your own lab machines" (D63):
     fixed (9.5, 9.2's login rule) or in the notes under "Known limits". The OK holds for #118 (a6a7f8a) and #120 (526ce52).
 
     **Yes for this release:** the owner, 2026-12-24.
+
+    *Released (2026-12-27):* tag `v0.8.0` on 52f2874 → `release.yml` built all eight packages, smoke-tested the app on each
+    of the four systems, and published them with `SHA256SUMS`. The downloaded Windows zip matches its checksum, starts,
+    lists 65 labs and opens the pages of the Capstone. The other seven files were not downloaded.
 
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases above
 tried, the check killed at three moments, setup on a solved VM, once with the internet cut; `tester` and
