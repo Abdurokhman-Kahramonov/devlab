@@ -764,6 +764,93 @@ devlab_cloud_alone() {
   finish
 }
 
+# The lines of a check in which something can stay unknown (it needs check.sh).
+# devlab_cloud_line <message> <reason, or "" when all is well>: PASS, or FAIL and why.
+devlab_cloud_line() {
+  if [ -z "$2" ]; then check "$1" true; else check "$1" false; info "$2"; fi
+}
+# devlab_cloud_later <what>: a line that is left out. devlab_cloud_end, instead of `finish`, doesn't let the lab pass with one.
+DEVLAB_CLOUD_UNTESTED=""
+devlab_cloud_later() { DEVLAB_CLOUD_UNTESTED=yes; info "Not tested yet: $1"; }
+devlab_cloud_end() {
+  if [ -n "$DEVLAB_CLOUD_UNTESTED" ] && [ "$DEVLAB_FAILED" = 0 ]; then
+    check "everything could be tested" false
+    info "Something above wasn't tested. Check again in a moment. If it stays like this, click Reset."
+  fi
+  finish
+}
+# The reason when the emulator is to blame, and not the learner.
+# shellcheck disable=SC2034 # the checks read it
+DEVLAB_CLOUD_BROKEN="The test itself didn't work: the emulator doesn't answer as it should. Check again in a moment. If it stays like this, click Reset."
+
+# devlab_cloud_plain [length]: only what a name, an address or an id has, on one line.
+devlab_cloud_plain() { tr -cd 'A-Za-z0-9:/_+=,.;@%*"[] ()-' | cut -c 1-"${1:-300}"; }
+# devlab_cloud_short: the same, and without tokens of floci-gcp and anything else that is as long as a key.
+devlab_cloud_short() { sed -E 's#floci-gcp-[a-z]+-[A-Za-z0-9-]+#...#g; s#[A-Za-z0-9/+]{20,}#...#g' | devlab_cloud_plain; }
+
+# Checks that run OpenTofu on code which the learner has written: never as root, and never in the learner's folder, but in a
+# copy. A fixed place, so the next check finds what a killed one has left there.
+DEVLAB_CLOUD_CODE=/var/cache/devlab/check-code
+
+# devlab_cloud_code <file> <seconds> <array of limits> <array of settings> <command...>: runs it in the copy as `learner`, with
+# nothing of root's environment, only the settings (NAME=value). What it says goes into <file> and <file>-error, that only
+# root can read, 5 MB at most: they lie in the memory. Each run has a scope of systemd: for the limits (properties, for example
+# MemoryMax=1500M), and as one name for all its processes, because nobody ends the provider of a tofu that was killed.
+# With IPAddressDeny=any and some IPAddressAllow=... as limits the scope stops direct connections of tofu and its providers: a
+# module from the internet, a wrong endpoint. It is no wall against code that wants out: `learner` may use docker and sudo, whose
+# processes aren't in the scope, and the VM's resolver asks others.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_code() {
+  local file=$1 seconds=$2 entry rc
+  local -n devlab_cloud_limits=$3 devlab_cloud_values=$4
+  local -a properties=()
+  shift 4
+  for entry in "${devlab_cloud_limits[@]}"; do properties+=(-p "$entry"); done
+  (
+    exec 9>&-
+    ulimit -f 5120
+    exec systemd-run --quiet --scope --collect --unit="devlab-check-tofu-$(devlab_cloud_random 5)" "${properties[@]}" \
+      timeout -k 5 "$seconds" runuser -u learner -- env -i HOME=/home/learner USER=learner LOGNAME=learner LANG=C.UTF-8 \
+      PATH=/usr/local/bin:/usr/bin:/bin TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" TF_IN_AUTOMATION=1 "${devlab_cloud_values[@]}" \
+      bash -o pipefail -c 'cd "$0" && exec "$@"' "$DEVLAB_CLOUD_CODE/copy" "$@"
+  ) </dev/null >"$file" 2>"$file-error"
+  rc=$?
+  devlab_cloud_code_stop
+  return "$rc"
+}
+devlab_cloud_code_stop() { systemctl kill --signal=KILL 'devlab-check-tofu-*.scope' >/dev/null 2>&1 || true; }
+# devlab_cloud_code_back: nothing runs, and the copy is gone.
+devlab_cloud_code_back() {
+  devlab_cloud_code_stop
+  devlab_cloud_until 5 rm -rf "$DEVLAB_CLOUD_CODE"
+}
+
+# devlab_cloud_code_copy <folder in the learner's home> <file> <array of limits> <array of settings>: the copy, without the
+# providers, 20 MB at most. The state in it is a copy, too, and the second file keeps it so: the state is the one in this folder,
+# whatever place the code names. Of several such files the last one in the alphabet wins: after `init`, devlab_cloud_code_ours.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_code_copy() {
+  install -d -m 755 "$DEVLAB_CLOUD_CODE" && install -d -o learner -g learner -m 700 "$DEVLAB_CLOUD_CODE/copy" || return 1
+  devlab_cloud_code "$2" 15 "$3" "$4" bash -o pipefail -c 'tar -C "$HOME/$0" --exclude=./.terraform -cf - . | head -c 20M | tar -xf - &&
+    echo "terraform { backend \"local\" {} }" >zz_devlab_check_override.tf' "$1"
+}
+# devlab_cloud_code_ours <a copy of .terraform/terraform.tfstate>: the state is really the file in this folder.
+devlab_cloud_code_ours() {
+  jq -e '.backend | .type == "local" and (.config.path // "terraform.tfstate") == "terraform.tfstate"' "$1" >/dev/null 2>&1
+}
+
+# devlab_cloud_code_errors <file>: the titles of tofu's errors, on one line. Below them tofu shows lines of the code.
+devlab_cloud_code_errors() {
+  local text more=""
+  text=$(sed -nE 's/^[^A-Za-z]*Error: //p' "$1" "$1-error" 2>/dev/null | sort -u | head -n 3 | paste -sd ';' - | devlab_cloud_short)
+  if [[ $text == *"No value for required variable"* ]]; then
+    more=". The check knows only what is in the folder: a default in the code or a file terraform.tfvars, but no -var and no TF_VAR_..."
+  fi
+  if [ -n "$text" ]; then echo "It says: $text$more"; else echo "It gave no answer in time."; fi
+}
+# devlab_cloud_code_changes <file>: what a plan wants to do.
+devlab_cloud_code_changes() { sed -nE 's/^ *# (.*(will|must) be .*)/\1/p' "$1" | head -n 4 | paste -sd ';' - | sed 's/;/; /g' | devlab_cloud_short; }
+
 # devlab_cloud_root <aws arguments...>: as the account's root, which may do everything.
 devlab_cloud_root() { devlab_cloud_aws test test "" "$@"; }
 

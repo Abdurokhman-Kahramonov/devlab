@@ -346,6 +346,8 @@ devlab_cloud_from <instance> <command> [seconds]   # runs inside a machine, with
 devlab_cloud_port <instance> <address> <port>      # from inside a machine: 0 open, 1 closed, 2 the test itself didn't work
 devlab_cloud_address / _machines_ok <number> / _sql   # where a machine answers; all run where AWS says; one query
 devlab_gcp_api / devlab_gcp_token            # a request to floci-gcp; a service account's token
+devlab_cloud_code <file> <seconds> <limits> <settings> <command>   # OpenTofu on the learner's code, as learner; + _copy _ours _errors _changes _back
+devlab_cloud_line / _later / _end            # a check's lines, when something can stay unknown
 devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devlab-check-… or tagged devlab-check
 ```
 
@@ -473,6 +475,8 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **How the learner's code runs:** always as `learner`, never as root, in a copy (`/var/cache/devlab/check-code`) that `learner` makes himself (20 MB at most, without `.terraform`). It is only planned, never applied, so no provisioner runs. A second file in the copy (`zz_devlab_check_override.tf`: the last one in the alphabet wins) sets the backend `local`, so the state is always
        the one in the folder; after `init` the check reads which backend is really used, as in 9.1, and stops when it is another one. No file may be bigger than 5 MB. What tofu says goes into files for root only; the page shows the titles of the errors, and nothing in them that is as long as a key.
      - **Different from 9.1:** each run is a scope of systemd (`devlab-check-tofu-….scope`) and not only `timeout`. That gives it a limit for the memory (1.5 GB; the VM has 3 and the emulator needs its part), and one name for all its processes, so what a killed check leaves is found without looking through `/proc`. 9.1 stays as it is.
+     - **The scope is no wall:** it limits tofu and its providers and finds them again. Code that wants out of it gets out: `learner` may use docker and sudo.
+     - **Shared with 6.7 (and 6.8):** the running of the code, the copy, the look at the backend, tofu's titles, and the lines with "not tested yet" are in `cloud.sh` (`devlab_cloud_code…`, `devlab_cloud_line`, `_later`, `_end`), not in `tofu.sh`: a change there would make CI run other modules, too.
      - **Which network is meant:** each `aws_vpc` in the learner's state. So all names are free, and the tutorial's network never counts, because it has a state of its own. The price: when `tofu plan` doesn't work in the copy, everything else is left out.
      - **Also compared with the state:** route tables, and the internet gateways that they name. A launch template counts only when a group of the network uses it, by its id or by its name (Floci's answer then has only the name).
      - **Rules made by hand:** the story of this lab is about one. When a security group has no `ingress` in the code (or no `egress`), the provider takes over whatever is there, and the plan stays empty. So the check looks into the plan without a state: if the direction is "known after apply" there, no rule resource of the
