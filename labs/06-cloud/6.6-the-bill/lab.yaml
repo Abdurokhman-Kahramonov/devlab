@@ -1,0 +1,22 @@
+id: 6.6-the-bill
+module: 6
+order: 6
+title:
+  en: The bill
+  uz: Hisob-kitob
+difficulty: medium
+minutes: 45
+requires: [6.2-first-server]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [aws, cloud, ec2, ebs, elastic-ip, snapshots, regions, tags, costs, s3]
