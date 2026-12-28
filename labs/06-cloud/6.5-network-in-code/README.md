@@ -19,6 +19,7 @@ already waiting for version 2 of the page.
 You are the user `builder`. You may do everything with networks, servers and load balancers, and nothing else.
 
 **OpenTofu** (the command is `tofu`) reads the `.tf` files of a folder and builds what they describe. The tutorial shows it with a small tea shop.
+Its code is in `~/practice/tea`: an example of each part that you need here. Copying from it is fine.
 
 ## Your task
 
@@ -31,7 +32,7 @@ You are the user `builder`. You may do everything with networks, servers and loa
 
 What you call things is up to you, and how many files you write, too. Fixed are only the folder, the two ports, the zones, and these rules:
 
-- **Everything is in the folder**, also the state (the file `terraform.tfstate`, where OpenTofu notes what it has built). A variable gets its value from a default or from
+- **Everything is in the folder** (and no file in it is bigger than 5 MB), also the state (the file `terraform.tfstate`, where OpenTofu notes what it has built). A variable gets its value from a default or from
   `terraform.tfvars`, not from the command line.
 - **In the user data are only names and fixed values,** no ids that exist only after `tofu apply`. Otherwise nobody can say beforehand how a new server will look.
 - **Only the provider `aws`**, and no modules from the internet. Modules of your own, in a folder inside `~/shop-window`, are fine.
@@ -39,14 +40,14 @@ What you call things is up to you, and how many files you write, too. Fixed are 
 ## Done when
 
 - In a copy of `~/shop-window`, `tofu plan` says `No changes`.
-- Everything in your network is in the state: subnets, route tables, security groups, the load balancer, its target group, the launch template, the Auto Scaling group,
-  servers. Nothing was made by hand beside the code.
-- New servers start exactly as the code says: the Auto Scaling group uses a launch template with the image and the user data from your code.
+- These parts of your network are all in the state, none was made by hand: subnets, route tables, internet gateways with a route, security groups, load balancers, target groups,
+  Auto Scaling groups with their launch template, and servers. And no security group has a rule in a direction (in or out) about which your code says nothing.
+- New servers start with the image and the user data of your code: the Auto Scaling group uses a launch template (the block `launch_template`, not `mixed_instances_policy`) that says the same.
 - The load balancer answers from two servers in two zones, all of them with version `v2`.
-- The check takes one server away. At least 9 of 10 requests still get the page, and a new server answers within 90 seconds.
+- Each server that answers belongs to an Auto Scaling group. The check takes one away. At least 9 of 10 requests still get the page, and a new server answers within 90 seconds.
 - Visitors from the internet reach the load balancer on port 80: it isn't an internal one, and its subnets have a route to an internet gateway. And its security
   group lets it go out to the servers. *As written:* the check reads this, see below.
-- The servers' security group lets in only the group of the load balancer, on port 8080. *As written*, too.
+- The servers' security group lets in only the group of the load balancer, and only on port 8080 (tcp). *As written*, too.
 
 The check needs a minute or two. It never works in your folder: it makes a copy, and only plans there. The one thing of yours that it changes is the server that it takes
 away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run at the same time.
@@ -55,7 +56,9 @@ away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run a
 
 - Build in steps: some blocks, `tofu plan`, `tofu apply`, then the next ones. The first load balancer and the servers can take more than a minute.
 - **Rules of a security group** can be blocks inside it (`ingress`, `egress`) or resources of their own. The page of the provider recommends the second way. We take the
-  blocks here, because then `tofu plan` also shows a rule that somebody has added by hand. Both ways pass.
+  blocks here: when a group has at least one `ingress` block, `tofu plan` also shows an incoming rule that somebody has added by hand (the same for `egress`). Without any block it says
+  nothing about such a rule. Both ways pass.
+- **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Delete it with `aws`, and apply again.
 - **A target group can't change its port**, it can only be made new, and the old one is still in use then. So give it a `name_prefix` (6 characters at most) instead of a
   `name`, and `create_before_destroy` in a `lifecycle` block.
 - If the page doesn't come: `aws elbv2 describe-target-health --target-group-arn …` says what the load balancer thinks of each server.
@@ -67,6 +70,8 @@ away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run a
 - **Security groups and routes** are only written down here. The emulator's load balancer reaches the servers without any rule and without a route. On the real AWS, one
   missing line means that nobody sees the page. So the check reads them.
 - **Servers that are sick.** With `health_check_type = "ELB"`, the real group also replaces a server that runs but doesn't answer. Here it replaces only one that is gone.
+- **Another route table for a subnet.** The emulator can't change an association that is there (`ReplaceRouteTableAssociation`), so `tofu apply` fails. Make it new:
+  `tofu apply -replace=aws_route_table_association.NAME`.
 - **Time.** A real load balancer needs two or three minutes until it is there.
 - **The state** is a file on your disk here. At work that is wrong: a colleague doesn't have it, and two people can build at the same time. There it lies in a place for
   everybody, with a lock. Lab 9.1 is about that.

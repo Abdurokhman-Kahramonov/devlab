@@ -1,10 +1,3 @@
-# A second part of the network, in another zone.
-resource "aws_subnet" "terrace" {
-  vpc_id            = aws_vpc.tea.id
-  availability_zone = "us-east-1b"
-  cidr_block        = "10.30.2.0/24"
-}
-
 # The door of the network to the internet.
 resource "aws_internet_gateway" "door" {
   vpc_id = aws_vpc.tea.id

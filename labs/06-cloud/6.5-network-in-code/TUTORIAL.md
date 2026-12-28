@@ -85,9 +85,32 @@ You run `tofu apply` twice, without a change in between. What happens at the sec
 > The code says what there should be. If it is there, there is nothing to do.
 ```
 
+## Your own block: the terrace
+
+The shop needs a second subnet, in another zone. This block you write yourself, in a new file: `nano terrace.tf`. The subnet `garden` in `main.tf` is your pattern. Four
+things are different:
+
+- its name in the code is `terrace`
+- its zone is `us-east-1b`
+- its addresses are `10.30.2.0/24`: two subnets can't share any
+- its place is the file `terrace.tf`, because one block belongs in one file only
+
+Save it with Ctrl+O and Enter, leave with Ctrl+X, and ask OpenTofu what it thinks of it:
+
+```run
+tofu plan
+```
+
+`Plan: 1 to add, 0 to change, 0 to destroy.` The garden isn't in the plan: it is there already. An error instead? Read its first line, it names the file and the line. If you are stuck, this
+puts our block into your file:
+
+```run
+cp later/0-terrace.tf terrace.tf
+```
+
 ## A door for the network
 
-A new VPC has no way out and no way in. The next file gives it a second subnet and a way to the internet:
+A new VPC has no way out and no way in. The next file gives it a way to the internet:
 
 ```run
 cp later/1-street.tf . && cat 1-street.tf
@@ -199,10 +222,16 @@ aws elbv2 describe-target-health --target-group-arn "$(aws elbv2 describe-target
 
 ## Take it away
 
-Nobody has started this server by hand. So what happens when it is gone? One guest per second, for 40 seconds:
+Nobody has started this server by hand. So what happens when it is gone? First keep the address, so that no request has to wait for `tofu`:
 
 ```run
-aws ec2 terminate-instances --instance-ids "$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names tea-kitchen --query 'AutoScalingGroups[0].Instances[0].InstanceId' --output text)" --query 'TerminatingInstances[].InstanceId' --output text; for i in $(seq 40); do curl -s -m 1 -o /dev/null -w '%{http_code} ' "$(tofu output -raw url)"; sleep 1; done; echo
+url=$(tofu output -raw url); echo "$url"
+```
+
+Then one guest per second, for 40 seconds:
+
+```run
+aws ec2 terminate-instances --instance-ids "$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names tea-kitchen --query 'AutoScalingGroups[0].Instances[0].InstanceId' --output text)" --query 'TerminatingInstances[].InstanceId' --output text; for i in $(seq 40); do curl -s -m 1 -o /dev/null -w '%{http_code} ' "$url"; sleep 1; done; echo
 ```
 
 First there is nothing (`000`) or an error, and after some 20 seconds `200` comes back. The group has seen that a server is missing and has made a new one. Nobody got up at night for it.
@@ -227,11 +256,12 @@ Every line of a plan begins with a sign. This is the most important table here:
 | `~` | Will be changed, and stays the same thing |
 | `-` | Will be deleted |
 | `-/+` | Will be **deleted and made again** |
+| `+/-` | The same in the other order: the new one first, then the old one goes (`create_before_destroy` in the code) |
 
 Somebody wants other addresses for the network, one small number. Look only at the plan:
 
 ```run
-cp main.tf main.keep; sed -i 's/10\.30\.0\.0/10.31.0.0/' main.tf; tofu plan | grep -E '^  #|^Plan:|forces'; mv main.keep main.tf
+cp main.tf main.keep; sed -i 's/10\.30\.0\.0/10.31.0.0/' main.tf; tofu plan -no-color | grep -E '^  #|^Plan:|forces'; mv main.keep main.tf
 ```
 
 `must be replaced`, almost everywhere. A VPC can't change its addresses. So it would be deleted and made again, and with it everything that stands in it. (The last part of the command has put the old
@@ -250,7 +280,7 @@ You have changed one word, and the plan says: `Plan: 9 to add, 0 to change, 9 to
 Black tea instead of green tea: one word in the user data.
 
 ```run
-sed -i 's/green-tea/black-tea/' tea.sh && tofu plan | grep -E '^  #|^Plan:'
+sed -i 's/green-tea/black-tea/' tea.sh && tofu plan -no-color | grep -E '^  #|^Plan:'
 ```
 
 Two times "updated in-place", nothing is deleted. That sounds good. Apply it, and order:
@@ -266,7 +296,8 @@ Somebody has to replace it. This is called an **instance refresh**:
 aws autoscaling start-instance-refresh --auto-scaling-group-name tea-kitchen --query InstanceRefreshId --output text; sleep 40; curl -s "$(tofu output -raw url)"
 ```
 
-Black tea. So that nobody has to remember this, the resource `aws_autoscaling_group` has a block with the same name, `instance_refresh`. Then `tofu apply` starts one whenever the template has changed.
+Black tea. So that nobody has to remember this, the resource `aws_autoscaling_group` has a block with the same name, `instance_refresh`. Then `tofu apply` starts one whenever `version` in
+the block `launch_template` has changed. So this has to be `aws_launch_template.kitchen.latest_version`, a new number each time. The word `"$Latest"` stays the same word, and nothing would start.
 
 ```quiz
 The template has a new version, `tofu plan` says `No changes`, and the page still shows the old one. Why?

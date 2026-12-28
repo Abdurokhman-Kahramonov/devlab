@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Lab 6.5: solves the lab as `learner` would, without questions. Safe to run more than once, also after it was cut off: OpenTofu goes on
-# where it has stopped. The code is also the pattern for the given code of 6.8, whose faults need two things of it: the rules of a group
-# as blocks inside it, and a target group that can be made new while the old one is in use.
+# Lab 6.5: solves the lab as `learner` would, without questions. Safe to run more than once. After a hard kill (kill -9) during an apply
+# run setup.sh first: then something can be in the cloud that isn't in the state, and the next apply says "already exists".
+# The code is also the pattern for the given code of 6.8, whose faults need two things of it: the rules of a group as blocks inside it,
+# and a target group that can be made new while the old one is in use.
 set -euo pipefail
 cd /
 runuser -l learner -c 'bash -s' <<'LEARNER'
@@ -23,11 +24,10 @@ resource "aws_internet_gateway" "main" {
 }
 
 resource "aws_subnet" "public" {
-  for_each                = local.zones
-  vpc_id                  = aws_vpc.main.id
-  availability_zone       = "us-east-1${each.key}"
-  cidr_block              = "10.20.${each.value}.0/24"
-  map_public_ip_on_launch = true
+  for_each          = local.zones
+  vpc_id            = aws_vpc.main.id
+  availability_zone = "us-east-1${each.key}"
+  cidr_block        = "10.20.${each.value}.0/24"
 }
 
 resource "aws_route_table" "public" {
