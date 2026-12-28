@@ -66,9 +66,9 @@ got() { sed -n "s/^$2 //p" "$DIR/$1" 2>/dev/null; }
 login() {
   (
     exec 9>&-
-    ssh -n -F /dev/null -i "$DIR/key" -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=8 \
+    timeout -k 5 25 ssh -n -F /dev/null -i "$DIR/key" -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=8 \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null \
-      -o ProxyCommand="timeout 15 docker exec -i floci-aws-ec2-$OFFICE socat - TCP:$2:22,connect-timeout=5" \
+      -o ProxyCommand="timeout -k 5 15 docker exec -i floci-aws-ec2-$OFFICE socat - TCP:$2:22,connect-timeout=5" \
       root@server true >/dev/null 2>&1
     echo $? >"$DIR/$1"
   ) &
@@ -109,7 +109,7 @@ address() {
   while :; do
     read -r state address < <(devlab_cloud_root ec2 describe-instances --instance-ids "$1" \
       --query 'Reservations[0].Instances[0].[State.Name,PublicIpAddress]' --output text 2>/dev/null)
-    if [[ $address =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+    if devlab_cloud_ours "$address"; then
       echo "$address"
       return
     fi
@@ -541,7 +541,11 @@ look() {
       # Base64 without its padding is taken as well.
       case $((${#text} % 4)) in 2) text+="==" ;; 3) text+="=" ;; esac
       [ -n "$text" ] || return 1
-      base64 -d <<<"$text" >"$data.next" 2>/dev/null || return 1
+      if ! base64 -d <<<"$text" >"$data.next" 2>/dev/null; then
+        # No base64, or one with a wrong character in it: what can be read all the same is looked at, too.
+        ! base64 -di <<<"$text" 2>/dev/null | tr -d '\0' | has_secret || return 0
+        return 1
+      fi
     fi
     mv "$data.next" "$data"
   done

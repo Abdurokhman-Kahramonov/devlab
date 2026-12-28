@@ -930,11 +930,11 @@ devlab_cloud_enforced_with() {
 
 # devlab_cloud_from <instance id> <command> [seconds]: runs it inside a machine, in bash. Without the keys that Floci
 # gives a machine that has no role: they are the root's. A failure alone proves no refusal: the machine may be gone, or
-# the time over. Let the command print what it found, as devlab_cloud_port does.
+# the time over. Let the command print what it found, as devlab_cloud_port does. A check's lock (9) isn't handed on.
 devlab_cloud_from() {
   [[ $1 =~ ^i-[0-9a-f]+$ ]] || return 1
   timeout -k 5 "${3:-30}" docker exec "floci-aws-ec2-$1" env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-    -u AWS_SESSION_TOKEN bash -c "$2" </dev/null
+    -u AWS_SESSION_TOKEN bash -c "$2" </dev/null 9>&-
 }
 
 # devlab_cloud_port <instance id> <address> <port>: does a connection from inside the machine open within 3 s? 0 open,
@@ -953,12 +953,15 @@ devlab_cloud_port() {
   esac
 }
 
+# devlab_cloud_ours <address>: is it in the network of the machines? Nothing is asked at another one: it could be outside.
+devlab_cloud_ours() { [[ $1 =~ ^[0-9]+(\.[0-9]+){3}$ && $1 == "${DEVLAB_CLOUD_SUBNET%.*}."* ]]; }
+
 # devlab_cloud_address <instance id>: where a machine answers. Its private address answers nowhere (D86).
 devlab_cloud_address() {
   local address
   address=$(devlab_cloud_root ec2 describe-instances --instance-ids "$1" \
     --query 'Reservations[0].Instances[0].PublicIpAddress' --output text 2>/dev/null) || return 1
-  [[ $address =~ ^[0-9.]+$ ]] && echo "$address"
+  devlab_cloud_ours "$address" && echo "$address"
 }
 
 # devlab_cloud_machines_ok <number>: at least so many machines should run, and every one does, at the address that AWS
@@ -1189,6 +1192,8 @@ devlab_cloud_selftest_filter() {
   devlab_cloud_test "SSH opens for a machine in the right group" \
     devlab_cloud_until 40 devlab_cloud_port "$o" "$address" 22 || return 1
   devlab_cloud_until 30 devlab_cloud_from "$v" true || return 1
+  # First alone: two answers that don't come would be the same.
+  docker image inspect "$DEVLAB_CLOUD_AMI_IMAGE" >/dev/null || return 1
   devlab_cloud_test "a machine with an unknown image gets ours" \
     test "$(docker inspect -f '{{.Image}}' "floci-aws-ec2-$v")" = "$(docker image inspect -f '{{.Id}}' "$DEVLAB_CLOUD_AMI_IMAGE")" ||
     return 1
