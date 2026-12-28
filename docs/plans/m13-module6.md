@@ -90,7 +90,8 @@ from a mirror of zip files every `tofu init` would unpack them again into the le
 and 28 KB per folder, not 3.3 s and 778 MB [spike]. The zip is checked, unpacked and deleted. **No `gcloud`:** a big download, and it wants a login; 6.7
 uses OpenTofu and `curl`. *Instead:* only OpenTofu and no `aws`: but the CLI is what people use to look at things.
 
-**D85 — One machine image of our own.** Floci lets a file map an AMI id to a Docker image (`FLOCI_SERVICES_EC2_IMAGE_CATALOG_OVERLAY_PATH` [web]). `ami-devlab`
+**D85 — One machine image of our own.** Floci lets a file map an AMI id to a Docker image. Ours replaces Floci's own catalog (`FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH`), and names our image as the default as well: for an id that it doesn't know, Floci starts the
+default image, and with its own catalog that was a download of Amazon Linux from `public.ecr.aws` [step 4]. `ami-devlab`
 is built in `clean` from D28's `eclipse-temurin:21-jre-noble` (Ubuntu 24.04) with `openssh-server`, `socat`, `ca-certificates`, `curl`, `jq`,
 `go-hello`, `shop.jar` and a small `s3get <bucket>/<key>`, which signs with `curl --aws-sigv4`. `s3get` takes its keys **only** from the machine's role at the metadata address, never from the
 environment; without a role it fails. Without an SSH server, `socat` or `curl` Floci would run `apt-get` in each machine [review]; `ca-certificates` is there for the learner's own HTTPS. So no machine downloads anything when it starts.
@@ -105,6 +106,8 @@ off**, so there the groups are "as written", SSH in 6.8 too: Floci's balancer ha
 **With the filter on** [spike]: `FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true` is needed, or a machine's address is only 127.0.0.1 with a port. A machine answers at its *public* address; the private one
 (172.31.x) answers nowhere, but a rule for one machine (`/32`) must name exactly the private one. A rule that names a group needs no address, so the README asks for that. **After a restart of the VM** the spike saw wrong addresses with the filter on and machines that stayed stopped.
 Step 2b mended both (the machines' own address range; Floci is killed before Docker stops): 19 of 19 restarts were good. The check still looks first (`devlab_cloud_machines_ok <number>`), and "Reset" is the answer if it fails.
+**A rule that was taken away stays in one list** [step 4]: after `revoke-security-group-ingress` with protocol, port and source, `describe-security-group-rules` still shows the rule; only a revoke by the rule's id removes it there, too. `describe-security-groups` is right, and the packet filter follows that. So checks,
+READMEs and tutorials use only `describe-security-groups`. And a revoke says `true` also when there is no such rule; AWS does that only in the default VPC, and lists the rule under `UnknownIpPermissions`.
 **The `aws` command keeps the sessions of roles** in `~/.aws/cli/cache`, also after the rule was changed, and then a refusal looks like "allowed" [spike]. The checks never use that cache (D90); the tutorial of 6.1 shows how to empty it.
 Requests from inside a machine use the keys of the metadata address only: the `test` keys that Floci gives a machine without a role may do everything,
 and a check that used them would pass with no role at all. Before a check believes any "refused", a user of its own without rights must be refused, a stranger's request must be refused, and the root must be let in, all
@@ -231,7 +234,7 @@ waits for the next step (30 s at most) and tries once more. It never sends the n
 
 **6.2, setup** leaves `office` and `visitor` ready, each in a group of its own. The task names them by group, not by address (D86).
 Must fail: app started by hand over SSH (the check's own machine doesn't answer); SSH from `0.0.0.0/0`, or from the whole network; 8080 closed; the setup's word written
-into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by a rule for `office`'s group. Every "closed" has a
+into the user data is fine, a key isn't. Must pass: one rule or several; the group named by id or by name, or `office`'s own private address (`/32`). Every "closed" has a
 counterpart on the same machine that is open at the same moment.
 
 **6.3, setup:** versions on, all files uploaded, versions suspended, then one file deleted. So its old version is still there, behind a delete marker; a file deleted before versions were ever on
@@ -293,7 +296,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
 | 6.1 | **about 75 measured** (69 to 80 for a right solution, up to 91 for a wrong one; each call of `aws` takes about a second), also just after the learner used a code; 83 to 96 when it first cleans up after a killed check | 6.5 | 170 |
-| 6.2 | 50 | 6.6 | 25 |
+| 6.2 | **about 25 measured** (18 to 31 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
 | 6.3 | 60 | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
 
@@ -410,6 +413,17 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The whole self-test** with `FLOCI_SERVICES_EC2_VPC_NETWORKS_ENABLED=false`: passes, 57 s. In 172.16.0.0/12 there is only Docker's own bridge, looked at every second. `devlab_cloud_listen_ok` names and removes what is published on all addresses, TCP and UDP, and fails when `docker ps`, `docker info` or `ss` fail, with and without `pipefail`.
      - **After a restart of the VM** the check passes at once (76 s). `multipass restart` has a race of its own, seen 2 times: it asks the old SSH server, while the VM still shuts down. Then it either says "failed to obtain exit status" or comes back before the VM is up. So a test waits for a new boot id. (The second is certain from Multipass's log, the first is what its log suggests; no error of the disk is in it.)
 4. **Lab 6.2.**
+   Results (2026-12-27 and 28, amd64): setup about 20 s, `solve.sh` 11 to 15 s; setup killed at 3, 8 and 14 s works again; offline, setup, `solve.sh` and check pass.
+     - **The series after the reviews,** on the new image catalog and the rebuilt base: 62 of 62 wrong solutions fail with their own reasons, 15 of 15 right ones pass; killed at 3, 8 and 14 s, as a group and alone, the next check passes and leaves nothing; no secret in `ps`, the journal or the output; when AWS doesn't answer (8 places, 2 ways) no line that depends on it passes; Docker stopped, killed, or started again, and a crash of the computer: the solved lab passes afterwards. After it only one reason was added (a `web-1` in which no user data ran); the cases that can reach it ran again. The second reviews brought small changes (a secret in damaged base64 is seen, only addresses of the lab's network are asked, harder time limits): 10 cases, two of them new, two kills, stopped servers, the self-test and 6.1 ran again with them. `DisableApiTermination` isn't enforced by Floci, so the check's own server always goes.
+     - **How "closed" is told from "broken":** what no rule allows is silent (3 s), what a rule allows and no program serves refuses at once. "Closed for `visitor`" and "nothing else is open" count only when port 8080 of the same server is open from there at the same moment; otherwise the line is left out, and the lab can't pass.
+     - **The filter switched off,** from setup on or later: all four lines about the network fail with "the test itself didn't work". Between `office` and `visitor` alone it isn't noticed when it is switched off later: the old machines keep their rules, only new ones have none. So each server that is tried is looked at, too.
+     - **Tried and read:** from `office`, from `visitor` and from the VM, ports 22, 8080 and a random one; all other sources and ports are read in the rules of all groups of `web-1` and of the check's own server, and the message names the foreign rule. `office`'s own private address (`/32`) passes like its group.
+     - **Is it the right server?** Docker's address has to be the one that AWS names (`devlab_cloud_machines_ok`), and the app has to say the same at this address as inside the server.
+     - **User data is looked into layer by layer:** Floci takes gzip and base64 up to 5 deep, so a password in a script that is encoded twice would run. The check goes 6 deep, and what is deeper or bigger than 1 MB fails. **Accepted gap:** a secret that the script puts together by itself, or unpacks by itself.
+     - **Addresses swap** when Docker or the VM restarts (each of them stays right in the API). So `ssh office` asks for the address each time; with a fixed one it led to another machine after the restart, without a word. 6.3 and later must not store a machine's address either.
+     - `docker stop floci` stops all machines with it, and they stay stopped; the check says so.
+     - **Not seen by the check:** whether `web-1` really came from the template. AWS tags such a machine with `aws:ec2launchtemplate:id`, Floci doesn't. So the check starts one from the template itself. Its disk has the tag `devlab-check`, too: with `DeleteOnTermination: false` in the template it stays behind, and is taken back by its tag.
+     - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word.
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.

@@ -1,0 +1,7 @@
+{
+  "ImageId": "ami-devlab",
+  "InstanceType": "t3.micro",
+  "KeyName": "tea-key",
+  "SecurityGroupIds": ["GROUP"],
+  "UserData": "TEXT"
+}

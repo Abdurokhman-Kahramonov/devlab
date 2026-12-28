@@ -252,9 +252,15 @@ FILE
   printf 'FROM scratch\nCOPY go-hello /go-hello\nENTRYPOINT ["/go-hello"]\n' >"$DEVLAB_CLOUD_DIR/hello/Dockerfile" ||
     return 1
   devlab_cloud_built "$DEVLAB_CLOUD_HELLO_IMAGE" "$DEVLAB_CLOUD_DIR/hello" || return 1
-  # The image has this VM's CPU type; the catalog says x86_64 on both, because the labs' machine types
-  # (t3...) are such ones.
+  devlab_cloud_catalog
+}
+
+# devlab_cloud_catalog: the only images that the emulator knows (D85). Its own list would have some more, and for an
+# image it doesn't know, a mistyped one, it starts the default image: from its own list, that is a download (D91).
+# The image has this VM's CPU type; the catalog says x86_64 on both, because the labs' machine types (t3...) are such ones.
+devlab_cloud_catalog() {
   cat >"$DEVLAB_CLOUD_DIR/images.yaml" <<YAML
+defaultDockerImage: $DEVLAB_CLOUD_AMI_IMAGE
 images:
   - imageId: $DEVLAB_CLOUD_AMI
     dockerImage: $DEVLAB_CLOUD_AMI_IMAGE
@@ -584,6 +590,7 @@ devlab_cloud_start() {
   devlab_cloud_repair || return 1
   devlab_cloud_reset || return 1
   devlab_cloud_environment || return 1
+  devlab_cloud_catalog || return 1
   devlab_cloud_names || return 1
   devlab_cloud_wall_ok || devlab_cloud_wall || return 1
   devlab_cloud_order_ok || devlab_cloud_order || return 1
@@ -604,7 +611,7 @@ devlab_cloud_start() {
     FLOCI_REQUEST_LOG_ENABLED=false \
     FLOCI_STORAGE_MODE=persistent \
     FLOCI_STORAGE_PRUNE_VOLUMES_ON_DELETE=true \
-    FLOCI_SERVICES_EC2_IMAGE_CATALOG_OVERLAY_PATH=/etc/floci/devlab-images.yaml \
+    FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH=/etc/floci/devlab-images.yaml \
     FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true \
     FLOCI_SERVICES_EC2_VOLUME_BLOCK_DEVICES=false \
     FLOCI_SERVICES_EC2_VPC_NETWORKS_ENABLED=false \
@@ -698,7 +705,7 @@ devlab_gcp_start() {
 
 # ---------------------------------------------------------------------------------------------
 # For setups and checks (D86, D90). Everything a check makes has a name that starts with devlab-check-, and
-# machines and security groups the tag devlab-check, so devlab_cloud_check_back finds it, also after a kill.
+# machines, their disks and security groups the tag devlab-check, so devlab_cloud_check_back finds it, also after a kill.
 
 # The home of `aws` in checks: empty, for root only. The command keeps the sessions of roles in its home, and with
 # an old one a refusal would look like "allowed".
@@ -923,11 +930,11 @@ devlab_cloud_enforced_with() {
 
 # devlab_cloud_from <instance id> <command> [seconds]: runs it inside a machine, in bash. Without the keys that Floci
 # gives a machine that has no role: they are the root's. A failure alone proves no refusal: the machine may be gone, or
-# the time over. Let the command print what it found, as devlab_cloud_port does.
+# the time over. Let the command print what it found, as devlab_cloud_port does. A check's lock (9) isn't handed on.
 devlab_cloud_from() {
   [[ $1 =~ ^i-[0-9a-f]+$ ]] || return 1
   timeout -k 5 "${3:-30}" docker exec "floci-aws-ec2-$1" env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-    -u AWS_SESSION_TOKEN bash -c "$2" </dev/null
+    -u AWS_SESSION_TOKEN bash -c "$2" </dev/null 9>&-
 }
 
 # devlab_cloud_port <instance id> <address> <port>: does a connection from inside the machine open within 3 s? 0 open,
@@ -946,12 +953,15 @@ devlab_cloud_port() {
   esac
 }
 
+# devlab_cloud_ours <address>: is it in the network of the machines? Nothing is asked at another one: it could be outside.
+devlab_cloud_ours() { [[ $1 =~ ^[0-9]+(\.[0-9]+){3}$ && $1 == "${DEVLAB_CLOUD_SUBNET%.*}."* ]]; }
+
 # devlab_cloud_address <instance id>: where a machine answers. Its private address answers nowhere (D86).
 devlab_cloud_address() {
   local address
   address=$(devlab_cloud_root ec2 describe-instances --instance-ids "$1" \
     --query 'Reservations[0].Instances[0].PublicIpAddress' --output text 2>/dev/null) || return 1
-  [[ $address =~ ^[0-9.]+$ ]] && echo "$address"
+  devlab_cloud_ours "$address" && echo "$address"
 }
 
 # devlab_cloud_machines_ok <number>: at least so many machines should run, and every one does, at the address that AWS
@@ -967,7 +977,8 @@ devlab_cloud_machines_ok() {
     # With the filter on, the network belongs to the machine's helper.
     real=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "floci-aws-sg-$id" 2>/dev/null) ||
       real=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "floci-aws-ec2-$id" 2>/dev/null)
-    [[ " $real " == *" $address "* ]] || return 1
+    # For one that was started without a public address AWS names none, and there is nothing to compare.
+    [ "$address" = None ] || [[ " $real " == *" $address "* ]] || return 1
   done <<<"$list"
   [ "$number" -ge "$1" ]
 }
@@ -1037,6 +1048,13 @@ devlab_cloud_back_bucket() {
   return 0
 }
 
+# A machine's disk goes with it, unless its template says DeleteOnTermination: false. As long as the machine is just
+# ending, it is refused.
+devlab_cloud_back_volume() {
+  local answer
+  answer=$(devlab_cloud_root ec2 delete-volume --volume-id "$1" 2>&1) || [[ $answer == *InvalidVolume.NotFound* ]]
+}
+
 # devlab_cloud_check_left <iam|s3|ec2|rds>: what checks have made and is still there, "<sort> <name>" per line. 1 when a
 # list doesn't come: that isn't an empty one.
 devlab_cloud_check_left() {
@@ -1054,7 +1072,9 @@ devlab_cloud_check_left() {
       devlab_cloud_left machine ec2 describe-instances --filters Name=tag-key,Values=devlab-check \
         Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' &&
         devlab_cloud_left group ec2 describe-security-groups --filters Name=tag-key,Values=devlab-check \
-          --query 'SecurityGroups[].GroupId'
+          --query 'SecurityGroups[].GroupId' &&
+        devlab_cloud_left volume ec2 describe-volumes --filters Name=tag-key,Values=devlab-check \
+          --query 'Volumes[].VolumeId'
       ;;
     rds)
       devlab_cloud_left database rds describe-db-instances \
@@ -1096,6 +1116,7 @@ devlab_cloud_check_back() {
         machine) devlab_cloud_root ec2 terminate-instances --instance-ids "$name" >/dev/null 2>&1 || true ;;
         # Refused as long as a machine that is just ending is in it.
         group) devlab_cloud_until 15 devlab_cloud_root ec2 delete-security-group --group-id "$name" || true ;;
+        volume) devlab_cloud_until 15 devlab_cloud_back_volume "$name" || true ;;
         database)
           devlab_cloud_root rds modify-db-instance --db-instance-identifier "$name" --no-deletion-protection >/dev/null 2>&1 || true
           devlab_cloud_root rds delete-db-instance --db-instance-identifier "$name" --skip-final-snapshot >/dev/null 2>&1 || true
@@ -1163,13 +1184,19 @@ devlab_cloud_selftest_filter() {
   devlab_cloud_start FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_ENABLED=true || return 1
   office=$(devlab_cloud_group office) && visitor=$(devlab_cloud_group visitor) &&
     web=$(devlab_cloud_group web 22 --source-group "$office") || return 1
-  o=$(devlab_cloud_machine "$office") && v=$(devlab_cloud_machine "$visitor") &&
+  # The visitor has a mistyped image: then the emulator must take ours, and not download one of its own (D91).
+  o=$(devlab_cloud_machine "$office") && v=$(devlab_cloud_machine "$visitor" --image-id ami-0123456789abcdef0) &&
     w=$(devlab_cloud_machine "$web") || return 1
   devlab_cloud_test "machines start" devlab_cloud_until 60 devlab_cloud_address "$w" || return 1
   address=$(devlab_cloud_address "$w") || return 1
   devlab_cloud_test "SSH opens for a machine in the right group" \
     devlab_cloud_until 40 devlab_cloud_port "$o" "$address" 22 || return 1
   devlab_cloud_until 30 devlab_cloud_from "$v" true || return 1
+  # First alone: two answers that don't come would be the same.
+  docker image inspect "$DEVLAB_CLOUD_AMI_IMAGE" >/dev/null || return 1
+  devlab_cloud_test "a machine with an unknown image gets ours" \
+    test "$(docker inspect -f '{{.Image}}' "floci-aws-ec2-$v")" = "$(docker image inspect -f '{{.Id}}' "$DEVLAB_CLOUD_AMI_IMAGE")" ||
+    return 1
   devlab_cloud_port "$v" "$address" 22 || rc=$?
   devlab_cloud_test "the packet filter closes SSH for the others" test "$rc" = 1 || return 1
   devlab_cloud_test "machines are where AWS says" devlab_cloud_machines_ok 3
