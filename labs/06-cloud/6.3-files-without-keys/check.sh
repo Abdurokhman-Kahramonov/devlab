@@ -102,13 +102,13 @@ plain() { tr -cd 'A-Za-z0-9:/_+=,.@%* ()-' | cut -c 1-"${1:-300}"; }
 
 # try <file> <aws arguments...>: with the role's keys, for `go`; its answer in the file: 0 refused, 1 allowed, 2 nobody knows. As
 # devlab_cloud_refused, but it knows two errors that only somebody with the right gets: there is no policy to read, and the block
-# refuses a public one. Who may read something gets at least some JSON, so an empty answer says nothing.
+# refuses a public one. Who may read or upload something gets at least some JSON, so an empty answer says nothing.
 try() {
   local file=$DIR/$1 rc=2
   shift
   ulimit -f 10240
   if devlab_cloud_as role "$@" >"$file-answer" 2>"$file-error"; then
-    if [[ $2 != @(get|list)-* ]] || [ -s "$file-answer" ]; then rc=1; fi
+    if [[ $2 != @(get-*|list-*|put-object) ]] || [ -s "$file-answer" ]; then rc=1; fi
   else
     case "$(devlab_cloud_error "$file-error")" in
       AccessDenied | AccessDeniedException) if grep -q BlockPublicPolicy "$file-error"; then rc=1; else rc=0; fi ;;
@@ -283,7 +283,9 @@ STARTED=$(devlab_cloud_uptime)
 
 # --- The bucket, while the server starts ---
 
-# A small file of the check, once under prices/ and once outside; the second one twice, for the versions.
+# A small file of the check, once under prices/ and once outside; the second one twice, for the versions. It ends in .csv, too:
+# a role for "*.csv" would read it, because * goes over every / of a name.
+TOP=$NAME.csv
 echo "one $NAME" >"$DIR/one"
 echo "two $NAME" >"$DIR/two"
 # put <key> <file>: prints the version it has got. In a bucket without versions that is "None" or "null", so nothing is no answer.
@@ -291,7 +293,7 @@ put() {
   devlab_cloud_root s3api put-object --bucket "$BUCKET" --key "$1" --body "$DIR/$2" --query VersionId --output text 2>>"$DIR/put-error" |
     grep .
 }
-if ! put "prices/$NAME.csv" one >/dev/null || ! FIRST=$(put "$NAME" one) || ! SECOND=$(put "$NAME" two); then
+if ! put "prices/$NAME.csv" one >/dev/null || ! FIRST=$(put "$TOP" one) || ! SECOND=$(put "$TOP" two); then
   if denied put; then fail_all "$DENIED"; else fail_all "$BROKEN"; fi
 fi
 
@@ -341,7 +343,7 @@ wait_for objects versions old-key user-keys
 if denied objects versions; then fail_all "$DENIED"; fi
 if ! came objects || ! came versions; then fail_all "$BROKEN"; fi # the lines about the bucket need both
 go get lost "$LOST"
-go get first "$NAME" "$FIRST"
+go get first "$TOP" "$FIRST"
 go ask block-bucket s3api get-public-access-block --bucket "$BUCKET"
 go ask block-account s3control get-public-access-block --account-id "$DEVLAB_CLOUD_ACCOUNT"
 go ask status s3api get-bucket-policy-status --bucket "$BUCKET"
@@ -474,7 +476,7 @@ line "$M_BACK" "$WHY"
 
 # Versions.
 WHY=""
-BOTH=$(of versions --arg key "$NAME" --arg one "$FIRST" --arg two "$SECOND" '[(.Versions // [])[] | select(.Key == $key) | .VersionId]
+BOTH=$(of versions --arg key "$TOP" --arg one "$FIRST" --arg two "$SECOND" '[(.Versions // [])[] | select(.Key == $key) | .VersionId]
   | length == 2 and $one != $two and all(.[]; . != "null") and (index($one) != null) and (index($two) != null)')
 if [ "$BOTH" != true ] && [ "$(of versioning .Status)" = Enabled ]; then
   WHY=$BROKEN
@@ -582,7 +584,7 @@ else
     tries may-page may-new may-iam || return
     go try may-contract s3api get-object --bucket "$BUCKET" --key "$CONTRACT" "$DIR/role-3"
     go try may-other s3api get-object --bucket "$BUCKET" --key "$OTHER_CONTRACT" "$DIR/role-4"
-    go try may-top s3api get-object --bucket "$BUCKET" --key "$NAME" "$DIR/role-5"
+    go try may-top s3api get-object --bucket "$BUCKET" --key "$TOP" "$DIR/role-5"
     tries may-contract may-other may-top || return
     go try may-write s3api put-object --bucket "$BUCKET" --key "prices/$NAME-put.csv"
     go try may-write-contracts s3api put-object --bucket "$BUCKET" --key "contracts/$NAME-put.txt"
@@ -615,6 +617,8 @@ else
       GROUPS_OF_NEW=$(of server '[.Reservations[0].Instances[0].SecurityGroups[].GroupName] | join(", ")' | plain 100)
       WHY="Inside the new server the page is right, but from outside nobody gets it. Its security groups: ${GROUPS_OF_NEW:-none}. Has the new version lost the group price-page? With --source-version 1 it keeps everything that you don't change."
     fi
+  elif [[ $TEXT != *status=* || $(tried may-page) != [01] ]]; then
+    WHY=$BROKEN # the question never ended in the server, or AWS doesn't answer the server's role
   elif [[ $TEXT == *status=[1-9]* ]]; then
     WHY="The page of a new server answers, but without this month's list ($PAGE_FILE, number $NUMBER).$OLD_DEFAULT"
     if [ -z "$OLD_DEFAULT" ]; then
@@ -679,6 +683,8 @@ else
   WHY=""
   case "$TRUST" in
     "true=") ;;
+    *=*"everybody who is not"*) WHY="The trust policy of the role $ROLE has a NotPrincipal, and so it lets in everybody else. The role is for servers: ec2.amazonaws.com and nobody else." ;;
+    *=\* | *=\*,* | *", *" | *", *,"*) WHY="The trust policy of the role $ROLE lets in everybody: its Principal is \"*\". The role is for servers: ec2.amazonaws.com and nobody else." ;;
     "true="*) WHY="The trust policy of the role $ROLE lets in somebody else, too: ${TRUST:5:300}. The role is for servers: ec2.amazonaws.com and nobody else." ;;
     "false="*) WHY="The trust policy of the role $ROLE doesn't let in servers (the service ec2.amazonaws.com). The emulator doesn't look at that, but on AWS the server would get no keys." ;;
     *) WHY=$BROKEN ;;
