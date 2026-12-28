@@ -48,7 +48,7 @@ Fixed are the names `web` (the template), `web-1` and `~/.ssh/web-key`. What you
 **The old secrets**
 - No key and no password is in the user data: not in any version of the template, and not in web-1's.
 
-(The check takes **about 20 seconds**, and up to a minute when an app doesn't answer. The server it starts has the tag `devlab-check`. It logs in to your servers with your key, coming from
+(The check takes **about 25 seconds**, and a little over a minute when an app doesn't answer. The server it starts has the tag `devlab-check`. It logs in to your servers with your key, coming from
 `office`, and does nothing there.)
 
 ## Try it like this

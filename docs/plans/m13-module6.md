@@ -296,7 +296,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
 | 6.1 | **about 75 measured** (69 to 80 for a right solution, up to 91 for a wrong one; each call of `aws` takes about a second), also just after the learner used a code; 83 to 96 when it first cleans up after a killed check | 6.5 | 170 |
-| 6.2 | **about 20 measured** (16 to 23 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
+| 6.2 | **about 25 measured** (18 to 31 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
 | 6.3 | 60 | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
 
@@ -414,7 +414,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **After a restart of the VM** the check passes at once (76 s). `multipass restart` has a race of its own, seen 2 times: it asks the old SSH server, while the VM still shuts down. Then it either says "failed to obtain exit status" or comes back before the VM is up. So a test waits for a new boot id. (The second is certain from Multipass's log, the first is what its log suggests; no error of the disk is in it.)
 4. **Lab 6.2.**
    Results (2026-12-27, amd64): setup about 20 s, `solve.sh` 11 to 15 s; setup killed at 3, 8 and 14 s works again; offline, setup, `solve.sh` and check pass.
-     - **Still open:** the whole series on the final `check.sh`, after the reviews: 62 wrong and 15 right solutions, kills, missing answers, Docker and VM restarted, offline; the new image catalog and the rebuilt base. This line goes, and the numbers come in, when it has run. (An earlier `check.sh` failed 54 of 54 wrong ones and passed 12 of 12 right ones.)
+     - **The series after the reviews,** on the new image catalog and the rebuilt base: 62 of 62 wrong solutions fail with their own reasons, 15 of 15 right ones pass; killed at 3, 8 and 14 s, as a group and alone, the next check passes and leaves nothing; no secret in `ps`, the journal or the output; when AWS doesn't answer (8 places, 2 ways) no line that depends on it passes; Docker stopped, killed, or started again, and a crash of the computer: the solved lab passes afterwards. After it only one reason was added (a `web-1` in which no user data ran); the cases that can reach it ran again.
      - **How "closed" is told from "broken":** what no rule allows is silent (3 s), what a rule allows and no program serves refuses at once. "Closed for `visitor`" and "nothing else is open" count only when port 8080 of the same server is open from there at the same moment; otherwise the line is left out, and the lab can't pass.
      - **The filter switched off,** from setup on or later: all four lines about the network fail with "the test itself didn't work". Between `office` and `visitor` alone it isn't noticed when it is switched off later: the old machines keep their rules, only new ones have none. So each server that is tried is looked at, too.
      - **Tried and read:** from `office`, from `visitor` and from the VM, ports 22, 8080 and a random one; all other sources and ports are read in the rules of all groups of `web-1` and of the check's own server, and the message names the foreign rule. `office`'s own private address (`/32`) passes like its group.

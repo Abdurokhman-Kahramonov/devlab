@@ -259,6 +259,9 @@ else
       line "$M_WEB" ""
     elif [ -n "$IN_WEB" ]; then
       line "$M_WEB" "Something answers inside web-1 on port 8080, but without the word of APP_VERSION from ~/old-server/start.sh."
+    elif [ "$(exec 9>&-; devlab_cloud_from "$WEB" 'test -e /var/log/cloud-init-output.log || echo none' 10 2>/dev/null | one_line)" = none ]; then
+      # Also when Docker or the VM stopped in the first second of the server: the emulator doesn't make up for it.
+      line "$M_WEB" "Inside web-1 nothing answers on port 8080, and its log /var/log/cloud-init-output.log isn't there: no user data has run in it. Did it get none, or none that starts with \"#!\"? Or was the VM stopped just as web-1 started? Terminate it, and start a new one from the template."
     else
       line "$M_WEB" "Inside web-1 nothing answers on port 8080. Its log is /var/log/cloud-init-output.log. If it has worked before a restart: user data runs only once, and later only what is in /etc/rc.local."
     fi
