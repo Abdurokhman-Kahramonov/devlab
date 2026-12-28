@@ -1,0 +1,492 @@
+#!/usr/bin/env bash
+# Lab 6.7 check. Two halves:
+#   1. The code. OpenTofu runs on code that the learner has written, so never as root and never in the learner's folder: `learner`
+#      himself copies ~/shop-google and plans in the copy (function `code`), as in 6.5. An empty plan says nothing about things that were
+#      made by hand, so the parts are looked up in the state, too.
+#   2. The cloud. The check asks floci-gcp for the same file as price-reader, as a stranger and as somebody else. First it proves with an
+#      account and a bucket of its own that the emulator lets the right one in and refuses the others at this moment (`control`).
+#
+# What floci-gcp doesn't guard (plan M13) is a tool here and never a proof: anybody gets a token for any account, so the check asks for
+# tokens in this way; and outside buckets a request without a token may do everything, so no line says "refused" about anything but buckets.
+# `public_access_prevention` has no effect there, and no line reads it. What is only read says "as written".
+#
+# All requests go to localhost:4588, with --proto and --noproxy; the address of Cloud Run is pinned to 127.0.0.1 (--resolve); tofu runs in
+# a scope that may only talk to this VM. Tokens go to curl through stdin, and never into a message.
+# What the check makes is named devlab-check-..., and `back` takes it away: at the end, and at the beginning of the next check.
+# What nobody answers is unknown, and nothing unknown passes.
+# shellcheck disable=SC2016 # a $ in single quotes belongs to jq, or to the shell of the learner
+# shellcheck source=/dev/null
+source /opt/devlab/lib/check.sh
+# shellcheck source=/dev/null
+source /opt/devlab/lib/cloud.sh
+cd / || exit 1
+
+NOTES=/var/lib/devlab/6.7-the-same-on-google
+# The copy of the code. A fixed place, so the next check finds what a killed one has left there.
+CODE=/var/cache/devlab/check-code
+DIR=""
+ADMIN=""
+UNTESTED=""
+HANGS=0
+JSON=(-H 'content-type: application/json')
+
+# --- Lines ---
+
+# line <message> <reason, or "" when all is well>: PASS, or FAIL and why.
+line() {
+  if [ -z "$2" ]; then check "$1" true; else check "$1" false; info "$2"; fi
+}
+# A line that is left out. The end of the check doesn't let the lab pass with one.
+later() { UNTESTED=yes; info "Not tested yet: $1"; }
+end() {
+  if [ -n "$UNTESTED" ] && [ "$DEVLAB_FAILED" = 0 ]; then
+    check "everything could be tested" false
+    info "Something above wasn't tested. Check again in a moment. If it stays like this, click Reset."
+  fi
+  finish
+}
+BROKEN="The test itself didn't work: the emulator doesn't answer as it should. Check again in a moment. If it stays like this, click Reset."
+
+M_PLAN="in a copy of ~/shop-google, tofu plan says \"No changes\""
+M_STATE="the bucket, the file, the account, its right and the service are in the state, none was made by hand"
+M_READ="price-reader can read the price list, and it is the one from ~/shop-google"
+M_WRITE="price-reader can only read in this bucket: writing is refused"
+M_OTHER="price-reader can't read other buckets"
+M_STRANGER="nobody else can read the price list: no stranger, and no other account"
+M_PROJECT="price-reader has no role in the whole project"
+M_RUN="the service shop answers at its address, with the word from ~/shop-google/VERSION"
+M_AS="shop runs as price-reader (as written)"
+
+# plain: only what a name, an address or a role has, on one line.
+plain() { tr -cd 'A-Za-z0-9:/_+=,.;@%*"[] ()-' | cut -c 1-"${1:-300}"; }
+# short: the same, and without tokens and anything else that is as long as a key.
+short() { sed -E 's#floci-gcp-[a-z]+-[A-Za-z0-9-]+#...#g; s#[A-Za-z0-9/+]{20,}#...#g' | plain; }
+
+# --- Asking the cloud ---
+
+# http <file> <token, or "" for a stranger> <curl arguments...>: one request. STATUS is 000 without an answer; the text is in $DIR/<file>,
+# 2 MB at most. When three requests got no answer in time, the emulator hangs, and the others aren't waited for.
+http() {
+  local file=$DIR/$1 token=$2 rc
+  shift 2
+  STATUS=000
+  rm -f "$file"
+  [ "$HANGS" -lt 3 ] || return 0
+  STATUS=$(
+    exec 9>&-
+    ulimit -f 2048
+    curl -q -g -s -m 5 --proto '=http' --noproxy '*' -K - -o "$file" -w '%{http_code}' "$@" 2>/dev/null \
+      <<<"${token:+header = \"Authorization: Bearer $token\"}"
+  )
+  rc=$?
+  [ "$rc" != 28 ] || HANGS=$((HANGS + 1))
+  [ "$rc" = 0 ] || STATUS=000
+}
+
+# token <account>: puts a token of it into TOKEN; empty when there is none. floci-gcp gives one to everybody who asks, also for an account
+# that doesn't exist: whoever uses it looks first whether the account is there.
+token() {
+  http token "" -X POST "${JSON[@]}" --data '{"scope":["https://www.googleapis.com/auth/cloud-platform"]}' \
+    "$DEVLAB_GCP_URL/v1/projects/-/serviceAccounts/$1@$PROJECT.iam.gserviceaccount.com:generateAccessToken"
+  TOKEN=$(jq -r '.accessToken // empty | select(test("^[A-Za-z0-9._-]{20,300}$"))' "$DIR/token" 2>/dev/null)
+  rm -f "$DIR/token"
+}
+
+# read_file <token> <bucket> <file>; the text is in $DIR/content. write_file: the same, a small new file.
+read_file() { http content "$1" "$DEVLAB_GCP_URL/storage/v1/b/$2/o/$3?alt=media"; }
+write_file() {
+  http written "$1" -X POST -H 'content-type: text/plain' --data devlab-check \
+    "$DEVLAB_GCP_URL/upload/storage/v1/b/$2/o?uploadType=media&name=$3"
+}
+# refused: the answer to a stranger. The real Google says 401 to somebody without a token, floci-gcp 403.
+refused() { [ "$STATUS" = 403 ] || [ "$STATUS" = 401 ]; }
+
+# back: takes away what this check or a killed one has made. In the learner's two buckets that is a test file, if somebody could write
+# there. Deleted with its generation: in a bucket that keeps old versions a file would only be hidden otherwise.
+back() {
+  local bucket email file generation
+  [ -n "$ADMIN" ] || return 0
+  http buckets "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b?project=$PROJECT&maxResults=1000"
+  while read -r bucket; do
+    http files "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$bucket/o?prefix=devlab-check-&versions=true&maxResults=1000"
+    while read -r generation file; do
+      http gone "$ADMIN" -X DELETE "$DEVLAB_GCP_URL/storage/v1/b/$bucket/o/$file?generation=$generation"
+    done < <(jq -r '.items[]? | select((.name | test("^devlab-check-[0-9a-f]+$")) and ("\(.generation)" | test("^[0-9]+$"))) | "\(.generation) \(.name)"' "$DIR/files" 2>/dev/null)
+    if [[ $bucket == devlab-check-* ]]; then http gone "$ADMIN" -X DELETE "$DEVLAB_GCP_URL/storage/v1/b/$bucket"; fi
+  done < <(jq -r --arg project "$PROJECT" '.items[]?.name
+    | select(. == "\($project)-prices" or . == "\($project)-salaries" or test("^devlab-check-[0-9a-f]+$"))' "$DIR/buckets" 2>/dev/null)
+  http accounts "$ADMIN" "$DEVLAB_GCP_URL/v1/projects/$PROJECT/serviceAccounts?pageSize=100"
+  while read -r email; do
+    http gone "$ADMIN" -X DELETE "$DEVLAB_GCP_URL/v1/projects/$PROJECT/serviceAccounts/$email"
+  done < <(jq -r '.accounts[]?.email | select(test("^devlab-check-[0-9a-f]+@[a-z0-9.-]+$"))' "$DIR/accounts" 2>/dev/null)
+}
+
+# control: at this moment, an account of the check with the right role may read in the check's bucket, and not write; a stranger and
+# somebody with a made-up token may do neither. Then OTHER is a token of this account, and $CHECKER its bucket with one file.
+control() {
+  CHECKER=devlab-check-$(devlab_cloud_random 5)
+  MADE_UP=made-up-$(devlab_cloud_random 16)
+  OTHER=""
+  http made "$ADMIN" -X POST "${JSON[@]}" --data "{\"accountId\":\"$CHECKER\"}" "$DEVLAB_GCP_URL/v1/projects/$PROJECT/serviceAccounts"
+  [ "$STATUS" = 200 ] || return 1
+  http made "$ADMIN" -X POST "${JSON[@]}" --data "{\"name\":\"$CHECKER\"}" "$DEVLAB_GCP_URL/storage/v1/b?project=$PROJECT"
+  [ "$STATUS" = 200 ] || return 1
+  write_file "$ADMIN" "$CHECKER" "$CHECKER"
+  [ "$STATUS" = 200 ] || return 1
+  http made "$ADMIN" -X PUT "${JSON[@]}" --data "{\"bindings\":[
+    {\"role\":\"roles/storage.admin\",\"members\":[\"serviceAccount:deployer@$PROJECT.iam.gserviceaccount.com\"]},
+    {\"role\":\"roles/storage.objectViewer\",\"members\":[\"serviceAccount:$CHECKER@$PROJECT.iam.gserviceaccount.com\"]}]}" \
+    "$DEVLAB_GCP_URL/storage/v1/b/$CHECKER/iam"
+  [ "$STATUS" = 200 ] || return 1
+  token "$CHECKER"
+  OTHER=$TOKEN
+  [ -n "$OTHER" ] || return 1
+  read_file "$OTHER" "$CHECKER" "$CHECKER"
+  [ "$STATUS" = 200 ] && [ "$(head -c 100 "$DIR/content" | tr -d '\0')" = devlab-check ] || return 1
+  write_file "$OTHER" "$CHECKER" "$CHECKER"
+  [ "$STATUS" = 403 ] || return 1
+  read_file "" "$CHECKER" "$CHECKER"
+  refused || return 1
+  read_file "$MADE_UP" "$CHECKER" "$CHECKER"
+  refused
+}
+
+# --- The learner's code ---
+
+# code <file> <seconds> <command...>: as in 6.5: runs it in the copy as `learner`, with nothing of root's environment. What it says goes
+# into files that only root can read, 5 MB at most. Each run has a scope of systemd: a limit for its memory, one name for all its
+# processes, and no way out of this VM, whatever address the code names.
+code() {
+  local file=$DIR/$1 seconds=$2 rc
+  shift 2
+  (
+    exec 9>&-
+    ulimit -f 5120
+    exec systemd-run --quiet --scope --collect --unit="devlab-check-tofu-$(devlab_cloud_random 5)" -p MemoryMax=1500M -p MemorySwapMax=0 \
+      -p IPAddressDeny=any -p IPAddressAllow=localhost -p "IPAddressAllow=$DEVLAB_CLOUD_SUBNET" \
+      timeout -k 5 "$seconds" runuser -u learner -- env -i HOME=/home/learner USER=learner LOGNAME=learner LANG=C.UTF-8 \
+      PATH=/usr/local/bin:/usr/bin:/bin TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" TF_IN_AUTOMATION=1 \
+      GOOGLE_STORAGE_CUSTOM_ENDPOINT="$DEVLAB_GCP_URL/storage/v1/" GOOGLE_IAM_BETA_CUSTOM_ENDPOINT="$DEVLAB_GCP_URL/v1/" \
+      GOOGLE_COMPUTE_CUSTOM_ENDPOINT="$DEVLAB_GCP_URL/compute/v1/" GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT="$DEVLAB_GCP_URL/v2/" \
+      GOOGLE_RESOURCE_MANAGER_CUSTOM_ENDPOINT="$DEVLAB_GCP_URL/v1/" \
+      bash -o pipefail -c 'cd "$0" && exec "$@"' "$CODE/copy" "$@"
+  ) </dev/null >"$file" 2>"$file-error"
+  rc=$?
+  code_stop
+  return "$rc"
+}
+code_stop() { systemctl kill --signal=KILL 'devlab-check-tofu-*.scope' >/dev/null 2>&1 || true; }
+
+# The copy, without the providers. The state in it is a copy, too, and the second file keeps it so: the state is the one in this folder,
+# whatever place the code names. Of several such files the last one in the alphabet wins; after `init` the check looks who has won.
+copy_code() {
+  install -d -m 755 "$CODE" && install -d -o learner -g learner -m 700 "$CODE/copy" || return 1
+  code copy 15 bash -o pipefail -c 'tar -C ~/shop-google --exclude=./.terraform -cf - . | head -c 20M | tar -xf - &&
+    echo "terraform { backend \"local\" {} }" >zz_devlab_check_override.tf'
+}
+
+# titles <file>: the titles of tofu's errors, on one line. Below them tofu shows lines of the code.
+titles() {
+  local text more=""
+  text=$(sed -nE 's/^[^A-Za-z]*Error: //p' "$DIR/$1" "$DIR/$1-error" 2>/dev/null | sort -u | head -n 3 | paste -sd ';' - | short)
+  if [[ $text == *"No value for required variable"* ]]; then
+    more=". The check knows only what is in the folder: a default in the code or a file terraform.tfvars, but no -var and no TF_VAR_..."
+  fi
+  if [ -n "$text" ]; then echo "It says: $text$more"; else echo "It gave no answer in time."; fi
+}
+# changes: what the plan wants to do.
+changes() { sed -nE 's/^ *# (.*(will|must) be .*)/\1/p' "$DIR/plan" | head -n 4 | paste -sd ';' - | sed 's/;/; /g' | short; }
+
+# missing: which of the five parts aren't in the state, as "good" or a list. Nothing when nobody can say.
+missing() {
+  jq -r --arg bucket "$BUCKET" --arg email "$EMAIL" '
+    [.values.root_module // {} | recurse(.child_modules[]?) | .resources[]? | select(.mode == "managed")] as $all
+    | def none(condition; $name): if any($all[]; condition) then empty else $name end;
+      def in_bucket: ((.values.bucket // "") | ltrimstr("b/")) == $bucket;
+      [ none(.type == "google_storage_bucket" and .values.name == $bucket; "the bucket \($bucket)"),
+        none(.type == "google_storage_bucket_object" and in_bucket and .values.name == "prices.csv"; "the file prices.csv in it"),
+        none(.type == "google_service_account" and .values.email == $email; "the service account price-reader"),
+        none((.type | test("^google_storage_bucket_iam_(member|binding|policy)$")) and in_bucket and (.values | tostring | contains($email));
+          "the right of price-reader on the bucket"),
+        none(.type == "google_cloud_run_v2_service" and .values.name == "shop"; "the Cloud Run service shop") ]
+      | if length == 0 then "good" else join(", ") end' "$DIR/state" 2>/dev/null | plain
+}
+
+# roles <file> <member>: the roles that a policy gives to it, separated by ", ".
+roles() {
+  jq -r --arg member "$2" '[.bindings[]? | select(any(.members[]?; ascii_downcase == ($member | ascii_downcase))) | .role] | unique | join(", ")' \
+    "$DIR/$1" 2>/dev/null | plain
+}
+
+# --- Is the cloud there? ---
+
+# After a restart Docker may still be on its way.
+if [ "$(systemctl is-active docker)" = activating ]; then devlab_cloud_until 60 systemctl is-active --quiet docker; fi
+if ! systemctl is-active --quiet docker || ! devlab_cloud_until 60 devlab_gcp_services_ok; then
+  check "the cloud answers" false
+  if ! systemctl is-active --quiet docker; then
+    info "Docker doesn't run in this VM, and the cloud runs in it: sudo systemctl start docker"
+  elif [ -z "$(timeout 10 docker ps -q --filter 'name=^/floci-gcp$')" ]; then
+    info "The emulator of Google Cloud doesn't run: docker ps -a, then docker start floci-gcp"
+  else
+    info "The emulator of Google Cloud doesn't answer as it should. If it stays like this, click Reset."
+  fi
+  finish
+fi
+PROJECT=$(head -c 100 "$NOTES/project" 2>/dev/null)
+WORD=$(head -c 100 "$NOTES/word" 2>/dev/null)
+if [[ ! $PROJECT =~ ^acme-[0-9a-f]{6}$ || ! $WORD =~ ^word-[0-9a-f]{8}$ || ! -s $NOTES/prices.csv ]]; then
+  check "the lab is set up" false
+  info "The setup of this lab didn't finish. Click Reset."
+  finish
+fi
+BUCKET=$PROJECT-prices
+EMAIL=price-reader@$PROJECT.iam.gserviceaccount.com
+devlab_cloud_alone
+cleanup() {
+  code_stop
+  devlab_cloud_until 5 rm -rf "$CODE"
+  # Also when the emulator hung in the middle: perhaps it answers again.
+  HANGS=0
+  back
+}
+DIR=$(devlab_cloud_temp folder) || exit 1
+trap 'cleanup; rm -rf "${DEVLAB_CLOUD_WORK:?}"' EXIT
+trap 'exit 1' INT TERM HUP
+token deployer
+ADMIN=$TOKEN
+cleanup
+
+# --- The code ---
+
+WHY="" STATE=""
+if ! copy_code; then
+  WHY="The check can't copy the folder ~/shop-google. Is it there, smaller than 20 MB, and no file in it bigger than 5 MB?"
+elif [ ! -f "$CODE/copy/terraform.tfstate" ]; then
+  WHY="There is no terraform.tfstate in ~/shop-google, so nothing was built from there yet, or the state has another place (a backend in the code). In this folder: tofu init, tofu plan, tofu apply."
+elif ! code init 20 bash -c 'tofu init -no-color -input=false >/dev/null && cat .terraform/terraform.tfstate'; then
+  WHY="tofu init doesn't work in the copy. $(titles init)"
+elif ! jq -e '.backend | .type == "local" and (.config.path // "terraform.tfstate") == "terraform.tfstate"' "$DIR/init" >/dev/null 2>&1; then
+  WHY="The code gives the state another place. In this lab it is the file terraform.tfstate in ~/shop-google, so take the backend out of the code."
+else
+  code plan 45 tofu plan -no-color -input=false -detailed-exitcode
+  case $? in
+    0) ;;
+    2)
+      WHY=$(changes)
+      WHY="tofu plan still wants to do something: ${WHY:-other outputs}. Either tofu apply is missing, or somebody has changed the cloud by hand."
+      ;;
+    *) WHY="tofu plan doesn't work in the copy. $(titles plan)" ;;
+  esac
+  if code state 15 tofu show -json && jq -e .format_version "$DIR/state" >/dev/null 2>&1; then STATE=yes; fi
+fi
+line "$M_PLAN" "$WHY"
+if [ -z "$STATE" ]; then
+  later "whether all parts are in the state. First OpenTofu has to work with ~/shop-google."
+else
+  ANSWER=$(missing)
+  case "$ANSWER" in
+    good) WHY="" ;;
+    "") WHY=$BROKEN ;;
+    *) WHY="Not in the state: $ANSWER. It isn't there yet, it has another name than in the task, or it was made by hand. Whoever builds all this again from the code won't have it." ;;
+  esac
+  line "$M_STATE" "$WHY"
+fi
+
+# --- Who may read? ---
+
+# What is written: the bucket and its rules, the account, the rules of the project.
+http bucket "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$BUCKET"
+BUCKET_STATUS=$STATUS
+http bucket-rules "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$BUCKET/iam?optionsRequestedPolicyVersion=3"
+RULES=""
+if [ "$STATUS" = 200 ] && jq -e 'type == "object"' "$DIR/bucket-rules" >/dev/null 2>&1; then RULES=yes; fi
+http account "$ADMIN" "$DEVLAB_GCP_URL/v1/projects/$PROJECT/serviceAccounts/$EMAIL"
+ACCOUNT=$STATUS
+http project-rules "$ADMIN" -X POST "${JSON[@]}" --data '{"options":{"requestedPolicyVersion":3}}' "$DEVLAB_GCP_URL/v1/projects/$PROJECT:getIamPolicy"
+PROJECT_STATUS=$STATUS
+OWN=$(roles bucket-rules "serviceAccount:$EMAIL")
+WIDE=$(roles project-rules "serviceAccount:$EMAIL")
+
+READS=""
+if ! control; then
+  for MESSAGE in "$M_READ" "$M_WRITE" "$M_OTHER" "$M_STRANGER"; do line "$MESSAGE" "$BROKEN"; done
+elif [ "$BUCKET_STATUS" = 404 ]; then
+  line "$M_READ" "There is no bucket $BUCKET yet."
+  later "who may do what with it."
+else
+  # price-reader
+  if [ "$BUCKET_STATUS" != 200 ] || [ -z "$RULES" ]; then
+    WHY=$BROKEN
+  elif [ "$ACCOUNT" = 404 ]; then
+    WHY="There is no service account price-reader in the project $PROJECT yet."
+  elif [ "$ACCOUNT" != 200 ]; then
+    WHY=$BROKEN
+  elif jq -e '.disabled == true' "$DIR/account" >/dev/null 2>&1; then
+    WHY="The service account price-reader is switched off (disabled)."
+  else
+    token price-reader
+    READER=$TOKEN
+    # Without a token the check would only be one more stranger.
+    if [ -n "$READER" ]; then read_file "$READER" "$BUCKET" prices.csv; else STATUS=000; fi
+    case "$STATUS" in
+      200)
+        if cmp -s "$DIR/content" "$NOTES/prices.csv"; then WHY="" READS=yes; else WHY="price-reader can read prices.csv, but it isn't the file that the lab has put into ~/shop-google."; fi
+        ;;
+      404) WHY="There is no file prices.csv in the bucket $BUCKET." ;;
+      403)
+        if [ -z "$OWN" ]; then
+          WHY="price-reader is refused (403): no rule of the bucket names it. The bucket needs one that gives it a role."
+        else
+          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here. This emulator knows only Google's own roles for storage, and no role of yours."
+        fi
+        ;;
+      *) WHY=$BROKEN ;;
+    esac
+  fi
+  line "$M_READ" "$WHY"
+
+  # Whoever may do nothing at all is refused everywhere. That proves nothing.
+  if [ -z "$READS" ]; then
+    later "whether price-reader can do more than that. First it has to read the price list."
+  else
+    write_file "$READER" "$BUCKET" "devlab-check-$(devlab_cloud_random 5)"
+    # Roles that the emulator doesn't know change nothing here, and on the real Google Cloud they do.
+    MORE=$(tr ',' '\n' <<<"$OWN" | tr -d ' ' | grep -vxE 'roles/storage\.(objectViewer|legacyObjectReader|legacyBucketReader|bucketViewer)' | paste -sd ' ' -)
+    case "$STATUS" in
+      200) WHY="It can write: a test file of the check went in. (The check has taken it away.) Its role on the bucket: ${OWN:-none}; in the whole project: ${WIDE:-none}." ;;
+      403) if [ -n "$MORE" ]; then WHY="On the bucket it has a role that is for more than reading files: $MORE."; else WHY=""; fi ;;
+      *) WHY=$BROKEN ;;
+    esac
+    line "$M_WRITE" "$WHY"
+
+    WHY=""
+    for NAME in "$PROJECT-salaries salaries.csv" "$CHECKER $CHECKER"; do
+      read_file "$ADMIN" "${NAME% *}" "${NAME#* }"
+      if [ "$STATUS" = 404 ] && [[ $NAME == *salaries.csv ]]; then
+        WHY="The bucket $PROJECT-salaries or its file is gone. It belongs to somebody else, and the check needs it. Click Reset."
+        break
+      fi
+      [ "$STATUS" = 200 ] || { WHY=$BROKEN; break; }
+      read_file "$READER" "${NAME% *}" "${NAME#* }"
+      case "$STATUS" in
+        403) ;;
+        200)
+          WHY="It can read in the bucket ${NAME% *}."
+          if [ -n "$WIDE" ]; then WHY+=" In the whole project it has the role $WIDE, and that counts for every bucket, also for those of tomorrow. The rule belongs on the one bucket."; fi
+          break
+          ;;
+        *) WHY=$BROKEN; break ;;
+      esac
+    done
+    line "$M_OTHER" "$WHY"
+  fi
+
+  # Everybody else. First what is written: a role for everybody that this emulator doesn't know has no effect here, but on the real one.
+  PUBLIC=""
+  for NAME in allUsers allAuthenticatedUsers; do
+    MORE=$(roles bucket-rules "$NAME")
+    [ -z "$MORE" ] || PUBLIC="$NAME has the role $MORE"
+  done
+  WHY=""
+  if [ "$BUCKET_STATUS" != 200 ] || [ -z "$RULES" ]; then
+    WHY=$BROKEN
+  elif [ -n "$PUBLIC" ]; then
+    WHY="A rule of the bucket is for everybody: $PUBLIC. allUsers is the whole world, and allAuthenticatedUsers is everybody with any Google account."
+  else
+    read_file "$ADMIN" "$BUCKET" prices.csv
+    if [ "$STATUS" = 404 ]; then
+      WHY="There is no file prices.csv in the bucket $BUCKET, so nobody could try to read it."
+    elif [ "$STATUS" != 200 ]; then
+      WHY=$BROKEN
+    else
+      for NAME in "a stranger without a token" "a stranger with a made-up token" "another account of the project"; do
+        case "$NAME" in *without*) TOKEN="" ;; *made-up*) TOKEN=$MADE_UP ;; *) TOKEN=$OTHER ;; esac
+        read_file "$TOKEN" "$BUCKET" prices.csv
+        if [ "$STATUS" = 200 ]; then WHY="${NAME^} can read it."; break; fi
+        refused || { WHY=$BROKEN; break; }
+      done
+    fi
+  fi
+  line "$M_STRANGER" "$WHY"
+fi
+
+# --- The project ---
+
+if [ "$PROJECT_STATUS" = 403 ]; then
+  WHY="The rules of the project were replaced, and now even deployer may not read them. google_project_iam_policy does that: it throws away every rule that isn't in it. Click Reset, and don't touch the rules of the project."
+elif [ "$PROJECT_STATUS" != 200 ] || ! jq -e '.bindings | type == "array"' "$DIR/project-rules" >/dev/null 2>&1; then
+  WHY=$BROKEN
+elif [[ ", $WIDE, " =~ ", roles/"(editor|owner)", " ]]; then
+  WHY="It has the role $WIDE in the project. That is for almost everything in it, and far too much for an account that reads one file."
+elif [ -n "$WIDE" ]; then
+  WHY="It has the role $WIDE in the project, so in every part of it. The task needs only a rule on the bucket."
+elif [ "$ACCOUNT" = 404 ]; then
+  WHY="There is no service account price-reader yet."
+elif [ "$ACCOUNT" != 200 ]; then
+  WHY=$BROKEN
+else
+  WHY=""
+fi
+line "$M_PROJECT" "$WHY"
+
+# --- Cloud Run ---
+
+# A container of Cloud Run that was stopped with the VM comes back a moment later (devlab-gcp-back.service). A request that is too early
+# makes the emulator forget it, so wait for it first.
+all_up() { [ -z "$(timeout 5 docker ps -aq --filter 'name=^/?floci-gcp-cloudrun-' --filter status=exited)" ]; }
+
+# visit: one request to the service, 2 seconds. Its name comes from the cloud, so nobody is asked where it is: with --resolve it is this VM.
+visit() {
+  local text
+  rm -f "$DIR/page"
+  STATUS=$(
+    exec 9>&-
+    ulimit -f 100
+    curl -q -g -s -m 2 --proto '=http' --noproxy '*' --resolve "$HOST:4588:127.0.0.1" -o "$DIR/page" -w '%{http_code}' "http://$HOST:4588/" 2>/dev/null
+  )
+  text=$(head -c 200 "$DIR/page" 2>/dev/null | tr -d '\0')
+  FOUND=-
+  if [[ $text =~ ^Hello\ from\ go-hello\ ([A-Za-z0-9._-]+)\ on\ [A-Za-z0-9._-]+$ ]]; then FOUND=${BASH_REMATCH[1]}; fi
+  if [[ $text =~ ^Hello\ from\ go-hello\ on\ [A-Za-z0-9._-]+$ ]]; then FOUND=none; fi
+}
+
+http service "$ADMIN" "$DEVLAB_GCP_URL/v2/projects/$PROJECT/locations/europe-west1/services/shop"
+SERVICE=$STATUS
+HOST=$(jq -r '.uri // empty' "$DIR/service" 2>/dev/null | head -n 1)
+HOST=${HOST#http://} HOST=${HOST%:4588}
+if [ "$SERVICE" = 404 ]; then
+  line "$M_RUN" "There is no Cloud Run service shop in the region europe-west1 yet."
+  later "as whom it runs."
+elif [ "$SERVICE" != 200 ] || [[ ! $HOST =~ ^shop-[0-9a-f]{12}\.europe-west1\.run\.localhost\.floci\.io$ ]]; then
+  line "$M_RUN" "$BROKEN"
+  later "as whom it runs."
+else
+  devlab_cloud_until 10 all_up || true
+  UNTIL=$(($(devlab_cloud_uptime) + 20))
+  while :; do
+    visit
+    if [ "$STATUS" = 200 ] || [ "$(devlab_cloud_uptime)" -ge "$UNTIL" ]; then break; fi
+    sleep 1
+  done
+  case "$STATUS $FOUND" in
+    "200 $WORD") WHY="" ;;
+    "200 none") WHY="The app answers, but it doesn't know its version. It reads it from the environment variable APP_VERSION (a block env in the container)." ;;
+    "200 -") WHY="Something answers, but it isn't the app with one word as its version. The image is devlab/hello:1. Is there a newline in APP_VERSION? trimspace(...) takes it away." ;;
+    200\ *) WHY="The app says $FOUND, and not the word from ~/shop-google/VERSION." ;;
+    503\ *) WHY="The emulator has no running container for the service. That can happen after a restart of this VM. This makes a new one (use your name of the resource): tofu apply -replace=google_cloud_run_v2_service.shop" ;;
+    000\ *) WHY="No answer from the service within 2 seconds." ;;
+    *) WHY="The service answers with the status $STATUS, and not with the page." ;;
+  esac
+  line "$M_RUN" "$WHY"
+
+  RUNS_AS=$(jq -r '.template.serviceAccount // ""' "$DIR/service" 2>/dev/null | plain 200)
+  case "$RUNS_AS" in
+    "$EMAIL") WHY="" ;;
+    "") WHY="The service names no account (service_account in the template). On the real Google Cloud it then gets the project's default one, and in many projects that is an editor." ;;
+    *) WHY="It runs as $RUNS_AS." ;;
+  esac
+  line "$M_AS" "$WHY"
+fi
+
+end
