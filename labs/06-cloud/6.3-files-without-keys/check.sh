@@ -609,7 +609,7 @@ else
     ADDRESS=$(of server '.Reservations[0].Instances[0].PublicIpAddress // empty')
     if ! came server; then
       WHY=$BROKEN
-    elif [[ ! $ADDRESS =~ ^[0-9.]+$ ]]; then
+    elif ! devlab_cloud_ours "$ADDRESS"; then
       WHY="Inside the new server the page is right, but the server has no public address, so nobody gets there. Does the template say \"AssociatePublicIpAddress\": false?"
     elif ! devlab_cloud_until 15 outside "$ADDRESS"; then
       GROUPS_OF_NEW=$(of server '[.Reservations[0].Instances[0].SecurityGroups[].GroupName] | join(", ")' | plain 100)
