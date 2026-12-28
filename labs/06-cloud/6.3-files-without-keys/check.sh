@@ -102,13 +102,13 @@ plain() { tr -cd 'A-Za-z0-9:/_+=,.@%* ()-' | cut -c 1-"${1:-300}"; }
 
 # try <file> <aws arguments...>: with the role's keys, for `go`; its answer in the file: 0 refused, 1 allowed, 2 nobody knows. As
 # devlab_cloud_refused, but it knows two errors that only somebody with the right gets: there is no policy to read, and the block
-# refuses a public one.
+# refuses a public one. Who may read something gets at least some JSON, so an empty answer says nothing.
 try() {
   local file=$DIR/$1 rc=2
   shift
   ulimit -f 10240
-  if devlab_cloud_as role "$@" >/dev/null 2>"$file-error"; then
-    rc=1
+  if devlab_cloud_as role "$@" >"$file-answer" 2>"$file-error"; then
+    if [[ $2 != @(get|list)-* ]] || [ -s "$file-answer" ]; then rc=1; fi
   else
     case "$(devlab_cloud_error "$file-error")" in
       AccessDenied | AccessDeniedException) if grep -q BlockPublicPolicy "$file-error"; then rc=1; else rc=0; fi ;;
