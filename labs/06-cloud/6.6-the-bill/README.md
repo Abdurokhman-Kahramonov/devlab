@@ -25,7 +25,7 @@ centers of its own, and most commands show only one region: yours is `us-east-1`
 
 ## Your task
 1. **Find everything that nobody uses:** servers, disks, addresses and snapshots. Acme has things in more than one region, and nobody has written down in which.
-2. **Write down two answers** in `~/bill/answer.txt`, *before* you delete anything:
+2. **Write down two answers** in `~/bill/answer.txt`, *before* you stop or delete anything. What counts is how everything was at the start:
    - the ID of the unused thing that costs most (each server and each disk counts for itself),
    - what all unused things cost together in one month.
 3. **Delete everything that nobody uses,** and nothing else.
@@ -36,7 +36,7 @@ centers of its own, and most commands show only one region: yours is `us-east-1`
 
 ## Done when
 **The answers**
-- `most expensive:` has the right ID, and `sum:` the right number, by the price list.
+- `most expensive:` has the right ID, and `sum:` the right number, by the price list and as everything was at the start. (Your own list belongs in another file.)
 
 **What is gone**
 - In `us-east-1`, nothing unused is left: no server, no disk, no address, no snapshot.
@@ -48,7 +48,7 @@ centers of its own, and most commands show only one region: yours is `us-east-1`
 - Every server and every disk that is left has the tag `owner` with the right name.
 - Every bucket has it, too.
 
-(The check takes **about 10 seconds**. It only reads, and changes nothing. Servers, disks and buckets that you make yourself here need the tag `owner`, too, with any name. The
+(The check takes **about 10 seconds**, and up to half a minute more just after this VM has started. It only reads, and changes nothing. Servers, disks and buckets that you make yourself here need the tag `owner`, too, with any name. The
 tutorial's tea shop is in another region, and the check doesn't look there.)
 
 ## Try it like this

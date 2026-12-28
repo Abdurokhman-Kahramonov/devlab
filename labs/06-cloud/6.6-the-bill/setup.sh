@@ -42,17 +42,19 @@ devlab_cloud_root iam create-access-key --user-name builder --output json |
 # small: GB of an ordinary disk, 100 to 300, so $10 to $30 a month. big: 700 to 940, $70 to $94. All divide by 20.
 small() { echo $((RANDOM % 11 * 20 + 100)); }
 big() { echo $((RANDOM % 13 * 20 + 700)); }
-old_disk=$(small) loose_here=$(small) loose_away=$(small) test_disk=$(small)
-snapshot_here=$(small) snapshot_away=$(small) snapshot_audit=$(small)
-test_type=t3.medium
-# One unused thing is clearly the most expensive: the forgotten server, the single disk far away, or the disk of the stopped server.
-case $((RANDOM % 3)) in
-  0) test_type=m5.large ;;
-  1) loose_away=$(big) ;;
-  2) old_disk=$(big) ;;
-esac
-# More expensive than all of them, but in use.
-shop_data=$((RANDOM % 5 * 100 + 1000))
+draw() {
+  old_disk=$(small) loose_here=$(small) loose_away=$(small) test_disk=$(small)
+  snapshot_here=$(small) snapshot_away=$(small) snapshot_audit=$(small)
+  test_type=t3.medium
+  # One unused thing is clearly the most expensive: the forgotten server, the single disk far away, or the stopped server's disk.
+  case $((RANDOM % 3)) in
+    0) test_type=m5.large ;;
+    1) loose_away=$(big) ;;
+    2) old_disk=$(big) ;;
+  esac
+  # More expensive than all of them, but in use.
+  shop_data=$((RANDOM % 5 * 100 + 1000))
+}
 
 type_price() {
   case "$1" in
@@ -64,6 +66,28 @@ type_price() {
   esac
 }
 ADDRESS_PRICE=5
+
+# different <number...>: no two are the same.
+different() { [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ]; }
+# The right sum, and those of typical mistakes: the check tells the learner which mistake it was, so no two may be the same.
+sums_differ() {
+  local test single_here single_away here away used
+  test=$(type_price "$test_type") || return 1
+  single_here=$((loose_here / 10 + ADDRESS_PRICE + snapshot_here / 20))
+  single_away=$((loose_away / 10 + ADDRESS_PRICE + snapshot_away / 20))
+  here=$((single_here + old_disk / 10))
+  away=$((single_away + test + 2 + test_disk / 10 + ADDRESS_PRICE))
+  # The servers shop and reports, the disks of all three, the address and the snapshot.
+  used=$((20 + 10 + 2 + shop_data / 10 + 4 + 2 + ADDRESS_PRICE + snapshot_audit / 20))
+  # Right; only us-east-1; the stopped server counted as running; the running one as stopped; without what is attached; everything.
+  different $((here + away)) "$here" $((here + away + 40)) $((here + away - test)) $((single_here + single_away)) \
+    $((here + away + used))
+}
+for _ in $(seq 50); do
+  draw
+  if sums_differ; then break; fi
+done
+sums_differ || fail "two of the sums are the same."
 
 # ec2 <region> <aws arguments...>
 ec2() { devlab_cloud_root ec2 "${@:2}" --region "$1"; }
@@ -190,6 +214,12 @@ echo "Adding up the bill..."
 awk '$1 == "unused" { sum += $5; if ($5 > top) { top = $5; id = $4; n = 1 } else if ($5 == top) n++ }
   END { if (n == 1) print id, sum }' "$STATE/notes" >"$STATE/answer"
 [[ $(cat "$STATE/answer") =~ ^[a-z]+-[0-9a-f]+\ [0-9]+$ ]] || fail "there is no right answer."
+# The same with the real notes: right, only us-east-1, stopped as running, running as stopped, without what is attached, everything.
+sums=$(awk -v here="$HERE" '{ all += $5 }
+  $1 == "unused" { sum += $5; awake += $6; if ($2 == here) first += $5; if ($8 == "-") single += $5; if ($3 == "server") servers += $5 }
+  END { print sum, first, awake, sum - servers, single, all }' "$STATE/notes")
+# shellcheck disable=SC2086 # six numbers
+different $sums || fail "two of the sums are the same."
 # AWS's lists have exactly what is in the notes: a thing too many would make the right sum wrong.
 listed() {
   local list
@@ -244,7 +274,8 @@ Made up for this lab, with round numbers. Everything is for one month, in dollar
 Each thing counts for itself: a server is one thing, and each of its disks is another one.
 FILE
 cat >"$HOME_DIR/bill/answer.txt" <<'FILE'
-# Your answers. Write each one behind its colon.
+# Your answers. Write each one behind its colon. Nothing else belongs in this file: your list can go into another one.
+# Add up BEFORE you stop or delete anything. What counts is how everything was at the start.
 
 # The ID of the unused thing that costs most (i-..., vol-..., eipalloc-... or snap-...)
 most expensive:

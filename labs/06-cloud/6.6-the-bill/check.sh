@@ -8,6 +8,7 @@
 # names, has only plain characters.
 #
 # The second region is a part of the task. So no reason names it, or an ID in it, before the learner has changed something there.
+# (A server that is stopped is no sign of that: `docker stop floci` stops them all.)
 #
 # What waits in the background gives the check's lock (9) back: a check that is killed must not hold it.
 # shellcheck source=/dev/null
@@ -20,7 +21,7 @@ STATE=/var/lib/devlab/6.6-the-bill
 ANSWER_FILE=/home/learner/bill/answer.txt
 HERE=$DEVLAB_CLOUD_REGION
 # More buckets than this would take too long; the lab has two.
-MOST_BUCKETS=30
+MOST_BUCKETS=16
 DIR=""
 
 # line <message> <reason, or "" when all is well>: PASS, or FAIL and why.
@@ -100,6 +101,25 @@ trap 'exit 1' INT TERM HUP
 
 # --- What is there now ---
 
+# used_awake: no server that should run is written down as stopped.
+used_awake() {
+  local id state
+  for id in "${IDS[@]}"; do
+    [ "${USE[$id]} ${KIND[$id]}" = "used server" ] && [ "${PRICE[$id]}" != 0 ] || continue
+    state=$(devlab_cloud_root ec2 describe-instances --region "${REGION[$id]}" --instance-ids "$id" \
+      --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null) || return 1
+    [[ $state != stop* ]] || return 1
+  done
+}
+# just_started: Floci runs for less than two minutes. After a restart of the VM it starts its servers again, and they need a
+# moment. (devlab_cloud_machines_ok looks only into one region, and would wait each time when the learner has stopped shop.)
+just_started() {
+  local started
+  started=$(timeout -k 5 10 docker inspect -f '{{.State.StartedAt}}' floci 2>/dev/null) &&
+    started=$(date -d "$started" +%s 2>/dev/null) && [ $(($(date +%s) - started)) -lt 120 ]
+}
+if just_started; then devlab_cloud_until 20 used_awake; fi
+
 for region in "$HERE" "$AWAY"; do
   ask "$region-servers" ec2 describe-instances --region "$region"
   ask "$region-disks" ec2 describe-volumes --region "$region"
@@ -110,14 +130,16 @@ ask buckets s3api list-buckets
 wait
 
 # Each list as "<region> <kind> <id> <state> <server it is attached to, or -> <its owner tag>". The last one is "=<value>" in small
-# letters, or "empty", "case" (the key is written in another way) or "none".
+# letters, or "empty", "case" (the key is written in another way) or "none". A letter that isn't English is a "?" in the value: it
+# is an owner, but none of the inventory's.
 # shellcheck disable=SC2016 # jq's variables
 OWNER_TAG='
 def owner: (.Tags // []) as $tags
   | ([$tags[] | select(.Key == "owner") | .Value // ""] | first) as $value
   | if $value != null then
-      ($value | ascii_downcase | gsub("[^a-z0-9_.@-]+"; " ") | ltrimstr(" ") | rtrimstr(" ")) as $clean
-      | if $clean == "" then "empty" else "=" + $clean end
+      ($value | ascii_downcase | gsub("\\s+"; " ") | gsub("[^ -~]+"; "?") | gsub("[^a-z0-9_.@?-]+"; " ")
+        | ltrimstr(" ") | rtrimstr(" ")) as $clean
+      | if ($value | test("\\S") | not) then "empty" elif $clean == "" then "=?" else "=" + $clean end
     elif any($tags[]; (.Key | ascii_downcase | gsub("[^a-z]"; "")) == "owner") then "case"
     else "none" end;
 def dash: if . == null or . == "" then "-" else . end;
@@ -169,7 +191,11 @@ FOUND=no
 if all_came "$AWAY"; then
   for id in "${IDS[@]}"; do
     [ "${REGION[$id]}" = "$AWAY" ] || continue
-    if ! there "$id" || [ "${NOW_OWNER[$id]}" != none ]; then FOUND=yes; fi
+    if ! there "$id" || [ "${NOW_OWNER[$id]}" != none ]; then
+      FOUND=yes
+    elif [[ ${KIND[$id]} == disk || ${KIND[$id]} == address ]] && [ "${NOW_HOLDER[$id]}" != "${HOLDER[$id]}" ]; then
+      FOUND=yes
+    fi
   done
 fi
 # Has something unused been deleted already? Then it isn't in any list any more.
@@ -182,6 +208,20 @@ for region in "$HERE" "$AWAY"; do
     fi
   done
 done
+
+# The unused server that ran at the start. When the learner has stopped or deleted it before adding up, the sum is the right one
+# without its price, and another thing is the most expensive one.
+TEST="" ASIDE=no NEXT=0
+for id in "${IDS[@]}"; do
+  if [ "${USE[$id]} ${KIND[$id]}" = "unused server" ] && [ "${PRICE[$id]}" != 0 ]; then TEST=$id; fi
+done
+if [ -n "$TEST" ] && came "$AWAY-servers"; then
+  if ! there "$TEST" || [[ ${NOW_STATE[$TEST]} == stop* ]]; then ASIDE=yes; fi
+fi
+for id in "${IDS[@]}"; do
+  if [ "${USE[$id]}" = unused ] && [ "$id" != "$TEST" ] && [ "${PRICE[$id]}" -gt "$NEXT" ]; then NEXT=${PRICE[$id]}; fi
+done
+AT_START="It is stopped or gone now, but at the start it ran, and what counts is how everything was at the start."
 
 # --- The answers ---
 
@@ -203,11 +243,13 @@ elif [ -z "${USE[$SAID]:-}" ]; then
   line "$M_MOST" "$SAID isn't one of the things that were there at the start. Copy the whole ID.$DELETED"
 elif [ "${USE[$SAID]}" = used ]; then
   line "$M_MOST" "$SAID is in use: it is ${LABEL[$SAID]}, see ~/inventory.md. The question is only about things that nobody uses."
+elif [ "$ASIDE" = yes ] && [ "$MOST" = "$TEST" ] && [ "${PRICE[$SAID]}" = "$NEXT" ]; then
+  line "$M_MOST" "$SAID is the most expensive one only without ${LABEL[$TEST]}. $AT_START"
 else
   line "$M_MOST" "$SAID costs \$${PRICE[$SAID]} a month, and there is something unused that costs more. Did you look into every region, and at the disks of servers that nobody uses?$DELETED"
 fi
 
-# What typical mistakes would add up to. Each of these reasons is true whenever the number is the same.
+# What typical mistakes would add up to. Setup has made sure that no two of them are the same.
 S_HERE=0 S_ASLEEP=0 S_SINGLE=0 S_ALL=0
 for id in "${IDS[@]}"; do
   S_ALL=$((S_ALL + PRICE[$id]))
@@ -223,8 +265,11 @@ elif [[ ! $SAID =~ ^[0-9]{1,9}$ ]]; then
   line "$M_SUM" "Behind \"sum:\" there has to be one whole number and nothing else, for example 123."
 else
   SAID=$((10#$SAID))
+  STOPPED=none
+  if [ "$ASIDE" = yes ]; then STOPPED=$((SUM - PRICE[$TEST])); fi
   case "$SAID" in
     "$SUM") WHY="" ;;
+    "$STOPPED") WHY="\$$SAID is right without the price of ${LABEL[$TEST]} itself. $AT_START Add its price." ;;
     "$S_HERE") WHY="\$$SAID is what the unused things in $HERE cost. There are more, in another region." ;;
     "$S_ASLEEP") WHY="\$$SAID is the sum with the stopped server counted as if it ran. Stopped, it costs nothing itself; only its disk does." ;;
     "$S_SINGLE") WHY="\$$SAID is right without what is attached to the servers that nobody uses: their disks, and an address. Nobody uses those either." ;;
@@ -269,7 +314,7 @@ unused_left() {
     kinds+=("${KIND[$id]}")
     if [ -z "$why" ] && [ "${HOLDER[$id]}" != - ] && ! there "${HOLDER[$id]}"; then
       why=" ${LABEL[${HOLDER[$id]}]^} is gone, but its ${KIND[$id]} $id has stayed behind and goes on costing."
-    elif [ -z "$why" ] && [ "${KIND[$id]} ${PRICE[$id]}" != "server 0" ] && [ "${NOW_STATE[$id]}" = stopped ]; then
+    elif [ -z "$why" ] && [ "${KIND[$id]} ${PRICE[$id]}" != "server 0" ] && [[ ${NOW_STATE[$id]} == stop* ]]; then
       why=" ${LABEL[$id]^} is only stopped. Its disks go on costing, and nobody needs it: terminate it."
     fi
   done
@@ -277,7 +322,8 @@ unused_left() {
   if [ -z "$where" ]; then
     echo "There are more things that nobody uses, but not in $HERE. Look into every region: aws ec2 describe-regions shows their names."
   elif [ "$gone" = 0 ]; then
-    echo "Nothing unused has been deleted in $where yet: $(counted "${kinds[@]}").$why"
+    # How many there are is a part of the task: that comes only when the learner has begun to delete.
+    echo "Nothing unused has been deleted in $where yet.$why"
   else
     echo "Still there in $where, and nobody uses it: $(counted "${kinds[@]}").$why"
   fi
@@ -289,7 +335,7 @@ line "$M_AWAY" "$(unused_left "$AWAY")"
 
 # used_changed <id>: what has happened to this used thing; empty when nothing has.
 used_changed() {
-  local id=$1 label=${LABEL[$1]^} region=""
+  local id=$1 label=${LABEL[$1]^} region="" device=/dev/xvda
   if [ "${KIND[$id]}" = bucket ]; then
     printf '%s\n' "${BUCKETS[@]}" | grep -qxF -- "$id" ||
       echo "$label is gone, and it was in use. Only Reset brings back what was in it."
@@ -305,22 +351,33 @@ used_changed() {
   elif [ "${HOLDER[$id]}" != - ] && [ "${NOW_HOLDER[$id]}" != "${HOLDER[$id]}" ]; then
     case "${KIND[$id]}" in
       address) echo "$label ($id) isn't attached to it any more, so customers don't reach it. Give it back: aws ec2 associate-address$region --allocation-id $id --instance-id ${HOLDER[$id]}" ;;
-      *) echo "$label ($id) isn't attached to it any more, and it needs it. Give it back: aws ec2 attach-volume$region --volume-id $id --instance-id ${HOLDER[$id]} --device ..." ;;
+      *)
+        [[ ${LABEL[$id]} != "the second disk"* ]] || device=/dev/xvdb
+        echo "$label ($id) isn't attached to it any more, and it needs it. Give it back: aws ec2 attach-volume$region --volume-id $id --instance-id ${HOLDER[$id]} --device $device"
+        ;;
     esac
   elif [ "${KIND[$id]}" = server ] && [ "${PRICE[$id]}" != 0 ] && [[ ${NOW_STATE[$id]} == stop* ]]; then
     # The server month-end may run or not: it has work once a month.
-    echo "$label doesn't run any more, and it is in use. Start it again: aws ec2 start-instances$region --instance-ids $id"
+    if [ "${REGION[$id]}" = "$AWAY" ] && [ "$FOUND" = no ]; then
+      echo "$label doesn't run any more, and it is in use. Start it again, in its region, with aws ec2 start-instances."
+    else
+      echo "$label doesn't run any more, and it is in use. Start it again: aws ec2 start-instances$region --instance-ids $id"
+    fi
   fi
 }
 WHY=""
 if ! all_came "$HERE" || ! all_came "$AWAY" || ! came buckets; then
   WHY=$BROKEN
 else
-  # First what is gone for ever, and servers before their disks: that is the order of the notes.
-  for pass in gone changed; do
+  # First what is gone for ever, and servers before their disks: that is the order of the notes. Then what isn't attached any more,
+  # and only then what is stopped: a server doesn't start without its first disk.
+  for pass in gone detached stopped; do
     for id in "${IDS[@]}"; do
       [ -z "$WHY" ] && [ "${USE[$id]}" = used ] || continue
-      if [ "$pass" = gone ] && [ "${KIND[$id]}" != bucket ] && there "$id"; then continue; fi
+      case "$pass" in
+        gone) if [ "${KIND[$id]}" != bucket ] && there "$id"; then continue; fi ;;
+        detached) [ "${KIND[$id]}" != server ] || continue ;;
+      esac
       WHY=$(used_changed "$id")
     done
   done
@@ -359,7 +416,11 @@ else
     [ -n "$why" ] || continue
     if [ -z "$WHY" ]; then WHY=$why; else MORE=$((MORE + 1)); fi
   done < <(printf '%s\n' "${IDS[@]}" "${!NOW_KIND[@]}" | awk '!seen[$0]++' | while read -r id; do if there "$id"; then echo "$id"; fi; done)
-  [ "$MORE" = 0 ] || WHY+=" And there are $MORE more servers or disks whose tag isn't right."
+  case "$MORE" in
+    0) ;;
+    1) WHY+=" And there is one more server or disk whose tag isn't right." ;;
+    *) WHY+=" And there are $MORE more servers or disks whose tag isn't right." ;;
+  esac
 fi
 line "$M_OWNER" "$WHY"
 
@@ -399,7 +460,11 @@ else
       if [ -z "$WHY" ]; then WHY=$why; else MORE=$((MORE + 1)); fi
     done
   done
-  [ "$MORE" = 0 ] || WHY+=" And there is something wrong with the tag of $MORE more."
+  case "$MORE" in
+    0) ;;
+    1) WHY+=" And there is one more bucket whose tag isn't right." ;;
+    *) WHY+=" And there are $MORE more buckets whose tag isn't right." ;;
+  esac
 fi
 line "$M_BUCKET" "$WHY"
 
