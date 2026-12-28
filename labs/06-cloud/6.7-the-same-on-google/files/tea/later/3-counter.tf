@@ -8,7 +8,7 @@ resource "google_cloud_run_v2_service" "counter" {
   template {
     service_account = google_service_account.guest.email
     containers {
-      image = "devlab/hello:1"
+      image = "localhost/devlab/hello:1"
       env {
         name  = "APP_VERSION"
         value = "green-tea"

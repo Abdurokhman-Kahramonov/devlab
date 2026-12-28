@@ -15,7 +15,7 @@ Nodira doesn't think so. "A bucket is a bucket, and a right is a right. We only 
 | `~/shop-google/provider.tf` | The beginning of the code: which cloud, which project, who you are. You don't change it |
 | `~/shop-google/prices.csv` | The price list |
 | `~/shop-google/VERSION` | One word. The app has to say it, so that everybody sees which version runs |
-| `devlab/hello:1` | The image of the app. It listens on port 8080 and reads its version from the environment variable `APP_VERSION` |
+| `localhost/devlab/hello:1` | The image of the app, already in this VM. It listens on port 8080 and reads its version from the environment variable `APP_VERSION` |
 | `~/.google/deployer.json` | The key of `deployer`, the account that OpenTofu uses. It may do everything in this project |
 | The bucket `PROJECT-salaries` | Belongs to somebody else. It is there so that you can see who may read it |
 
@@ -27,10 +27,10 @@ Write the code in `~/shop-google`, and build it with `tofu apply`. `PROJECT` sta
 
 1. A **bucket** `PROJECT-prices` with the file `prices.csv` in it. Nobody from outside may read it.
 2. A **service account** `price-reader`. It may read what is in this bucket, and nothing else: not write there, and not read any other bucket.
-3. A **Cloud Run service** `shop` in the region `europe-west1`. It runs the image `devlab/hello:1` as `price-reader`, and its `APP_VERSION` is the word from the file `VERSION`.
+3. A **Cloud Run service** `shop` in the region `europe-west1`. It runs the image `localhost/devlab/hello:1` as `price-reader`, and its `APP_VERSION` is the word from the file `VERSION`.
 
 Two rules, as in lab 6.5: everything is in this folder, also the state (`terraform.tfstate`), and you use only the provider `google`, without modules from the internet. A variable gets
-its value from a default or from `terraform.tfvars`, not from the command line.
+its value from a default or from `terraform.tfvars`, not from the command line. Name files as they are called in this folder (`"prices.csv"`), not with their whole path: the check works in a copy.
 
 ## Done when
 
@@ -39,9 +39,9 @@ its value from a default or from `terraform.tfvars`, not from the command line.
 - `price-reader` can read `prices.csv`, and it is the file that the lab has given you.
 - `price-reader` can't write into this bucket, and has no role on it that is for more than reading files.
 - `price-reader` can't read other buckets: not `PROJECT-salaries`, and not a new one that the check makes.
-- Nobody else can read the price list: no stranger without a token or with a made-up one, no other service account. And no rule of the bucket is for everybody (`allUsers`, `allAuthenticatedUsers`).
+- Nobody else can read the price list: no stranger without a token or with a made-up one, no other service account. So the bucket has no rule for everybody (`allUsers`, `allAuthenticatedUsers`) or for somebody else than `price-reader` and `deployer`, and nobody else has a role for storage, `roles/editor` or `roles/owner` in the project. (Is the tutorial's `tea-guest` still there with one? Then `tofu destroy` in `~/practice/tea`.)
 - `price-reader` has **no role in the project**, above all not `roles/editor` or `roles/owner`. Its only rule is on the bucket.
-- The service answers at its address: `Hello from go-hello word-… on …`, with the right word.
+- The newest version of the service runs and answers at its address: `Hello from go-hello word-… on …`, with the right word.
 - The service runs as `price-reader`. *As written:* the check reads this, see below.
 
 The check takes well under a minute. It works in a copy of your folder, and only plans there. For its tests it makes an account and a bucket of its own (`devlab-check-…`) and takes them away again.
@@ -65,7 +65,8 @@ curl "$(tofu output -raw url)"                               # with an output "u
 - Cloud Run and buckets are made slowly here, too: OpenTofu looks only every 10 seconds whether something is ready. An `apply` takes about half a minute.
 - **`deletion_protection = false`** belongs in the service here. Otherwise OpenTofu refuses to delete it or to make it anew.
 - **Roles:** the emulator knows Google's own roles for storage (`roles/storage.objectViewer`, `objectCreator`, `objectUser`, `objectAdmin`, `admin`). Any other role, also one that you make yourself, does nothing in a bucket here.
-- An image that isn't in this VM would be downloaded. So watch out for typing errors in `devlab/hello:1`.
+- **The image's name begins with `localhost/`.** With another name, also one from an example on the internet, a stranger's image could be downloaded and run in this VM.
+- **`tofu apply` failed at the service?** Then the newest version doesn't run, and visitors still get the old one, if there is one. `tofu plan` can say `No changes` all the same. The check looks at the newest version.
 - **503 after a restart of this VM?** Then the emulator has lost the service's container. `tofu apply -replace=google_cloud_run_v2_service.NAME` makes a new one.
 - **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Click Reset, or bring it into the state with `tofu import`.
 

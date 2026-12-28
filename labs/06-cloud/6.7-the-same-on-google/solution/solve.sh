@@ -42,7 +42,7 @@ resource "google_cloud_run_v2_service" "shop" {
   template {
     service_account = google_service_account.reader.email
     containers {
-      image = "devlab/hello:1"
+      image = "localhost/devlab/hello:1"
       env {
         name  = "APP_VERSION"
         value = trimspace(file("VERSION"))

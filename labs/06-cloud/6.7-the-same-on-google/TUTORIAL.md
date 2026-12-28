@@ -9,6 +9,8 @@ Press **Run it** to try each command in the terminal. Stay in one terminal: it r
 
 ## The dictionary
 
+On the left the name on AWS, on the right the one on Google Cloud:
+
 | On AWS | On Google Cloud |
 |---|---|
 | Account | **Project** |

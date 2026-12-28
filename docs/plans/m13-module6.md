@@ -140,7 +140,7 @@ machines (2200–2299) and the machines' open ports (30000–30999). With machin
 link in the lesson are needed. The balancers' names (`….elb.localhost.floci.io`) are answered by the public DNS otherwise [review], and not at all offline [spike], so the VM has a small resolver of its own (dnsmasq on a loopback address,
 asked by systemd-resolved, as in 2.3) that says 127.0.0.1 for `localhost.floci.io`: it works offline, and no name leaves the VM [2b]. (`FLOCI_HOSTNAME` is
 no way: with it a new machine didn't work.) The client's address is `http://localhost:4566`, not 127.0.0.1: `aws s3control` puts the account's number in front of the name.
-**The real clouds are never asked:** the same dnsmasq answers all of `googleapis.com` and `amazonaws.com` with 127.0.0.1. `address=` alone answers only questions for IPv4: `AAAA` got "refused" and could go out, so `local=/<domain>/` stands there too, and the self-test asks for both.
+**The real clouds are never asked:** the same dnsmasq answers all of `googleapis.com`, `pkg.dev` (Google's images) and `amazonaws.com` with 127.0.0.1. The metadata address 169.254.169.254 has no name; `AWS_EC2_METADATA_DISABLED` and `GCE_METADATA_HOST=127.0.0.1:1` keep the providers away from it (Google's Go library has no `NO_GCE_CHECK` [source]). `address=` alone answers only questions for IPv4: `AAAA` got "refused" and could go out, so `local=/<domain>/` stands there too, and the self-test asks for both.
 It starts after the downloads of the first boot and is never opened again. Of all downloads only the AWS CLI has such a name; a repair looks up that one name at the network's own resolver and gives it to `curl` (`resolve`), still pinned by SHA-256.
 Docker Hub, `mirror.gcr.io` and GitHub work with the names closed [2b]. A container on Docker's *default* bridge asks Docker's copy of the outer DNS server; the emulators and machines are on a network of their own, where the VM's resolver is asked.
 **What may run and listen** [review]:
@@ -334,7 +334,7 @@ Helpers in `cloud.sh` (signatures only):
 devlab_cloud_provision                       # cloud-init: everything into `clean`
 devlab_cloud_start [setting=value ...]       # an empty Floci with this lab's settings; waits until it answers
 devlab_gcp_start <project> [setting=value ...]   # an empty floci-gcp, with the owner deployer@<project>
-devlab_cloud_reset                           # nothing runs, no data, no ~/.aws
+devlab_cloud_reset                           # nothing runs, no data, no ~/.aws, no ~/.google
 devlab_cloud_root <aws arguments>            # as the account's root, for setups and checks
 devlab_cloud_login <profile> <expected ARN>  # reads the learner's keys and compares get-caller-identity; why not: $DEVLAB_CLOUD_WHY
 devlab_cloud_session <name> <expected ARN> <key id> <secret> [token]   # the same with other keys, e.g. a role's
@@ -539,10 +539,15 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Nine lines.** More than the plan's sentence: all parts are in the state (an empty plan says nothing about things made by hand), and the service runs as `price-reader` ("as written"). `price-reader` may have *no* role in the project, not only no `editor` or `owner`.
      - **Tried and read.** Refusals are tried, and count only when `price-reader` can read. The bucket's rules are read as well: a role that the emulator doesn't know (`legacyBucketWriter`) or `allUsers` with such a role has no effect here, but on the real Google Cloud.
      - **The control** is an account and a bucket of the check's own: it must get 200 for reading and 403 for writing, a stranger and a made-up token must be refused. Otherwise the four lines about the bucket say "the test itself didn't work".
-     - **The learner's code can't leave the VM:** as in 6.5 it runs as `learner` in a scope with limits, and here the scope may also only talk to the loopback and the emulator's network (`IPAddressDeny=any`). If that works, 6.5 could have it, too.
-     - **Cloud Run after a restart** [source]: Docker doesn't start its containers again, and a request that comes before they run makes the emulator forget them (503 for ever, with an empty plan). So setup installs a small service, `devlab-gcp-back`, that starts them with Docker, and the check waits up to
-       10 s for it. If it still happens, the check and the README name `tofu apply -replace=…`.
-     - **Accepted gaps:** `ignore_changes` in the learner's code hides differences; another account that got a rule by hand isn't noticed; ACLs on single files aren't read.
+     - **The learner's code** runs as in 6.5 (`devlab_cloud_code`), and here its scope may also only talk to the loopback and the emulator's network (`IPAddressDeny=any`). That stops direct connections of tofu and its providers: a module from the internet, a wrong endpoint. It is no wall against code that wants
+       out: `learner` may use docker and sudo, and DNS questions go on to the network. If it works, 6.5 could have it, too.
+     - **Cloud Run after a restart** [source]: Docker doesn't start its containers again, and a visit that comes before they run makes the emulator forget them (503 for ever, with an empty plan). So `devlab_gcp_start` installs a small service, `devlab-gcp-back`, that starts them with Docker, and the check waits up to
+       30 s for it; if they don't come, it visits nobody and says so. A 503 that happens all the same: the check and the README name `tofu apply -replace=…`.
+     - **Nobody else:** the tutorial leads to an account (`tea-guest`) with a storage role in the project, and with a state of its own, so the plan of the task stays empty. So every other member with a role on the bucket, or with `storage.*`, `editor` or `owner` in the project, fails with its name.
+     - **The newest version has to run** [source]: after a typing error in the image the old version goes on answering, and the plan can be empty. The check compares `latestCreatedRevision` with `latestReadyRevision`.
+     - **The image is called `localhost/devlab/hello:1`** (a second tag, made by setup). `devlab/hello:1` alone is a name on Docker Hub that anybody could own; a wrong tag would bring his image. With another name that is still possible, and the README warns.
+     - **Longest possible check:** 125 s until the cloud answers, 15 s for the lock and the cleaning, 115 s for OpenTofu, 190 s for 38 requests that each take almost 5 s, 57 s for Cloud Run: about 505 s of 600. When the emulator hangs, about 345 s, because three requests without an answer end the waiting.
+     - **Accepted gaps:** `ignore_changes` in the learner's code hides differences; ACLs on single files aren't read; a role of one's own in the project isn't looked into, when another account has it.
      - **Lint:** the lab requires 6.5, so it has to be merged after it.
 10. **Lab 6.8.**
 11. **Prepare v0.9.0** (release-engineer; security-reviewer: everything since v0.8.0): newest Floci with (a), (e), (g), (k) repeated; notes; README; 6.2 and 6.5 by
