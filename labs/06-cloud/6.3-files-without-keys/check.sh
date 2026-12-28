@@ -165,6 +165,8 @@ policy_back() {
   [ -f "$STATE/policy-before" ] || return 0
   if ! now=$(devlab_cloud_root s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text 2>"$DIR/back-error"); then
     [ "$(error_of back)" = NoSuchBucketPolicy ] || return 1
+  elif [ -z "$now" ]; then
+    return 1 # no answer; the learner's policy stays in its file for the next check
   fi
   if [[ $now == *"$BUCKET/devlab-check-none"* ]]; then
     if [ -s "$STATE/policy-before" ]; then
@@ -672,7 +674,7 @@ else
   wait_for role
   TRUST=$(of role '
     def list: if type == "array" then . else [.] end;
-    def assume: ascii_downcase | test("^[a-z:*?]+$") and (gsub("[*]"; ".*") | gsub("[?]"; ".") | . as $name | "sts:assumerole" | test("^" + $name + "$"));
+    def assume: ascii_downcase | test("^[a-z:*?]+$") and (gsub("[*]+"; ".*") | gsub("[?]"; ".") | . as $name | "sts:assumerole" | test("^" + $name + "$"));
     [.Role.AssumeRolePolicyDocument.Statement | list | .[] | select(.Effect == "Allow")] as $allow
     | ([$allow[] | select(any(.Action // "" | list | .[]; assume)) | .Principal
         | if type == "object" then .Service // [] | list | .[] else empty end] | any(. == "ec2.amazonaws.com")) as $servers
@@ -707,17 +709,18 @@ has_secret() {
   grep -qiE "secret_?access_?key[\"' ]*[:=][\"' ]*(test([^a-z0-9]|\$)|[a-z0-9/+]{16})|(^|[^a-z0-9])test:test([^a-z0-9]|\$)" <<<"$text" ||
     grep -qE '(^|[^A-Z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Z0-9]|$)' <<<"$text"
 }
-# look [known]: stdin is user data as AWS gives it, base64. 0: a key is in it, 1: none, 2: nobody can say.
+# look [known]: stdin is user data as AWS gives it, base64. 0: a key is in it, 1: none, 2: nobody can say. AWS takes 16 KB; what is
+# more than 100 KB unpacked would take bash too long.
 # The emulator and cloud-init unpack what is packed again (gzip, base64), so this does it too, layer by layer, as in 6.2. What a
 # script puts together by itself, or gets from somewhere else, isn't seen here.
 look() {
   local data=$DIR/layer text
-  head -c 1000001 >"$data"
+  head -c 100001 >"$data"
   for _ in 1 2 3 4 5 6 7; do
-    [ "$(stat -c %s "$data")" -le 1000000 ] || return 2
+    [ "$(stat -c %s "$data")" -le 100000 ] || return 2
     ! tr -d '\0' <"$data" | has_secret "${1:-}" || return 0
     if [ "$(head -c 2 "$data" | od -An -tx1 | tr -d ' ')" = 1f8b ]; then
-      gzip -dc <"$data" 2>/dev/null | head -c 1000001 >"$data.next"
+      gzip -dc <"$data" 2>/dev/null | head -c 100001 >"$data.next"
     else
       text=$(tr -d ' \t\r\n\0' <"$data")
       # Base64 without its padding is taken as well.
