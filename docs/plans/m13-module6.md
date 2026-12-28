@@ -297,7 +297,7 @@ recommends the other form [web]; the README says why it is so here.) The target 
 |---|---|---|---|
 | 6.1 | **about 75 measured** (69 to 80 for a right solution, up to 91 for a wrong one; each call of `aws` takes about a second), also just after the learner used a code; 83 to 96 when it first cleans up after a killed check | 6.5 | 170 |
 | 6.2 | **about 25 measured** (18 to 31 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
-| 6.3 | 60 | 6.7 | 45 |
+| 6.3 | **about 40 measured** (34 to 43 for a right solution, up to 58 for a wrong one) | 6.7 | 45 |
 | 6.4 | 120 | 6.8 | 160 |
 
 Auto Scaling looks every 10 s, and health checks run every 5 s at the fastest [web], so a new machine should serve after about 30 s; the limit is 90. Measured: 17 to 19 s, 22 s at most for the first two. Other parts [spike]: a machine answers 3 s after its start; database 4 s, snapshot 1.5 s,
@@ -425,7 +425,11 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Not seen by the check:** whether `web-1` really came from the template. AWS tags such a machine with `aws:ec2launchtemplate:id`, Floci doesn't. So the check starts one from the template itself. Its disk has the tag `devlab-check`, too: with `DeleteOnTermination: false` in the template it stays behind, and is taken back by its tag.
      - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word.
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
-   Draft (2026-12-27), written without a VM: nothing below has run yet. Decided in the draft, for review:
+   Results (2026-12-28 and 29, amd64): setup about 25 s, `solve.sh` 13 s.
+     - **The series:** 81 of 81 wrong solutions fail with their own reasons, 24 of 24 right ones pass; killed at 3, 15 and 30 s, and between the public policy and the way back, the next check passes, leaves nothing, and the learner's own policy is back; no key and no signature of the link in `ps`, the journal or the output; when AWS doesn't answer (18 places, 2 ways) no line that depends on it passes; Floci or Docker stopped: the reason says so, and the solved lab passes afterwards.
+     - **Found by it:** an empty answer to the role's question for the bucket's policy was taken as "the role may read it", and blamed the learner. An empty answer now says nothing.
+     - **A "Deny" for everybody on deleting versions** keeps the check from cleaning up: that check still passes, with an INFO, and the next one names the "Deny".
+   Decided, for the owner's review:
      - **No server runs at the start.** The price page is switched off in the evening and started from the template `price-page` every morning. So only the template counts, and no old server with the old key is left to explain. Setup starts one server itself, to prove that the page works with the old key, and removes it.
      - **The page is 20 lines of bash** (`socat`, one process per visitor) in the user data. With the key it uses `curl --aws-sigv4`, with the role `s3get` from the image.
      - **A page without a role proves nothing:** Floci gives such a server the root's keys. The line about the page is left out then, and the lab can't pass.
