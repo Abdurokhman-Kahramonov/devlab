@@ -505,7 +505,8 @@ else
   LIST=$(cut -d'|' -f1 "$STATE/friday-orders" 2>/dev/null | paste -sd,)
   if [[ ! $LIST =~ ^[0-9]+,[0-9]+,[0-9]+$ ]]; then
     WHY="The check's notes about Friday are gone. Click Reset."
-  elif ! sql "$(db_orders "id in ($LIST)")" >"$DIR/orders" 2>"$DIR/orders-error"; then
+  # Without the check's own order: in a database made from the snapshot it can have the number of one of Friday's.
+  elif ! sql "$(db_orders "id in ($LIST) and product_id::text is distinct from '$PRODUCT'")" >"$DIR/orders" 2>"$DIR/orders-error"; then
     WHY=$BROKEN
     if grep -q 'lock timeout' "$DIR/orders-error"; then WHY=$LOCKED; fi
     if grep -q 'does not exist' "$DIR/orders-error"; then WHY="The table orders in $DB is gone, or it isn't the shop's any more."; fi
