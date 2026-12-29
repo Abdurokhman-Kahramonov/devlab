@@ -4,9 +4,9 @@
 #      added by hand to the role or to the bucket, so these are compared with the code.
 #   2. The state says which load balancer, which Auto Scaling group and which security groups are meant. Then the check is a visitor of the
 #      page, and takes one server away: whoever has repaired only the servers that run has repaired nothing.
-#   3. With the role of a server it tries what the role has to do, and what it must not be able to do. Then it is a stranger at the bucket,
-#      and somebody with the key from the chat. "Refused" counts only when the emulator proves at that time that it refuses at all
-#      (devlab_cloud_enforced, D86).
+#   3. With the role of a server it tries what the role has to do, and what it must not be able to do. It can't try everything, so it reads the
+#      role's policies, too. Then it is a stranger at the bucket, and somebody with the key from the chat. "Refused" counts only when the
+#      emulator proves at that time that it refuses at all (devlab_cloud_enforced, D86).
 # What it changes of the learner's: the one server (the group starts a new one, also when the check is killed meanwhile), and with the role
 # it tries to write the settings file with exactly the text that it has just read there.
 # Its own things are called devlab-check-..., and `cleanup` takes them away, also what a killed check has left.
@@ -45,8 +45,8 @@ DENIED="The bucket's policy refuses even the root of the account, with which the
 
 # --- Asking ---
 
-# room <seconds>: is there so much time left? Each part asks for its longest time: its own waiting, and one question of `aws` that hangs (65 s),
-# because after that one it stops. The rest up to 600 is for cleaning up.
+# room <seconds>: is there so much time left? Each part asks for its longest time: its own waiting, and the questions of `aws` that can hang (65 s
+# each) before it stops: one, or two for the servers and for the role. The rest up to 600 is for the last lines and for cleaning up.
 room() { [ $(($(devlab_cloud_uptime) - BEGIN + $1)) -le 490 ]; }
 # go <command...>: in the background.
 go() { "$@" 9>&- & }
@@ -57,6 +57,7 @@ ask() {
   local file=$DIR/$1
   shift
   (
+    exec 9>&-
     ulimit -f 10240
     devlab_cloud_root "$@" --output json >"$file" 2>"$file-error"
   ) && [ -s "$file" ]
@@ -67,11 +68,15 @@ came() {
   local file
   for file in "$@"; do [ "$(cat "$DIR/$file-rc" 2>/dev/null)" = 0 ] || return 1; done
 }
+# alive: devlab_cloud_line asks this before it gives a reason. It can take 5 s.
+alive() { (exec 9>&-; devlab_cloud_services_ok); }
+# shellcheck disable=SC2034 # devlab_cloud_line reads it
+DEVLAB_CLOUD_ALIVE=alive
 # error_of <file>: AWS's code for the error of this answer; empty when there is none.
 error_of() { devlab_cloud_error "$DIR/$1-error" 2>/dev/null; }
 
-# code <file> <seconds> <command...>: in the copy, as `learner`, with these limits and settings (devlab_cloud_code). As in 6.7 it talks only to
-# this VM and to the emulator's network.
+# code <file> <seconds> <command...>: in the copy, as `learner`, with these limits and settings (devlab_cloud_code). As in 6.5 and 6.7 the limits
+# stop direct connections out of this VM; that is no wall against code that wants out.
 # shellcheck disable=SC2034 # devlab_cloud_code gets their names
 LIMITS=(MemoryMax=1500M MemorySwapMax=0 IPAddressDeny=any IPAddressAllow=localhost "IPAddressAllow=$DEVLAB_CLOUD_SUBNET")
 # shellcheck disable=SC2034
@@ -88,9 +93,10 @@ def machines: [of("aws_autoscaling_group")[].name] as $names
   | [$machines[0].Reservations[].Instances[] | select((.InstanceId | IN($ids[])) and .State.Name == "running")];
 def list: if type == "array" then . else [] end;
 def rules($ids): [$groups[0].SecurityGroups[] | select(.GroupId | IN($ids[])) | .GroupName as $group | (.IpPermissions | list)[] as $rule
+  | ($rule.IpProtocol | tostring | ascii_downcase) as $protocol
   | ($rule | (.UserIdGroupPairs | list | map(.GroupId)) + (.IpRanges | list | map(.CidrIp)) + (.Ipv6Ranges | list | map(.CidrIpv6))
       + (.PrefixListIds | list | map(.PrefixListId)))[] as $source
-  | {$group, $source, all: ($rule.IpProtocol == "-1"), protocol: $rule.IpProtocol, from: $rule.FromPort, to: $rule.ToPort}];
+  | {$group, $source, all: ($protocol == "-1"), $protocol, from: $rule.FromPort, to: $rule.ToPort}];
 def opens($port): .all or ((.protocol | IN("tcp", "6")) and .from <= $port and .to >= $port);
 def names: $groups[0].SecurityGroups | map({(.GroupId): .GroupName}) | add;
 def words($names): (if .all then "every port" else "\(.protocol) \([.from, .to] | unique | map(tostring) | join("-"))" end)
@@ -105,8 +111,9 @@ names as $names | of("aws_security_group") as $mine
   elif ($ids | length) == 0 or any($ids[]; $names[.] == null) then error("a group is missing")
   else [rules($ids)[] | select(opens(22) and .source != $office)] | if length == 0 then "good" else "open " + (.[0] | words($names)) end end
 '
-# For the ports of the target groups that the Auto Scaling groups use: "good"; "none": there is no target group; "closed <port>": a server whose
-# groups together let no group of the load balancer in; or "open <port> <rule>": the first one that lets a stranger in. The office is none.
+# For the ports of the target groups that the Auto Scaling groups use: "good"; "none": there is no target group; "open <port> <rule>": the first
+# rule that lets a stranger in (the office is none); or, when there is none, "closed <port>": a server whose groups together don't let the load
+# balancer in. A rule for a whole network lets it in, so it is "open", and not "closed".
 DOOR_PROGRAM='
 names as $names
 | [of("aws_lb")[].security_groups | list | .[]] as $front
@@ -117,9 +124,9 @@ names as $names
 | [machines[] | [.SecurityGroups[].GroupId]] as $servers
 | if ($servers | length) == 0 or any($servers[][]; $names[.] == null) or any($ports[]; type != "number") then error("something is missing")
   elif ($ports | length) == 0 then "none"
-  else [$ports[] as $port | $servers[] | [rules(.)[] | select(opens($port))] as $open
-      | (if any($open[]; .source | IN($front[])) then empty else "closed \($port)" end),
-        ($open[] | select(.source | IN($front[], $office) | not) | "open \($port) " + words($names))]
+  else [$ports[] as $port | $servers[] | {$port, rules: [rules(.)[] | select(opens($port))]}] as $doors
+    | [$doors[] | .port as $port | .rules[] | select(.source | IN($front[], $office) | not) | "open \($port) " + words($names)]
+      + [$doors[] | select(any(.rules[]; .source | IN($front[])) | not) | "closed \(.port)"]
     | if length == 0 then "good" else .[0] end end
 '
 # What belongs to the role $role and to the bucket, and is not in the code: "good" or a list. The state alone isn't enough: OpenTofu also writes
@@ -146,12 +153,32 @@ called("aws_iam_role"; $role) as $roles | called("aws_s3_bucket"; $bucket) as $b
       else "the policy of the bucket \($bucket)" end)
   ] | if length == 0 then "good" else join("; ") end
 '
+# What the role $role may do, as its policies say, after KNOWN_PROGRAM has found all of them in the code: "good", or what is more than reading. One
+# right can be tried only with a call of its own, and AWS has thousands. Reading is every s3:Get... on the files of the shop window, at their new or
+# their old place. GetObject on the bucket itself is often written beside it, and it gives nothing. A condition only takes something away.
+ALLOWS_PROGRAM='
+def many: if type == "array" then .[] else . end;
+def reads($action; $resource): ($action | ascii_downcase) as $a | "arn:aws:s3:::\($bucket)" as $arn
+  | (($a | test("^s3:(get|headobject$)")) and ($resource | startswith($arn + "/shop-window")))
+    or (($a | test("^s3:(get|head)object")) and $resource == $arn);
+[ ($inline[0].PolicyNames[] as $name | {$name, text: ([(of("aws_iam_role_policy")[] | select(.role == $role and .name == $name)),
+      (of("aws_iam_role")[] | select(.name == $role) | .inline_policy | list | .[] | select(.name == $name))][0].policy)}),
+  ($attached[0].AttachedPolicies[] | .PolicyArn as $arn
+    | {name: .PolicyName, aws: ($arn | startswith("arn:aws:iam::aws:")), text: ([of("aws_iam_policy")[] | select(.arn == $arn)][0].policy)})
+  | .name as $name
+  | if .aws then "all that AWS has written into its policy \($name)"
+    else (.text | fromjson | .Statement // error("no statement") | many | select(.Effect == "Allow"))
+      | if has("NotAction") or has("NotResource") then "all but a few things"
+        else (.Resource | many) as $resource | (.Action | many) as $action | select(reads($action; $resource) | not) | "\($action) on \($resource)" end
+      | "\(.) (in the policy \($name))" end
+] | if length == 0 then "good" else .[:3] | join("; ") end
+'
 facts() {
   local program=$1 file
   local -a files=()
   shift
   for file in state asgs machines groups "$@"; do files+=(--slurpfile "$file" "$DIR/$file"); done
-  jq -n -r --arg office "$OFFICE" --arg bucket "$BUCKET" --arg role "${ROLE:-}" --arg profile "${PROFILE:-}" --arg policy "${POLICY:-}" \
+  timeout 20 jq -n -r --arg office "$OFFICE" --arg bucket "$BUCKET" --arg role "${ROLE:-}" --arg profile "${PROFILE:-}" --arg policy "${POLICY:-}" \
     "${files[@]}" "$FACTS $program" 2>/dev/null
 }
 
@@ -167,7 +194,7 @@ look() {
 # settled: every Auto Scaling group has the servers it wants, and they run. After a restart of the VM, or just after a change, that takes a moment.
 settled() {
   ask asgs autoscaling describe-auto-scaling-groups
-  came asgs && devlab_cloud_machines_ok 0 &&
+  came asgs && (exec 9>&-; devlab_cloud_machines_ok 0) &&
     jq -e 'all(.AutoScalingGroups[]; (.Instances | length) == .DesiredCapacity and all(.Instances[]; .LifecycleState == "InService"))' "$DIR/asgs"
 }
 
@@ -204,7 +231,7 @@ round() {
     host=$(exec 9>&-; devlab_cloud_from "$id" hostname 5 2>/dev/null | head -c 200 | devlab_cloud_plain 100)
     [[ $host =~ ^[A-Za-z0-9._-]+$ ]] || return 1
     echo "$host $id" >>"$DIR/hosts"
-  done < <(facts 'machines[].InstanceId' | head -n 8)
+  done < <(facts 'machines[].InstanceId')
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $FOUND $HOST" >>"$DIR/answers"; done
 }
@@ -264,6 +291,19 @@ old_why() {
     403 | AccessDenied) echo "$DENIED" ;;
     *) echo "$DEVLAB_CLOUD_BROKEN" ;;
   esac
+}
+# text_why: does the text stand in the user data of a launch template, packed or not? Then the page doesn't get it from the settings. A line that is
+# only a comment doesn't count. The text itself is never printed here: it would be the answer.
+text_why() {
+  local list line
+  list=$(facts 'of("aws_launch_template")[].user_data | strings | gsub("\\s"; "")') || { echo "$DEVLAB_CLOUD_BROKEN"; return; }
+  while read -r line; do
+    base64 -d <<<"$line" 2>/dev/null | head -c 100000 >"$DIR/data"
+    if { cat "$DIR/data"; echo; gzip -dc <"$DIR/data" | head -c 1000000; } 2>/dev/null | grep -av '^[[:space:]]*#' | grep -aqF -- "$TEXT"; then
+      echo "The page is right today, but its text is written into the user data of the launch template. Then Karim's next change in the settings never gets to the page. A server has to read the text from s3://$BUCKET/$SETTINGS when it starts."
+      return
+    fi
+  done <<<"$list"
 }
 
 # --- The role ---
@@ -330,7 +370,8 @@ keys() {
   read -r KEY_ID KEY_SECRET KEY_TOKEN < <(exec 9>&-; devlab_cloud_from "$1" "${KEYS_SCRIPT/ROLE/$ROLE}" 15 2>/dev/null | head -c 4000 | tr -d '\0')
   [ -n "$KEY_TOKEN" ]
 }
-# role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows.
+# role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows. A name may begin with "-", so `aws` gets it with
+# a "=" before it.
 role_of() {
   local name='^[A-Za-z0-9_+=,.@-]+$'
   ROLE=""
@@ -338,7 +379,7 @@ role_of() {
   PROFILE=${PROFILE##*/}
   if [ "$PROFILE" = none ]; then ROLE=none; fi
   if [ "$PROFILE" = none ] || [[ ! $PROFILE =~ $name ]]; then return; fi
-  ask profile iam get-instance-profile --instance-profile-name "$PROFILE"
+  ask profile iam get-instance-profile --instance-profile-name="$PROFILE"
   came profile || return
   ROLE=$(jq -r '.InstanceProfile.Roles[0].RoleName // "none"' "$DIR/profile" 2>/dev/null)
   [[ $ROLE =~ $name ]] || ROLE=""
@@ -385,10 +426,10 @@ role_why() {
 
 # known_why: what of the role (after role_of) and of the bucket isn't in the code; nothing when all of it is.
 known_why() {
-  local answer
-  ask inline iam list-role-policies --role-name "$ROLE"
+  local answer by_hand=""
+  ask inline iam list-role-policies --role-name="$ROLE"
   came inline || { echo "$DEVLAB_CLOUD_BROKEN"; return; }
-  ask attached iam list-attached-role-policies --role-name "$ROLE"
+  ask attached iam list-attached-role-policies --role-name="$ROLE"
   came attached || { echo "$DEVLAB_CLOUD_BROKEN"; return; }
   # `aside` has asked for the bucket's policy. One that refuses even the root is a policy, too.
   case "$(error_of status)" in
@@ -403,7 +444,28 @@ known_why() {
   case "$answer" in
     good) ;;
     "") echo "$DEVLAB_CLOUD_BROKEN" ;;
-    *) echo "This isn't in the code of ~/shop-window: $answer. Somebody has made it by hand, and tofu plan doesn't show such a thing. Whoever builds the shop window again from the code won't have it. If it is needed, write it into the code and apply. If not, delete it (aws iam delete-role-policy, aws iam detach-role-policy, aws s3api delete-bucket-policy)." ;;
+    *)
+      # What AWS has already, tofu apply can't make: "already exists". So first it has to go, and here is how.
+      if [[ $answer == *" in the role "* ]]; then by_hand+=", aws iam delete-role-policy"; fi
+      if [[ $answer == *", attached to the role "* || $answer == *"the text of the policy "* ]]; then
+        by_hand+=", aws iam detach-role-policy and then aws iam delete-policy"
+      fi
+      if [[ $answer == *"the policy of the bucket "* ]]; then by_hand+=", aws s3api delete-bucket-policy"; fi
+      if [[ "; $answer" == *"; the instance profile "* || "; $answer" == *"; the role "* ]]; then
+        by_hand+=", aws iam remove-role-from-instance-profile and then aws iam delete-instance-profile and aws iam delete-role, after the role's policies"
+      fi
+      echo "This isn't in the code of ~/shop-window: $answer. Somebody has made it by hand, and tofu plan doesn't show such a thing. Whoever builds the shop window again from the code won't have it. First delete it by hand (${by_hand#, }). If it is needed, then write it into the code, and tofu apply makes it again. Without the deleting, tofu apply can say \"already exists\". The other way is to keep it: write it into the code, and take it over with tofu import before you apply."
+      ;;
+  esac
+}
+# allows_why: what the role may do besides reading, as its policies say (after known_why, when it has found nothing); nothing when all is well.
+allows_why() {
+  local answer
+  answer=$(facts "$ALLOWS_PROGRAM" inline attached | devlab_cloud_plain)
+  case "$answer" in
+    good) ;;
+    "") echo "$DEVLAB_CLOUD_BROKEN" ;;
+    *) echo "The role $ROLE can read the settings, but its policies allow more (as written): $answer. The page only reads its own settings. If somebody gets into a server, he can do all that its role can do." ;;
   esac
 }
 
@@ -417,7 +479,7 @@ door_why() {
     good) ;;
     none) echo "There is no target group in the state of ~/shop-window. Which one does the load balancer use? It has to be in the code." ;;
     closed\ *) echo "The target group sends the visitors to port $port of the servers, but the servers' security group doesn't let the load balancer in there. This emulator doesn't look at that. On the real AWS every visitor would get a 504. The rule needs this port, and the group of the load balancer as its source." ;;
-    open\ *) echo "Port $port of the servers is open for others, too: ${1#open "$port" }. On the real AWS they would get past the load balancer. Only the group of the load balancer needs this port. Is this rule in your code? If not, somebody has made it by hand: delete it." ;;
+    open\ *) echo "Port $port of the servers is open for others, too: ${1#open "$port" }. On the real AWS they would get past the load balancer. Only the load balancer needs this port, so the source of the rule has to be its group, and not a range of addresses. Is this rule in your code? If not, somebody has made it by hand: delete it." ;;
     *) echo "$DEVLAB_CLOUD_BROKEN" ;;
   esac
 }
@@ -437,6 +499,7 @@ ssh_why() {
 files_back() {
   local list version key rc=0
   if ! (
+    exec 9>&-
     ulimit -f 10240
     devlab_cloud_root s3api list-object-versions --bucket "$BUCKET" --output json >"$DIR/files" 2>"$DIR/files-error"
   ); then
@@ -535,7 +598,7 @@ else
     *) WHY="tofu plan doesn't work in the copy. $(devlab_cloud_code_errors "$DIR/plan")" ;;
   esac
   if [ -n "$CONFIG" ]; then code config 15 tofu show -json devlab-check.plan; fi
-  if code state 15 tofu show -json && jq -e .format_version "$DIR/state" >/dev/null 2>&1; then STATE=yes; fi
+  if code state 15 tofu show -json && timeout 20 jq -e .format_version "$DIR/state" >/dev/null 2>&1; then STATE=yes; fi
 fi
 devlab_cloud_line "$M_PLAN" "$WHY"
 
@@ -572,7 +635,7 @@ after_loss() {
 }
 
 servers() {
-  local count until why server ssh serving=""
+  local count many until why known later server ssh serving=""
   # 45 s of waiting, and a question that hangs at its end, and another one in `look`.
   if ! room 175; then
     devlab_cloud_later "the page, the servers, their security groups and their role. $SLOW"
@@ -587,13 +650,16 @@ servers() {
   fi
 
   count=$(facts 'of("aws_lb") | length')
+  many=$(facts 'machines | length')
   NAME=$(facts 'of("aws_lb")[0].dns_name // empty')
   if [ "$count" = 0 ]; then
     devlab_cloud_line "$M_PAGE" "There is no load balancer in the state of ~/shop-window any more. The one from the beginning has to be repaired, not replaced by hand."
   elif [[ $count =~ ^[0-9]+$ ]] && [ "$count" -gt 1 ]; then
     devlab_cloud_line "$M_PAGE" "There are $count load balancers in the state of ~/shop-window. Which one is for the visitors? One is enough."
-  elif [ "$count" != 1 ] || [[ ! $NAME =~ $LB_NAME ]]; then
+  elif [ "$count" != 1 ] || [[ ! $NAME =~ $LB_NAME || ! $many =~ ^[0-9]+$ ]]; then
     devlab_cloud_line "$M_PAGE" "$DEVLAB_CLOUD_BROKEN"
+  elif [ "$many" -gt 20 ]; then # each one is asked for its name, and that takes time
+    devlab_cloud_line "$M_PAGE" "Your Auto Scaling group has $many servers. The check can ask 20 at most, and two are enough for this page: desired_capacity."
   elif ! room 160; then # 30 s, a last round of 65 at most, and 60 for `aside`
     devlab_cloud_later "the page. $SLOW"
   else
@@ -607,6 +673,7 @@ servers() {
       serving=yes
       devlab_cloud_until 60 test -s "$DIR/old-rc"
       why=$(old_why)
+      [ -n "$why" ] || why=$(text_why)
     fi
     devlab_cloud_line "$M_PAGE" "$why"
   fi
@@ -622,17 +689,25 @@ servers() {
     devlab_cloud_line "$M_ROLE" "$DEVLAB_CLOUD_BROKEN"
   else
     role_of "$server"
-    devlab_cloud_line "$M_ROLE" "$(exec 9>&-; role_why "$server")"
+    why=$(exec 9>&-; role_why "$server") known="" later=""
     if [ "$ROLE" = none ]; then
-      devlab_cloud_later "whether all policies are in the code. The servers have no role."
+      later="The servers have no role."
     elif [ -z "$CONFIG" ]; then
-      devlab_cloud_later "whether all policies are in the code. First tofu plan has to work."
+      later="First tofu plan has to work."
     elif ! room 70; then
-      devlab_cloud_later "whether all policies are in the code. $SLOW"
+      later=$SLOW
     elif [ -z "$ROLE" ]; then
-      devlab_cloud_line "$M_KNOWN" "$DEVLAB_CLOUD_BROKEN"
+      known=$DEVLAB_CLOUD_BROKEN
     else
-      devlab_cloud_line "$M_KNOWN" "$(exec 9>&-; known_why)"
+      known=$(exec 9>&-; known_why)
+      # Only when all of them are in the code, the state has their texts.
+      [ -n "$why$known" ] || why=$(allows_why)
+    fi
+    devlab_cloud_line "$M_ROLE" "$why"
+    if [ -n "$later" ]; then
+      devlab_cloud_later "whether all policies are in the code. $later"
+    else
+      devlab_cloud_line "$M_KNOWN" "$known"
     fi
   fi
 
@@ -720,7 +795,7 @@ devlab_cloud_line "$M_KEY" "$WHY"
 # --- The note ---
 
 # Read as `learner`: it could be a link to anywhere.
-NOTE_LINES=$(devlab_cloud_learner bash -c 'test -f ~/postmortem.md && test -s ~/postmortem.md && grep -c "" ~/postmortem.md' | tr -cd 0-9 | cut -c 1-6)
+NOTE_LINES=$(exec 9>&-; devlab_cloud_learner bash -c 'test -f ~/postmortem.md && test -s ~/postmortem.md && grep -c "" ~/postmortem.md' | tr -cd 0-9 | cut -c 1-6)
 if [ -n "$NOTE_LINES" ]; then
   info "postmortem found: ~/postmortem.md, $NOTE_LINES line(s). Not checked; it's for the team."
 else

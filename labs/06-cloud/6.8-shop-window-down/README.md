@@ -41,10 +41,12 @@ Leave alone what isn't broken: don't delete the bucket or the state, and don't b
 - In a copy of `~/shop-window`, `tofu plan` says `No changes`.
 - Every policy of the servers' role and of the bucket `acme-settings` is in the code, and so are the role and its instance profile. The check compares them, because `tofu plan` doesn't show a policy that somebody has added by hand.
 - The load balancer answers every visitor with the text from the settings: twelve requests in a row, from servers of your Auto Scaling group. The settings are only at their new place, with no copy at the old one.
+  The servers get the text from there when they start: it isn't written into their user data.
 - The check takes one server away. The new one answers with the same text within 90 seconds.
 - SSH (port 22) to the servers is open only for the office's address, the one in `network.tf`, or for nobody. *As written:* the check reads this, see below.
 - The servers' security group lets the security group of the load balancer in on the port to which the target group sends. Nobody else may use this port, only the office if you like. *As written*, too.
-- The role of the servers can read the settings of the shop window, and nothing else in the bucket. It can't write, delete or list anything there, and it can't look into IAM or EC2.
+- The role of the servers can read the settings of the shop window, and nothing else in the bucket. It can't write, delete or list anything there, and it can't look into IAM or EC2. The check tries this. It can't try
+  everything, so it also reads the role's policies, *as written*: they allow reading these settings, and no other action.
 - Nobody without a key gets anything out of the bucket `acme-settings`, and it has no public policy.
 - The key that went round that evening is refused, and its user has no active key any more, also no new one.
 - The postmortem isn't checked, but the check reminds you if it is missing.
@@ -60,7 +62,10 @@ nothing gets lost when your role allows it. Don't let `tofu apply` run at the sa
 - **The same rules as in lab 6.5:** the state stays in the folder, you use only the provider `aws`, and a variable gets its value from a default or from `terraform.tfvars`.
 - **Why do the security groups have their rules inside** (`ingress` and `egress` blocks), although the page of the provider recommends resources of their own? With the blocks, the code says "these rules and no
   others", and `tofu plan` also shows a rule that somebody has added by hand. With resources of their own it wouldn't say a word.
-- **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Click Reset.
+- **`already exists`?** `tofu apply` wants to make something that is in the cloud already, but not in the state. Who made it?
+  - **You, by hand** (a policy, a role, an instance profile): nothing is lost. Either delete it by hand and apply again, for example `aws iam detach-role-policy` and then `aws iam delete-policy` for a policy that
+    is attached to a role. Or keep it, and tell OpenTofu that it belongs to your code: `tofu import aws_iam_policy.NAME ARN`, and `tofu import aws_iam_role.NAME ROLE` for a role. Then apply.
+  - **OpenTofu**, in a `tofu apply` that was killed in the middle: click Reset.
 
 ## What is different in the real cloud
 
