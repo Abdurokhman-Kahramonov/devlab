@@ -1,0 +1,14 @@
+The team's chat, yesterday evening
+
+17:52  Karim    The settings of the shop window have their new place now, a folder for each year:
+                s3://acme-settings/shop-window/2027/settings.env
+                The old file is deleted. The other programs move, too.
+17:58  Timur    Fine, I change start.sh. And I tidy up a little while I am there.
+18:24  Timur    Applied. It said "Apply complete!".
+18:26  Karim    Then why is the page gone??
+18:40  Timur    No idea. I am at home now, and from here I don't get anywhere. Has somebody a key for me?
+18:43  Salima   Take this one, it is from the user "helper". But give it back later!
+                AWS_ACCESS_KEY_ID=@KEY_ID@
+                AWS_SECRET_ACCESS_KEY=@SECRET@
+19:15  Timur    Thanks. Now I get in, but I don't find anything. Tomorrow is another day.
+19:16  Karim    There are 90 people in this chat, by the way. Hello everybody.

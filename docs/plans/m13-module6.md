@@ -292,6 +292,9 @@ key that did it, of a user `helper`, is still active. The path of the health che
 recommends the other form [web]; the README says why it is so here.) The target group's port can't be changed, only made new [web], while the balancer still uses the old group. So it has `name_prefix`
 (6 characters at most) instead of `name`, and `create_before_destroy`. 6.5's reference code is the same.
 
+**6.8** Must fail: each of the five faults alone; servers or targets repaired by hand (the new server doesn't come); the role repaired by hand (the plan isn't empty); SSH in the code for the world, for a wider network, for a group, over IPv6 or by a range of ports; a role that reads the whole bucket, or writes, deletes or lists; the bucket opened to a
+stranger; a new key for `helper`. Must pass: the key deleted or inactive, or the user deleted; no rule for SSH at all; the role for `shop-window/*` or only the one file, inline or as a managed policy; the app moved to the target group's port instead of the other way round; no postmortem.
+
 ### Time of a solved check (estimates; the plan is updated with measured numbers)
 | Lab | Seconds | Lab | Seconds |
 |---|---|---|---|
@@ -349,6 +352,7 @@ devlab_gcp_api / devlab_gcp_token            # a request to floci-gcp; a service
 devlab_cloud_code <file> <seconds> <limits> <settings> <command>   # OpenTofu on the learner's code, as learner; + _copy _ours _errors _changes _back
 devlab_cloud_line / _later / _end            # a check's lines, when something can stay unknown
 devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devlab-check-… or tagged devlab-check
+devlab_cloud_with_network <text>             # 6.8's setup: the finished shop window, from code in ~/shop-window; + _window_tofu <arguments>, _window_shows <text>
 ```
 
 ## Steps (one PR each, in order)
@@ -469,7 +473,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **MySQL and MariaDB** [measured]: for them Floci pulls `mysql:8.0` and `mariadb:11.2` from Docker Hub, by tag. Accepted: they are official images, only a learner who asks for them gets them, and the README says so.
      - **A copy that is left** costs money on AWS. The check says so (INFO), and passes.
      - **Not seen by the check:** `not null` and the types of the columns (the content counts, and the key); whether the rows came out of the snapshot or out of a file that the learner has kept; whether the old server is gone, unless it is still called `shop-1`; a password that a script in the user data puts together by itself.
-7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
+7. **Lab 6.5.**
    (security-reviewer: the check runs OpenTofu on code that the learner has written.)
    Draft of 2026-12-27. Setup, solution and check ran in a VM for the first time on 2026-12-29, without a mistake; a check takes 28 to 40 s. The long series (81 wrong and right solutions, kills, an AWS that doesn't answer or hangs, no internet, a restart) ran on 2026-12-30.
    Found by it, and measured:
@@ -502,7 +506,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Given:** `~/shop-window/main.tf` (provider and region) and `start.sh` (the user data). Fixed by the README: everything is in the folder, no values from the command line, only the provider `aws`, no ids in the user data.
      - **`builder`** may do everything with EC2, load balancers and Auto Scaling, and nothing else: no IAM.
      - **Setup's proof** is a plan of the tutorial's whole code, as `learner`: keys, provider and the way without the internet. It makes nothing in the cloud.
-     - **`devlab_cloud_with_network` isn't written yet, and better comes with 6.8:** only 6.8 would use it, its code has more in it (a role, the settings' bucket, the text of setup), and a change of `cloud.sh` needs 6.1 to 6.4 again. The code to begin with is in 6.5's `solution/solve.sh`.
+     - **`devlab_cloud_with_network` came with 6.8 (step 10), not here:** only 6.8 would use it, its code has more in it (a role, the settings' bucket, the text of setup), and a change of `cloud.sh` needs 6.1 to 6.4 again. The code to begin with is in 6.5's `solution/solve.sh`.
      - **`look`** isn't needed: this lab has no line about keys in user data.
      - **Longest possible check:** 125 s until the cloud answers, 10 s for the lock and the cleaning, 185 s for OpenTofu (six runs, each with 5 s to end), 55 s for the cloud's answers, 62 s for the page (30, and one more round), 97 s for the server, 40 s for the question whether the emulator is alive (5 s, eight times at most: once for each line that fails, for the missing plan, and before the last look at the servers),
        5 s for the cleaning at the end: about 580 s of 600. When `aws` hangs, the later parts are left out: 510 to 545 s. `jq` over the learner's state ends after 20 s, and then no other question about it is asked. One gap is left: all of this at its slowest, and the emulator stops just between saying that it is alive and the last question (65 s): about 610 s. Then the check has no result.
@@ -551,7 +555,18 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The file's access list (ACL)** has no effect here and opens the file on the real Google Cloud, so the check reads it, as it does with `allUsers` in a role that the emulator doesn't know. A ready-made list (`predefined_acl`, `default_acl`) is read from the state.
      - **Accepted gaps:** `ignore_changes` in the learner's code hides differences; a role of one's own in the project isn't looked into, when another account has it.
      - **Lint:** the lab requires 6.5, so it has to be merged after it.
-10. **Lab 6.8.**
+10. **Lab 6.8.** (security-reviewer: a key in a chat file, a role that the check tries.)
+   Draft (2026-12-29), written without a VM: nothing below has run yet. Decided in the draft, for review:
+     - **`devlab_cloud_with_network <text>`** is in `cloud.sh` now, added without changing a function that was there: 6.5's end state with a role, the bucket `acme-settings`, the key pair `acme` and the user `builder` (EC2, load balancers, Auto Scaling, S3, IAM). The code is applied by `learner`, so the state is his. It returns when two servers show the text.
+     - **The story leaves traces:** the chat `~/evening.txt` says that the settings have moved to `shop-window/2027/` (agreed, they stay there) and has the key of `helper`; the plan shows the rule for SSH; the servers' logs show the rest. The README names the symptoms and says that some of it can't be seen on the page, but not how many faults there are. Hint 3 does.
+     - **Setup proves the story:** the page works first; after the change it is down, both new servers stopped at the typing error, the plan wants to change only the group `web`, and helper's key works. Only then it writes its last note, and without that the check says "Reset".
+     - **The page and the new server:** twelve right answers in a row, only from servers of the Auto Scaling group in the state; then one is taken away, and a new one has to answer with the text within 90 s. How many requests fail meanwhile isn't judged here (6.5 does).
+     - **SSH, "as written":** every rule of every group in the state and of the running servers that opens port 22, in any form (range, all ports, IPv6, prefix list, another group), may have only the office's address as its source, which is this VM's own. No rule for SSH at all passes, too.
+     - **The role is tried** with its own keys from a server's metadata address: it must read the settings, and ten other things must be refused (two foreign files, writing over the settings with the same text, two new files, deleting, listing, the bucket's policy, IAM, EC2). `shop-window/*` passes: that is all the shop window's.
+     - **The key:** refused, and `helper` has no active key, also no new one. Deleted, inactive, or the user deleted: all pass.
+     - **Order and time:** what has nothing to do with the code (key, bucket, D86's control) is asked while OpenTofu plans. No part begins when its longest time doesn't fit before second 490; then it is "not tested yet", and the lab doesn't pass. So the longest possible check is about 560 s of 600.
+     - **Accepted gaps:** `ignore_changes` hides differences (there is no plan without a state here, as 6.5 has); port 8080 opened for everybody (not part of the evening); `s3:DeleteObject` on exactly the settings file (trying it would lose the file); whether the postmortem says something true.
+     - **Copied from 6.5 and 6.7:** the block "copy, init, backend, plan, state", about 25 lines, is there a third time now, and `visit` too. Moving it into `cloud.sh` would mean testing 6.5 and 6.7 again, so it is proposed for later, not done.
 11. **Prepare v0.9.0** (release-engineer; security-reviewer: everything since v0.8.0): newest Floci with (a), (e), (g), (k) repeated; notes; README; 6.2 and 6.5 by
     hand with the packaged app on Windows. **No tag without the owner's yes.**
 

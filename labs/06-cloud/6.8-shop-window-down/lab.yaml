@@ -1,0 +1,22 @@
+id: 6.8-shop-window-down
+module: 6
+order: 8
+title:
+  en: The shop window is down
+  uz: Do'kon vitrinasi ishlamayapti
+difficulty: boss
+minutes: 75
+requires: [6.1-who-may-do-what, 6.2-first-server, 6.3-files-without-keys, 6.4-managed-database, 6.5-network-in-code]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [troubleshooting, aws, cloud, opentofu, load-balancer, auto-scaling, iam, break-fix]
