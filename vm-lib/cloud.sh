@@ -807,14 +807,17 @@ devlab_cloud_session() {
 # devlab_cloud_learner <command...>: runs it as `learner`, with a clean environment and for at most 10 seconds, and prints
 # the first 4096 bytes of its output. For everything in the learner's home: a link there can lead to a file of root's, and
 # `aws` starts what its settings name. Through a file and not through a pipe: a program left in the background would keep a
-# pipe open, and the check would wait for it. The file has a limit, too (10 MB), and the check's lock (9) stays here.
+# pipe open, and the check would wait for it. The file has a limit, too (10 MB), and the locks (8 and 9) stay here. The limit is
+# set by the program behind runuser, which would take away one that was set before (pam_limits). After the 10 seconds runuser needs
+# about 2 more to kill a program that doesn't want to end; so `timeout` kills runuser itself only after 5.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
 devlab_cloud_learner() {
   local out
   out=$(devlab_cloud_temp file) || return 1
   (
-    cd / && ulimit -f 10240 && exec 9>&- &&
-      exec timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
-        LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true "$@" </dev/null >"$out" 2>/dev/null
+    cd / && exec 8>&- 9>&- &&
+      exec timeout -k 5 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
+        LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true bash -c 'ulimit -f 10240 && exec "$@"' bash "$@" </dev/null >"$out" 2>/dev/null
   ) || true
   head -c 4096 "$out"
   rm -f "$out"

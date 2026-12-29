@@ -1,0 +1,22 @@
+id: 6.4-managed-database
+module: 6
+order: 4
+title:
+  en: A managed database
+  uz: Boshqariladigan ma'lumotlar bazasi
+difficulty: medium
+minutes: 65
+requires: [6.2-first-server, 2.7-postgres-remote]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [aws, cloud, rds, postgresql, snapshot, restore, deletion-protection]
