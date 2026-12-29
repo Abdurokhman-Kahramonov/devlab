@@ -134,7 +134,7 @@ done
 wait
 # An answer that says nothing about the file is none.
 for id in "${IDS[@]}"; do
-  [ "${KIND[$id]}" = bucket ] && came "readme-$id" || continue
+  if [ "${KIND[$id]}" != bucket ] || ! came "readme-$id"; then continue; fi
   jq -e '.ETag | type == "string"' "$DIR/readme-$id" >/dev/null 2>&1 || echo 1 >"$DIR/readme-$id-rc"
 done
 
