@@ -545,8 +545,9 @@ esac
 
 # --- Who may go to the database, as written ---
 
-# "good", "port" (the shop may go to the emulator's own port, but not to 5432), "closed" (nothing lets it in), or "foreign <rule>":
-# the first rule for somebody else. An error when a group isn't in the list: then nobody knows its rules.
+# "good", "port" (the shop may go to the emulator's own port, but not to 5432), "closed" (nothing lets it in), "foreign <rule>":
+# the first rule for somebody else, or "default": the database is in this group. It has no rules here, but on AWS it lets in all its own
+# members. An error when a group isn't in the list: then nobody knows its rules.
 RULES='
 def list: if type == "array" then . else [] end;
 ($databases[0].DBInstances[] | select(.DBInstanceIdentifier == $name)) as $database
@@ -559,9 +560,10 @@ def list: if type == "array" then . else [] end;
     | ($rule | (.UserIdGroupPairs | list | map(.GroupId)) + (.IpRanges | list | map(.CidrIp)) + (.Ipv6Ranges | list | map(.CidrIpv6))
         + (.PrefixListIds | list | map(.PrefixListId)))[] as $source
     | {$group, $source, all: ($rule.IpProtocol == "-1"), protocol: $rule.IpProtocol, from: $rule.FromPort, to: $rule.ToPort}] as $rules
-| first($rules[] | select(.source | IN($web[]) | not)
+| first(($mine[] | select($names[.] == "default") | "default"),
+    ($rules[] | select(.source | IN($web[]) | not)
     | "foreign " + (if .all then "everything" else "\(.protocol) \([.from, .to] | unique | map(tostring) | join("-"))" end)
-      + " from " + (if $names[.source] then "the group " + $names[.source] else .source end) + " (in the group " + .group + ")")
+      + " from " + (if $names[.source] then "the group " + $names[.source] else .source end) + " (in the group " + .group + ")"))
   // ($database.Endpoint.Port as $own | def opens($port): any($rules[]; .all or (.protocol == "tcp" and .from <= $port and .to >= $port));
       if opens(5432) then "good" elif opens($own) then "port" else "closed" end)'
 if ! came databases || ! came groups; then
@@ -574,6 +576,7 @@ else
     good) WHY="" ;;
     port) WHY="The rule lets in the group shop-web on port $PORT. That is only this emulator's port. On the real AWS PostgreSQL answers on port 5432, so the rule has to say 5432." ;;
     closed) WHY="No rule in the security group of $DB lets in the group shop-web on port 5432. On the real AWS the shop would wait for its database for ever." ;;
+    default) WHY="$DB is in the group default. On the real AWS everything in that group may go to everything else in it, so more than the shop gets in. Give the database only its own group: aws rds modify-db-instance --vpc-security-group-ids" ;;
     foreign\ *) WHY="A rule lets in others, too: ${ANSWER#foreign }. Only the group shop-web needs the database." ;;
     *) WHY=$BROKEN ;;
   esac

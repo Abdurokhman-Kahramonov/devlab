@@ -815,7 +815,7 @@ devlab_cloud_learner() {
   out=$(devlab_cloud_temp file) || return 1
   (
     cd / && exec 8>&- 9>&- &&
-      exec timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
+      exec timeout -k 5 10 runuser -u learner -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/learner \
         LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true bash -c 'ulimit -f 10240 && exec "$@"' bash "$@" </dev/null >"$out" 2>/dev/null
   ) || true
   head -c 4096 "$out"
