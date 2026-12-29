@@ -52,7 +52,8 @@ came() {
 
 # code <file> <seconds> <command...>: in the copy, as `learner`, with these limits and settings (devlab_cloud_code).
 # shellcheck disable=SC2034 # devlab_cloud_code gets their names
-LIMITS=(MemoryMax=1500M MemorySwapMax=0)
+# The addresses: the plan needs only the emulator, and a check doesn't talk to a real cloud, whatever the code names as its endpoint.
+LIMITS=(MemoryMax=1500M MemorySwapMax=0 IPAddressDeny=any IPAddressAllow=localhost "IPAddressAllow=$DEVLAB_CLOUD_SUBNET")
 # shellcheck disable=SC2034
 SETTINGS=(AWS_ENDPOINT_URL="$DEVLAB_CLOUD_URL" AWS_REGION="$DEVLAB_CLOUD_REGION" AWS_DEFAULT_REGION="$DEVLAB_CLOUD_REGION"
   AWS_EC2_METADATA_DISABLED=true)
@@ -354,7 +355,8 @@ if [ -z "$COUNT" ]; then
 elif [ "$COUNT" != 1 ]; then
   if [ "$COUNT" = 0 ]; then WHY="There is no load balancer in your network yet."; else WHY="There are $COUNT load balancers in your network. Which one is for the visitors? One is enough."; fi
   devlab_cloud_line "$M_PAGE" "$WHY"
-elif [[ ! $NAME =~ ^[A-Za-z0-9.-]+$ ]]; then
+elif [[ ! $NAME =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.localhost\.floci\.io$ ]]; then
+  # curl takes a number as an address, and a "-" in front as something else, in spite of --resolve.
   devlab_cloud_line "$M_PAGE" "$DEVLAB_CLOUD_BROKEN"
 else
   # A server that is new needs a moment until it gets visitors.
