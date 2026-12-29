@@ -29,6 +29,9 @@ HANGS=0
 JSON=(-H 'content-type: application/json')
 # Why a line can't be tested. When the learner has locked deployer out, it is that.
 BROKEN=$DEVLAB_CLOUD_BROKEN
+# The emulator that has to answer when a line gives a reason (devlab_cloud_line). Here it is the one of Google.
+# shellcheck disable=SC2034
+DEVLAB_CLOUD_ALIVE=devlab_gcp_services_ok
 
 M_PLAN="in a copy of ~/shop-google, tofu plan says \"No changes\""
 M_STATE="the bucket, the file, the account, its right and the service are in the state, none was made by hand"
