@@ -794,8 +794,8 @@ DEVLAB_CLOUD_CODE=/var/cache/devlab/check-code
 
 # devlab_cloud_code <file> <seconds> <array of limits> <array of settings> <command...>: runs it in the copy as `learner`, with
 # nothing of root's environment, only the settings (NAME=value). What it says goes into <file> and <file>-error, that only
-# root can read, 5 MB at most: they lie in the memory. Each run has a scope of systemd: for the limits (properties, for example
-# MemoryMax=1500M), and as one name for all its processes, because nobody ends the provider of a tofu that was killed.
+# root can read, 5 MB at most, as any file that it writes: they lie in the memory. That limit is set behind runuser, as in
+# devlab_cloud_learner. Each run has a scope of systemd: for the limits (properties, for example MemoryMax=1500M), and as one name for all its processes, because nobody ends the provider of a tofu that was killed.
 # With IPAddressDeny=any and some IPAddressAllow=... as limits the scope stops direct connections of tofu and its providers: a
 # module from the internet, a wrong endpoint. It is no wall against code that wants out: `learner` may use docker and sudo, whose
 # processes aren't in the scope, and the VM's resolver asks others.
@@ -808,11 +808,10 @@ devlab_cloud_code() {
   for entry in "${devlab_cloud_limits[@]}"; do properties+=(-p "$entry"); done
   (
     exec 9>&-
-    ulimit -f 5120
     exec systemd-run --quiet --scope --collect --unit="devlab-check-tofu-$(devlab_cloud_random 5)" "${properties[@]}" \
       timeout -k 5 "$seconds" runuser -u learner -- env -i HOME=/home/learner USER=learner LOGNAME=learner LANG=C.UTF-8 \
       PATH=/usr/local/bin:/usr/bin:/bin TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" TF_IN_AUTOMATION=1 "${devlab_cloud_values[@]}" \
-      bash -o pipefail -c 'cd "$0" && exec "$@"' "$DEVLAB_CLOUD_CODE/copy" "$@"
+      bash -o pipefail -c 'ulimit -f 5120 && cd "$0" && exec "$@"' "$DEVLAB_CLOUD_CODE/copy" "$@"
   ) </dev/null >"$file" 2>"$file-error"
   rc=$?
   devlab_cloud_code_stop
@@ -832,7 +831,7 @@ devlab_cloud_code_back() {
 devlab_cloud_code_copy() {
   install -d -m 755 "$DEVLAB_CLOUD_CODE" && install -d -o learner -g learner -m 700 "$DEVLAB_CLOUD_CODE/copy" || return 1
   devlab_cloud_code "$2" 15 "$3" "$4" bash -o pipefail -c 'tar -C "$HOME/$0" --exclude=./.terraform -cf - . | head -c 20M | tar -xf - &&
-    echo "terraform { backend \"local\" {} }" >zz_devlab_check_override.tf' "$1"
+    printf "terraform {\n  backend \"local\" {}\n}\n" >zz_devlab_check_override.tf' "$1"
 }
 # devlab_cloud_code_ours <a copy of .terraform/terraform.tfstate>: the state is really the file in this folder.
 devlab_cloud_code_ours() {
