@@ -539,7 +539,7 @@ devlab_cloud_until() {
 }
 
 # devlab_cloud_reset: no emulator, no machine, no database, no data; and the learner's keys of an older lab are
-# gone (they belong to an account that no longer exists).
+# gone (they belong to an account that no longer exists). So is what a check that was killed has left of the learner's code.
 devlab_cloud_reset() {
   local _
   # A learner may have stopped it, and nothing below works without it.
@@ -554,6 +554,8 @@ devlab_cloud_reset() {
   [ -z "$(docker ps -aq)" ] || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
+  # Not a reason to stop: the next check that needs the place tries again.
+  devlab_cloud_code_back || true
   rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
 }
 
@@ -846,7 +848,7 @@ devlab_cloud_code_copy() {
 }
 # devlab_cloud_code_ours <a copy of .terraform/terraform.tfstate>: the state is really the file in this folder.
 devlab_cloud_code_ours() {
-  jq -e '.backend | .type == "local" and (.config.path // "terraform.tfstate") == "terraform.tfstate"' "$1" >/dev/null 2>&1
+  timeout -k 5 20 jq -e '.backend | .type == "local" and (.config.path // "terraform.tfstate") == "terraform.tfstate"' "$1" >/dev/null 2>&1
 }
 
 # devlab_cloud_code_errors <file>: the titles of tofu's errors, on one line. Below them tofu shows lines of the code.

@@ -15,45 +15,55 @@ HOME_DIR=/home/learner
 fail() { echo "This lab didn't come up as it should: $1" >&2; exit 1; }
 
 # As in 6.1 to 6.4: everything that is written into the learner's home below is deleted first (~/.aws by devlab_cloud_start). `rm`
-# takes a link away and not what it leads to, so root writes only into new files.
+# takes a link away and not what it leads to.
 rm -rf "$HOME_DIR/shop-window" "$HOME_DIR/practice"
 echo "Starting an empty cloud..."
 devlab_cloud_start
 
+# What the learner gets is put together out of his reach, and unpacked by `learner` below: the emulator took some seconds to start, and what an
+# open terminal has made in the home since then can't send root's files anywhere else.
+new=$(mktemp -d)
+out=$(mktemp)
+trap 'rm -rf "$new" "$out"' EXIT
+
 echo "Making the user builder..."
 umask 077
-install -d -o learner -g learner -m 700 "$HOME_DIR/.aws"
+mkdir "$new/.aws"
 devlab_cloud_root iam create-user --user-name builder >/dev/null
 devlab_cloud_root iam put-user-policy --user-name builder --policy-name builder --policy-document \
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ec2:*","elasticloadbalancing:*","autoscaling:*"],"Resource":"*"}]}'
 devlab_cloud_root iam create-access-key --user-name builder --output json |
   jq -r '.AccessKey | "[default]\naws_access_key_id = \(.AccessKeyId)\naws_secret_access_key = \(.SecretAccessKey)"' \
-    >"$HOME_DIR/.aws/credentials"
+    >"$new/.aws/credentials"
 
 echo "Writing ~/shop-window and ~/practice..."
 umask 022
-mkdir -p "$HOME_DIR/practice"
-cp -r files/shop-window "$HOME_DIR/shop-window"
-cp -r files/tea "$HOME_DIR/practice/tea"
-chown -R learner:learner "$HOME_DIR"/{.aws,shop-window,practice}
+mkdir "$new/practice"
+cp -r files/shop-window "$new/shop-window"
+cp -r files/tea "$new/practice/tea"
+tar -C "$new" --owner=learner --group=learner -cf - .aws shop-window practice |
+  timeout -k 5 30 runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -c \
+    'umask 022 && rm -rf ~/.aws ~/shop-window ~/practice && tar -C ~ --no-same-permissions -xf -' ||
+  fail "the folders .aws, shop-window and practice can't be written."
 
 echo "Trying OpenTofu, as learner..."
-# plan: the tutorial's whole code. A plan makes nothing.
+# plan: the tutorial's whole code. A plan makes nothing. As in the check: no login, so nothing in the learner's own ~/.profile can stop it,
+# and the output goes into a file: a program that stays in the background would keep a $(...) open.
 plan() {
-  runuser -l learner -c 'bash -s' <<'LEARNER'
+  timeout -k 5 120 runuser -u learner -- env -i HOME="$HOME_DIR" USER=learner LOGNAME=learner LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin \
+    TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" AWS_ENDPOINT_URL="$DEVLAB_CLOUD_URL" AWS_EC2_METADATA_DISABLED=true bash -s <<'LEARNER'
 set -euo pipefail
-export AWS_ENDPOINT_URL=http://localhost:4566 AWS_EC2_METADATA_DISABLED=true TF_CLI_CONFIG_FILE=/etc/tofu.rc
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp ~/practice/tea/{main.tf,tea.sh,later/*.tf} "$work"
 cd "$work"
-timeout -k 5 60 tofu init -no-color -input=false </dev/null
-timeout -k 5 60 tofu plan -no-color -input=false </dev/null
+tofu init -no-color -input=false </dev/null
+tofu plan -no-color -input=false </dev/null
 LEARNER
 }
 number=$(cat files/tea/main.tf files/tea/later/*.tf | grep -c '^resource ')
-if ! out=$(plan 2>&1) || ! grep -q "^Plan: $number to add, 0 to change, 0 to destroy" <<<"$out"; then
-  tail -n 20 <<<"$out" >&2
+if ! plan >"$out" 2>&1 || ! grep -q "^Plan: $number to add, 0 to change, 0 to destroy" "$out"; then
+  tail -n 20 "$out" >&2
   fail "OpenTofu can't plan the code of the tutorial."
 fi
 echo "Lab ready: the cloud is empty, and ~/shop-window waits for your code."

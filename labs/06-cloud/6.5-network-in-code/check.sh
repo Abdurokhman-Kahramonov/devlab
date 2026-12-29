@@ -35,11 +35,16 @@ KEEPS="A group keeps its rules when the last ingress or egress block is taken ou
 
 # go <command...>: in the background; `wait` afterwards. When the check is killed, it ends by itself: it only reads.
 go() { "$@" 9>&- & }
-# ask <file> <aws arguments...>: an answer of AWS, for `go`. <file>-rc is 0 when it came.
+# ask <file> <aws arguments...>: an answer of AWS, for `go`. <file>-rc is 0 when it came. 10 MB at most: it lies in the memory. The limit is
+# in a shell of its own, or it would count for the whole check from then on.
 ask() {
   local file=$DIR/$1
   shift
-  devlab_cloud_root "$@" --output json >"$file" 2>/dev/null && [ -s "$file" ]
+  (
+    exec 9>&-
+    ulimit -f 10240
+    devlab_cloud_root "$@" --output json >"$file" 2>/dev/null
+  ) && [ -s "$file" ]
   echo $? >"$file-rc"
 }
 # came <file...>: AWS has answered all of them.
@@ -91,27 +96,31 @@ def silent($way): [managed | select(.type == "aws_security_group") | .address as
 def by_hand($way; permissions): $groups[0].SecurityGroups[] | select(.GroupId | IN(silent($way)[])) | select(permissions | list | length > 0)
   | {what: "a rule (\($way)) of the security group \(.GroupName)"};
 '
-# facts <jq program>: over the state, the plan without a state, and the answers of AWS. Nothing when one of them is missing.
+# facts <jq program>: over the state, the plan without a state, and the answers of AWS. Nothing when one of them is missing. The state is the
+# learner's, so there is a limit for the time; after one program that needed too long, no other one starts.
 facts() {
   local file
   local -a files=()
-  for file in state planned subnets routes groups balancers targets asgs machines versions; do files+=(--slurpfile "$file" "$DIR/$file"); done
-  jq -n -r "${files[@]}" "$FACTS $1" 2>/dev/null
+  [ ! -e "$DIR/slow" ] || return 1
+  for file in state planned subnets routes gateways groups balancers targets asgs machines versions; do files+=(--slurpfile "$file" "$DIR/$file"); done
+  timeout -k 5 20 jq -n -r "${files[@]}" "$FACTS $1" 2>/dev/null
+  case $? in 124 | 137) : >"$DIR/slow" ;; esac
 }
 
 # settle: waits until every Auto Scaling group has the servers it wants (after a restart of the VM, or just after a change, that takes a
 # moment), and then asks for everything.
 quiet() {
   ask asgs autoscaling describe-auto-scaling-groups
-  came asgs && devlab_cloud_machines_ok 0 &&
+  came asgs && (exec 9>&-; devlab_cloud_machines_ok 0) &&
     jq -e 'all(.AutoScalingGroups[]; (.Instances | length) == .DesiredCapacity and all(.Instances[]; .LifecycleState == "InService"))' "$DIR/asgs"
 }
 settle() {
-  local by name number=0
+  local by name number=0 i
   devlab_cloud_until 45 quiet
   go ask machines ec2 describe-instances
   go ask subnets ec2 describe-subnets
   go ask routes ec2 describe-route-tables
+  go ask gateways ec2 describe-internet-gateways
   go ask groups ec2 describe-security-groups
   go ask balancers elbv2 describe-load-balancers
   go ask targets elbv2 describe-target-groups
@@ -122,7 +131,9 @@ settle() {
   done < <(jq -r '[.AutoScalingGroups[].LaunchTemplate // empty
     | if .LaunchTemplateId then "id \(.LaunchTemplateId)" else "name \(.LaunchTemplateName)" end] | unique[]' "$DIR/asgs" 2>/dev/null)
   wait
-  cat "$DIR"/*.template >"$DIR/versions" 2>/dev/null
+  # Only whole answers. When one is missing, nothing is known about its template.
+  : >"$DIR/versions"
+  for ((i = 1; i <= number; i++)); do if came "$i.template"; then cat "$DIR/$i.template" >>"$DIR/versions"; fi; done
 }
 
 # --- Visitors ---
@@ -143,18 +154,26 @@ visit() {
     VERSION=${BASH_REMATCH[1]} HOST=${BASH_REMATCH[2]}
   fi
 }
+# who <number> <id> <zone>: what this server calls itself, "-" when it doesn't say it. For `go`: many servers don't take longer than one.
+who() {
+  local host
+  host=$(devlab_cloud_from "$2" hostname 5 2>/dev/null | head -c 200 | devlab_cloud_plain 100)
+  echo "${host:--} $3 $2" >"$DIR/$1.host"
+}
 # round: who is there now ($DIR/hosts: "<hostname> <zone> <id>"), and what twelve visitors get ($DIR/answers: "<status> <version> <hostname>").
 round() {
-  local id zone host
+  local id zone number=0
   go ask machines ec2 describe-instances
   go ask asgs autoscaling describe-auto-scaling-groups
   wait
   came machines asgs || return 1
-  : >"$DIR/hosts"
+  rm -f "$DIR"/*.host
   while read -r id zone; do
-    host=$(exec 9>&-; devlab_cloud_from "$id" hostname 5 2>/dev/null | head -c 200 | devlab_cloud_plain 100)
-    echo "${host:--} $zone $id" >>"$DIR/hosts"
-  done < <(facts 'machines[] | select(.State.Name == "running") | "\(.InstanceId) \(.Placement.AvailabilityZone)"' | head -n 8)
+    number=$((number + 1))
+    go who "$number" "$id" "$zone"
+  done < <(facts 'machines[] | select(.State.Name == "running") | "\(.InstanceId) \(.Placement.AvailabilityZone)"' | head -n 20)
+  wait
+  cat "$DIR"/*.host >"$DIR/hosts" 2>/dev/null
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $VERSION $HOST" >>"$DIR/answers"; done
 }
@@ -220,13 +239,18 @@ echo '{}' >"$DIR/planned"
 
 # --- The code: is it all built? ---
 
-WHY="" STATE="" FRESH="" PENDING=""
+WHY="" STATE="" FRESH="" PENDING="" PLAN_WORKS=yes
 if ! devlab_cloud_code_copy shop-window "$DIR/copy" LIMITS SETTINGS; then
   WHY="The check can't copy the folder ~/shop-window. Is it there, smaller than 20 MB, and no file in it bigger than 5 MB?"
 elif [ ! -f "$DEVLAB_CLOUD_CODE/copy/terraform.tfstate" ]; then
   WHY="There is no terraform.tfstate in ~/shop-window, so nothing was built from there yet, or the state has another place (a backend in the code). In this folder: tofu init, tofu plan, tofu apply."
 elif ! code init 20 bash -c 'tofu init -no-color -input=false >/dev/null && cat .terraform/terraform.tfstate'; then
-  WHY="tofu init doesn't work in the copy. $(devlab_cloud_code_errors "$DIR/init")"
+  WHY=$(devlab_cloud_code_errors "$DIR/init")
+  # For a module from the internet no answer comes (LIMITS), or an error about the module.
+  if [[ $WHY == *odule* || $WHY == *"in time"* ]]; then
+    WHY="${WHY%.}. Does the code use a module from the internet? The check doesn't load any: only modules in a folder inside ~/shop-window work."
+  fi
+  WHY="tofu init doesn't work in the copy. $WHY"
 elif ! devlab_cloud_code_ours "$DIR/init"; then
   WHY="The code gives the state another place. In this lab it is the file terraform.tfstate in ~/shop-window, so take the backend out of the code."
 else
@@ -238,12 +262,15 @@ else
       WHY=$(devlab_cloud_code_changes "$DIR/plan")
       WHY="tofu plan still wants to do something: ${WHY:-other outputs}. Either tofu apply is missing, or somebody has changed the cloud by hand."
       ;;
-    *) WHY="tofu plan doesn't work in the copy. $(devlab_cloud_code_errors "$DIR/plan")" ;;
+    *)
+      PLAN_WORKS=""
+      WHY="tofu plan doesn't work in the copy. $(devlab_cloud_code_errors "$DIR/plan")"
+      ;;
   esac
-  if code state 15 tofu show -json && jq -e .format_version "$DIR/state" >/dev/null 2>&1; then
+  if code state 15 tofu show -json && timeout -k 5 20 jq -e .format_version "$DIR/state" >/dev/null 2>&1; then
     STATE=yes
     if code fresh 45 bash -c 'rm -f terraform.tfstate && exec tofu plan -no-color -input=false -out=devlab-check.plan' &&
-      code planned 15 tofu show -json devlab-check.plan && jq -e .resource_changes "$DIR/planned" >/dev/null 2>&1; then
+      code planned 15 tofu show -json devlab-check.plan && timeout -k 5 20 jq -e .resource_changes "$DIR/planned" >/dev/null 2>&1; then
       FRESH=yes
     else
       echo '{}' >"$DIR/planned"
@@ -256,7 +283,7 @@ if [ -z "$STATE" ]; then
   devlab_cloud_end
 fi
 settle
-if ! came subnets routes groups balancers targets asgs machines; then
+if ! came subnets routes gateways groups balancers targets asgs machines; then
   devlab_cloud_line "$M_KNOWN" "$DEVLAB_CLOUD_BROKEN"
   devlab_cloud_later "everything else, for the same reason."
   devlab_cloud_end
@@ -290,8 +317,17 @@ case "$ANSWER" in
   *) WHY="This is in your network, but not in the state: $ANSWER. Whoever builds the network again from the code won't have it. Write it in the code, and delete the one made by hand." ;;
 esac
 if [[ $ANSWER == *"a rule ("* ]]; then WHY+=" $KEEPS"; fi
+# Why there is no plan without a state. When the plan with it didn't work either, that is one mistake, and it has its line already.
 NOT_FRESH=""
-[ -n "$FRESH" ] || NOT_FRESH="The check has planned your code as if nothing were there yet, and that doesn't work. $(devlab_cloud_code_errors "$DIR/fresh")"
+if [ -z "$FRESH" ]; then
+  if ! "$DEVLAB_CLOUD_ALIVE" 2>/dev/null; then
+    NOT_FRESH=$DEVLAB_CLOUD_BROKEN
+  elif [ -z "$PLAN_WORKS" ]; then
+    NOT_FRESH="First tofu plan has to work."
+  else
+    NOT_FRESH="The check has planned your code as if nothing were there yet, and that doesn't work. $(devlab_cloud_code_errors "$DIR/fresh")"
+  fi
+fi
 if [ -z "$WHY$FRESH" ]; then
   devlab_cloud_later "whether rules of your security groups were made by hand. $NOT_FRESH"
 else
@@ -341,7 +377,11 @@ case "$ANSWER" in
       esac
       if [ -n "$WHY" ] && [ -n "$PENDING" ]; then WHY="The launch template that the servers come from isn't as the code says yet. First tofu plan has to be empty."; fi
     fi
-    devlab_cloud_line "$M_SAME" "$WHY"
+    if [ -n "$NOT_FRESH" ] && [ -z "$PLAN_WORKS" ]; then
+      devlab_cloud_later "whether new servers start as the code says. $NOT_FRESH"
+    else
+      devlab_cloud_line "$M_SAME" "$WHY"
+    fi
     ;;
 esac
 
@@ -349,12 +389,17 @@ esac
 
 COUNT=$(facts 'balancers | length')
 NAME=$(facts 'balancers[0].DNSName // empty')
+KIND=$(facts 'balancers[0].Type // empty' | devlab_cloud_plain 40)
 SERVING=""
 if [ -z "$COUNT" ]; then
   devlab_cloud_line "$M_PAGE" "$DEVLAB_CLOUD_BROKEN"
 elif [ "$COUNT" != 1 ]; then
   if [ "$COUNT" = 0 ]; then WHY="There is no load balancer in your network yet."; else WHY="There are $COUNT load balancers in your network. Which one is for the visitors? One is enough."; fi
   devlab_cloud_line "$M_PAGE" "$WHY"
+elif [ -z "$KIND" ]; then
+  devlab_cloud_line "$M_PAGE" "$DEVLAB_CLOUD_BROKEN"
+elif [ "$KIND" != application ]; then
+  devlab_cloud_line "$M_PAGE" "Your load balancer has the type $KIND, and the task asks for an Application Load Balancer: load_balancer_type = \"application\", or no such line at all. It understands HTTP, the others only pass connections on."
 elif [[ ! $NAME =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.localhost\.floci\.io$ ]]; then
   # curl takes a number as an address, and a "-" in front as something else, in spite of --resolve.
   devlab_cloud_line "$M_PAGE" "$DEVLAB_CLOUD_BROKEN"
@@ -412,25 +457,31 @@ else
   fi
   devlab_cloud_line "$M_HEAL" "$WHY"
   [ -n "$WHY" ] || info "The new server came after about $CAME seconds, and $GOOD of $ALL requests got the page meanwhile."
-  # The last line looks at the groups of the new server, too: the template could give it others.
-  ask machines ec2 describe-instances
+  # The last line looks at the groups of the new server, too: the template could give it others. An emulator that has stopped answering
+  # meanwhile isn't asked: that could take longer than the check may. Without an answer that line says that the test didn't work.
+  if ! { "$DEVLAB_CLOUD_ALIVE" 2>/dev/null && ask machines ec2 describe-instances && came machines; }; then : >"$DIR/machines"; fi
 fi
 
 # --- Who may go where, as written ---
 
-if [ "$COUNT" != 1 ]; then
-  devlab_cloud_later "who may go where. First there has to be one load balancer."
+if [ "$COUNT" != 1 ] || [ "$KIND" != application ]; then
+  devlab_cloud_later "who may go where. First there has to be one Application Load Balancer."
   devlab_cloud_end
 fi
-# "good", "internal", "road <subnet>" (no way to the internet from there), "closed" (port 80), or "silent" (no rule for what goes out).
+# "good", "internal", "road <subnet>" (no way to the internet from there), "door <gateway>" (the way leads to a gateway that isn't attached to
+# this network; the emulator doesn't look), "closed" (port 80), or "silent" (no rule for what goes out).
 ANSWER=$(facts '
 balancers[0] as $balancer
 | def table($subnet): (map(select(any(.Associations[]?; .SubnetId == $subnet)))
     + map(select(.VpcId == $balancer.VpcId and any(.Associations[]?; .Main))))[0];
   [$balancer.AvailabilityZones[].SubnetId | . as $subnet
-    | select(any(tables | table($subnet).Routes[]; .DestinationCidrBlock == "0.0.0.0/0" and ((.GatewayId // "") | startswith("igw-"))) | not)] as $lost
+    | {$subnet, doors: [tables | table($subnet).Routes[] | select(.DestinationCidrBlock == "0.0.0.0/0") | .GatewayId // empty | select(startswith("igw-"))]}] as $ways
+| [$gateways[0].InternetGateways[] | select(any((.Attachments | list)[]; .VpcId == $balancer.VpcId)) | .InternetGatewayId] as $attached
+| [$ways[] | select(.doors == []) | .subnet] as $lost
+| [$ways[] | select(any(.doors[]; IN($attached[])) | not) | .doors[0]] as $nowhere
 | if $balancer.Scheme != "internet-facing" then "internal"
   elif ($lost | length) > 0 then "road \($lost[0])"
+  elif ($nowhere | length) > 0 then "door \($nowhere[0])"
   elif any(rules($balancer.SecurityGroups; .IpPermissions)[]; .source == "0.0.0.0/0" and opens(80)) | not then "closed"
   elif any(rules($balancer.SecurityGroups; .IpPermissionsEgress)[]; opens(8080)) | not then "silent"
   else "good" end' | devlab_cloud_plain)
@@ -438,28 +489,35 @@ case "$ANSWER" in
   good) WHY="" ;;
   internal) WHY="The load balancer is an internal one (internal = true), so on the real AWS nobody on the internet reaches it." ;;
   road\ *) WHY="The load balancer is in the subnet ${ANSWER#road }, and there is no way from there to the internet: its route table needs a route for 0.0.0.0/0 to an internet gateway. This emulator doesn't miss it, the real AWS does." ;;
+  door\ *) WHY="The route for 0.0.0.0/0 leads to the internet gateway ${ANSWER#door }, and that one isn't attached to your network. Does your aws_internet_gateway have the right vpc_id? This emulator doesn't look, the real AWS refuses such a route." ;;
   closed) WHY="No rule in the load balancer's security group lets everybody (0.0.0.0/0) in on port 80." ;;
   silent) WHY="The load balancer's security group has no rule that lets it out to port 8080, so on the real AWS it can't reach the servers. OpenTofu takes away the rule \"everything may go out\" that AWS gives a new group. If you want it, write it in the code (egress)." ;;
   *) WHY=$DEVLAB_CLOUD_BROKEN ;;
 esac
 devlab_cloud_line "$M_FRONT" "$WHY"
 
-# "good", "none" (no servers), "closed" (no rule at all), or "foreign <rule>": the first one that isn't exactly tcp 8080 from a group of
-# the load balancer.
+# "good", "none" (no servers), "default" (one is in the group that AWS makes by itself: everything in it may go to everything else in it, on
+# AWS; the emulator shows no rule for that), "foreign <rule>": the first one that isn't exactly tcp 8080 from a group of the load balancer, or
+# "closed <server>": none of its groups has that rule. A server with a group that nobody knows is unknown.
 ANSWER=$(facts '
 balancers[0].SecurityGroups as $front
 | ($groups[0].SecurityGroups | map({(.GroupId): .GroupName}) | add) as $names
-| [machines[].SecurityGroups[].GroupId] as $web
-| rules($web; .IpPermissions) as $rules
-| if (machines | length) == 0 then "none"
-  else first($rules[] | select((.source | IN($front[])) and .protocol == "tcp" and .from == 8080 and .to == 8080 | not)
+| def right: (.source | IN($front[])) and .protocol == "tcp" and .from == 8080 and .to == 8080;
+  [machines[] | {id: .InstanceId, groups: [.SecurityGroups[].GroupId]}] as $servers
+| [$servers[].groups[]] as $web
+| if any($web[]; $names[.] == null) then error("a group is missing") else . end
+| if ($servers | length) == 0 then "none"
+  elif any($web[]; $names[.] == "default") then "default"
+  else first(rules($web; .IpPermissions)[] | select(right | not)
       | "foreign " + (if .all then "everything" else "\(.protocol) \([.from, .to] | unique | map(tostring) | join("-"))" end)
         + " from " + (if $names[.source] then "the group " + $names[.source] else .source end) + " (in the group " + .group + ")")
-    // (if ($rules | length) > 0 then "good" else "closed" end) end' | devlab_cloud_plain)
+    // first($servers[] | select(any(rules(.groups; .IpPermissions)[]; right) | not) | "closed " + .id)
+    // "good" end' | devlab_cloud_plain)
 case "$ANSWER" in
   good) devlab_cloud_line "$M_BACK" "" ;;
   none) devlab_cloud_later "who may go to the servers. First there have to be some." ;;
-  closed) devlab_cloud_line "$M_BACK" "No rule in the servers' security group lets the load balancer in on port 8080. On the real AWS no visitor would get the page." ;;
+  default) devlab_cloud_line "$M_BACK" "A server is in the group default. On the real AWS everything in that group may go to everything else in it, so more than the load balancer gets in. Give the servers only groups of your own: vpc_security_group_ids in the launch template." ;;
+  closed\ *) devlab_cloud_line "$M_BACK" "No security group of the server ${ANSWER#closed } lets the load balancer in on port 8080. On the real AWS no visitor would get the page from it. A new server gets the groups that the launch template names." ;;
   foreign\ *) devlab_cloud_line "$M_BACK" "A rule lets in more than it should: ${ANSWER#foreign }. The only source has to be the security group of the load balancer, and the only port 8080 (tcp). You don't find it in your code? $KEEPS" ;;
   *) devlab_cloud_line "$M_BACK" "$DEVLAB_CLOUD_BROKEN" ;;
 esac

@@ -43,11 +43,12 @@ What you call things is up to you, and how many files you write, too. Fixed are 
 - These parts of your network are all in the state, none was made by hand: subnets, route tables, internet gateways with a route, security groups, load balancers, target groups,
   Auto Scaling groups with their launch template, and servers. And no security group has a rule in a direction (in or out) about which your code says nothing.
 - New servers start with the image and the user data of your code: the Auto Scaling group uses a launch template (the block `launch_template`, not `mixed_instances_policy`) that says the same.
-- The load balancer answers from two servers in two zones, all of them with version `v2`.
+- The load balancer (an Application Load Balancer) answers from two servers in two zones, all of them with version `v2`.
 - Each server that answers belongs to an Auto Scaling group. The check takes one away. At least 9 of 10 requests still get the page, and a new server answers within 90 seconds.
-- Visitors from the internet reach the load balancer on port 80: it isn't an internal one, and its subnets have a route to an internet gateway. And its security
+- Visitors from the internet reach the load balancer on port 80: it isn't an internal one, and its subnets have a route to an internet gateway of this network. And its security
   group lets it go out to the servers. *As written:* the check reads this, see below.
-- The servers' security group lets in only the group of the load balancer, and only on port 8080 (tcp). *As written*, too.
+- The servers' security group lets in only the group of the load balancer, and only on port 8080 (tcp). Every server needs that rule, and none
+  is in the group `default`: on AWS, everything in that group may go to everything else in it. *As written*, too.
 
 The check needs a minute or two. It never works in your folder: it makes a copy, and only plans there. The one thing of yours that it changes is the server that it takes
 away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run at the same time.
@@ -57,7 +58,7 @@ away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run a
 - Build in steps: some blocks, `tofu plan`, `tofu apply`, then the next ones. The first load balancer and the servers can take more than a minute.
 - **Rules of a security group** can be blocks inside it (`ingress`, `egress`) or resources of their own. The page of the provider recommends the second way. We take the
   blocks here: when a group has at least one `ingress` block, `tofu plan` also shows an incoming rule that somebody has added by hand (the same for `egress`). Without any block it says
-  nothing about such a rule. Both ways pass.
+  nothing about such a rule. Both ways pass. A `dynamic` block whose list is known only after `tofu apply` (ids, for example) counts as no block: write the blocks out.
 - **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Delete it with `aws`, and apply again.
 - **A target group can't change its port**, it can only be made new, and the old one is still in use then. So give it a `name_prefix` (6 characters at most) instead of a
   `name`, and `create_before_destroy` in a `lifecycle` block.
