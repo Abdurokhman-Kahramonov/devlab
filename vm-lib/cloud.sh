@@ -808,7 +808,8 @@ devlab_cloud_session() {
 # the first 4096 bytes of its output. For everything in the learner's home: a link there can lead to a file of root's, and
 # `aws` starts what its settings name. Through a file and not through a pipe: a program left in the background would keep a
 # pipe open, and the check would wait for it. The file has a limit, too (10 MB), and the locks (8 and 9) stay here. The limit is
-# set by the program behind runuser, which would take away one that was set before (pam_limits).
+# set by the program behind runuser, which would take away one that was set before (pam_limits). After the 10 seconds runuser needs
+# about 2 more to kill a program that doesn't want to end; so `timeout` kills runuser itself only after 5.
 # shellcheck disable=SC2016 # the $ belong to learner's bash
 devlab_cloud_learner() {
   local out
