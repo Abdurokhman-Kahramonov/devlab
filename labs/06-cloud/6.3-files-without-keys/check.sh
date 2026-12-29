@@ -606,14 +606,15 @@ else
 
   # The page, last: by now it had time to start.
   TEXT=$(exec 9>&-; page $((STARTED + 45)))
+  # Asked again after the page: right after the start it had no address yet. And when AWS has stopped answering since the role was
+  # tried, the page misses the list, too, and that isn't the learner's fault.
+  ask server ec2 describe-instances --instance-ids "$NEW"
   WHY=""
-  if [[ $TEXT == *"number $NUMBER"* ]]; then
-    # Asked again: right after the start it had no address yet.
-    ask server ec2 describe-instances --instance-ids "$NEW"
+  if ! came server; then
+    WHY=$BROKEN
+  elif [[ $TEXT == *"number $NUMBER"* ]]; then
     ADDRESS=$(of server '.Reservations[0].Instances[0].PublicIpAddress // empty')
-    if ! came server; then
-      WHY=$BROKEN
-    elif ! devlab_cloud_ours "$ADDRESS"; then
+    if ! devlab_cloud_ours "$ADDRESS"; then
       WHY="Inside the new server the page is right, but the server has no public address, so nobody gets there. Does the template say \"AssociatePublicIpAddress\": false?"
     elif ! devlab_cloud_until 15 outside "$ADDRESS"; then
       GROUPS_OF_NEW=$(of server '[.Reservations[0].Instances[0].SecurityGroups[].GroupName] | join(", ")' | plain 100)
