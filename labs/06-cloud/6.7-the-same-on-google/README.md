@@ -64,10 +64,11 @@ curl "$(tofu output -raw url)"                               # with an output "u
 
 - Cloud Run and buckets are made slowly here, too: OpenTofu looks only every 10 seconds whether something is ready. An `apply` takes about half a minute.
 - **`deletion_protection = false`** belongs in the service here. Otherwise OpenTofu refuses to delete it or to make it anew.
-- **Roles:** the emulator knows Google's own roles for storage (`roles/storage.objectViewer`, `objectCreator`, `objectUser`, `objectAdmin`, `admin`). Any other role, also one that you make yourself, does nothing in a bucket here.
+- **Roles:** the emulator knows Google's own roles for storage (`roles/storage.objectViewer`, `objectCreator`, `objectUser`, `objectAdmin`, `admin`). Take one of these: other roles of Google's do nothing in a bucket here, and the check doesn't look into a role that you make yourself.
 - **The image's name begins with `localhost/`.** With another name, also one from an example on the internet, a stranger's image could be downloaded and run in this VM.
 - **`tofu apply` failed at the service?** Then the newest version doesn't run, and visitors still get the old one, if there is one. `tofu plan` can say `No changes` all the same. The check looks at the newest version.
 - **503 after a restart of this VM?** Then the emulator has lost the service's container. `tofu apply -replace=google_cloud_run_v2_service.NAME` makes a new one.
+- **Reset** makes a new project and empties `~/shop-google`. If you want to keep your code, copy `main.tf` to another folder first.
 - **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Click Reset, or bring it into the state with `tofu import`.
 
 ## AWS and Google
@@ -87,6 +88,7 @@ curl "$(tofu output -raw url)"                               # with an output "u
 
 **Only written down here:**
 
+- **Where an image comes from.** The image here lies in this VM (`localhost/…`). The real Cloud Run can't reach your machine: there the image has to be in a registry, usually Google's Artifact Registry.
 - **As whom a service runs.** In the real cloud the app gets the rights of this account, without any key in the container. Here the container gets none. So the check only reads the name.
 - **Who may call the service.** A new Cloud Run service lets nobody in there. For a public page you add a rule for it: `allUsers` gets the role `roles/run.invoker`. That is right for a web page, and it is something else
   than `allUsers` on a bucket. Here everybody gets in without it. You may write it, and the check takes both.
@@ -96,7 +98,7 @@ curl "$(tofu output -raw url)"                               # with an output "u
 
 - Everybody gets a token for every service account here. `ask` lives on that. In the real cloud you need a right for it (`roles/iam.serviceAccountTokenCreator`).
 - **Outside of buckets a request without a token may do everything here:** change the rules of the project, or make keys. In the real cloud it may do nothing.
-- Old-style access lists on single files (ACLs) aren't looked at. With `uniform_bucket_level_access = true` they don't count in the real cloud either.
+- Old-style access lists on single files (ACLs) have no effect here, and in the real cloud they do. So the check reads the list of `prices.csv`. With `uniform_bucket_level_access = true` there are none.
 - `roles/editor` doesn't open buckets here. In the real cloud it opens a lot, so the check looks for it by name.
 
 **Not here, only to read:** Cloud Run stops containers when nobody comes and starts more when many come; two versions can share the visitors; machines, firewalls and load balancers of Google Cloud. In the real cloud you

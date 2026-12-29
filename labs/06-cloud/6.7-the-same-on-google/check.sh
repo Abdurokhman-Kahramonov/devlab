@@ -261,7 +261,7 @@ PROJECT_RULES=""
 if [ "$STATUS" = 200 ] && jq -e '.bindings | type == "array"' "$DIR/project-rules" >/dev/null 2>&1; then PROJECT_RULES=yes; fi
 if [ "$STATUS" = 403 ]; then
   # From here on this is the reason for everything that deployer can't do any more.
-  BROKEN="The rules of the project were replaced, and now even deployer may do nothing. google_project_iam_policy does that: it throws away every rule that isn't in it. Click Reset, and don't touch the rules of the project."
+  BROKEN="The rules of the project were replaced, and now even deployer may do nothing. google_project_iam_policy does that: it throws away every rule that isn't in it. Only Reset helps, and it empties ~/shop-google: save your main.tf first, and take this block out of it."
 fi
 http bucket "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$BUCKET"
 BUCKET_STATUS=$STATUS
@@ -303,7 +303,7 @@ else
         if [ -z "$OWN" ]; then
           WHY="price-reader is refused (403): no rule of the bucket names it. The bucket needs one that gives it a role."
         else
-          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here. This emulator knows only Google's own roles for storage, and no role of yours."
+          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here. Take one of Google's own roles for storage."
         fi
         ;;
       *) WHY=$BROKEN ;;
@@ -320,7 +320,15 @@ else
     MORE=$(tr ',' '\n' <<<"$OWN" | tr -d ' ' | grep -vxE 'roles/storage\.(objectViewer|legacyObjectReader|legacyBucketReader|bucketViewer)' | paste -sd ' ' -)
     case "$STATUS" in
       200) WHY="It can write: a test file of the check went in. (The check has taken it away.) Its role on the bucket: ${OWN:-none}; in the whole project: ${WIDE:-none}." ;;
-      403) if [ -n "$MORE" ]; then WHY="On the bucket it has a role that is for more than reading files: $MORE."; else WHY=""; fi ;;
+      403)
+        if [[ $MORE =~ (projects|organizations)/ ]]; then
+          WHY="On the bucket it has a role that isn't one of Google's own: $MORE. The check doesn't look into such a role. Take one of Google's that only reads."
+        elif [ -n "$MORE" ]; then
+          WHY="On the bucket it has a role that is for more than reading files: $MORE."
+        else
+          WHY=""
+        fi
+        ;;
       *) WHY=$BROKEN ;;
     esac
     devlab_cloud_line "$M_WRITE" "$WHY"
@@ -375,6 +383,21 @@ else
     elif [ "$STATUS" != 200 ]; then
       WHY=$BROKEN
     else
+      # The file's own list (ACL) has no effect here, and opens the file on the real Google Cloud. 400: the bucket has no such lists.
+      http acl "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$BUCKET/o/prices.csv/acl"
+      if [ "$STATUS" = 200 ]; then
+        MORE=$(jq -r 'if (.items | type) == "array" then [.items[].entity | select(IN("allUsers", "allAuthenticatedUsers"))] | first // "nobody" else empty end' \
+          "$DIR/acl" 2>/dev/null)
+        case "$MORE" in
+          nobody) ;;
+          "") WHY=$BROKEN ;;
+          *) WHY="The file prices.csv has an access list of its own (ACL), and it is open for $MORE. Take it away, and write uniform_bucket_level_access = true into the bucket: then such lists don't count." ;;
+        esac
+      elif [ "$STATUS" != 400 ]; then
+        WHY=$BROKEN
+      fi
+    fi
+    if [ -z "$WHY" ]; then
       for NAME in "a stranger without a token" "a stranger with a made-up token" "another account of the project"; do
         case "$NAME" in *without*) TOKEN="" ;; *made-up*) TOKEN=$MADE_UP ;; *) TOKEN=$OTHER ;; esac
         read_file "$TOKEN" "$BUCKET" prices.csv
@@ -409,7 +432,7 @@ devlab_cloud_line "$M_PROJECT" "$WHY"
 # a visit that is too early makes the emulator forget them for good. So nobody visits before that.
 up() {
   local states
-  states=$(timeout 5 docker ps -a --filter 'name=^/?floci-gcp-cloudrun-shop-' --format '{{.State}}') || return 1
+  states=$(timeout 5 docker ps -a --filter 'name=^/?floci-gcp-cloudrun-shop-shop-[0-9]' --format '{{.State}}') || return 1
   # Without any container there is nothing to wait for: the visit says 503 then.
   ! grep -vx running <<<"$states" | grep -q .
 }

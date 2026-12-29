@@ -18,7 +18,7 @@ On the left the name on AWS, on the right the one on Google Cloud:
 | Role, for a program | **Service account** |
 | Policy, a list of what is allowed | **Role**, a ready-made list with a name |
 | EC2 | Compute Engine |
-| A container that AWS runs for you (ECS, App Runner) | **Cloud Run** |
+| A container that AWS runs for you (ECS) | **Cloud Run** |
 
 Watch out for the word **role**. On AWS a role is somebody: you take it on. On Google Cloud a role is a list of rights: you give it to somebody.
 
@@ -48,7 +48,7 @@ cd ~/practice/tea && cat provider.tf
 
 It is OpenTofu, as in lab 6.5, only with the provider `google`. New is the line `credentials`: a file with the key of the service account `deployer`. That is who you are here.
 
-On your own computer you would log in with `gcloud auth login` and have no key file at all. A key in a file is good for years, and it gets copied, sent around and forgotten. In this VM there is no Google to log in to.
+On your own computer you would log in with `gcloud auth application-default login` and have no key file at all. A key in a file is good for years, and it gets copied, sent around and forgotten. In this VM there is no Google to log in to.
 
 ## A bucket with a recipe
 

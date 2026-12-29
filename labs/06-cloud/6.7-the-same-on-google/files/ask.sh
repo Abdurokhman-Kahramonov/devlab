@@ -18,7 +18,7 @@ if [ "$1" != stranger ]; then
     "$cloud/v1/projects/-/serviceAccounts/$1@$project.iam.gserviceaccount.com:generateAccessToken") || true
   case "$status" in
     200) ;;
-    # 403 also when there is no such account: Google doesn't tell which of the two it is.
+    # No such account: 404 here. The real Google says 403, and doesn't tell which of the two it is.
     403 | 404) echo "there is no account $1 in this project, or you may not act for it"; exit 1 ;;
     *) echo "no token for $1: the answer is $status"; exit 1 ;;
   esac
