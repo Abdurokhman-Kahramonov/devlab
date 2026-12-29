@@ -403,6 +403,9 @@ at_the_new() {
   fi
 }
 
+# still_there: do AWS and the database answer now, as at the beginning?
+still_there() { databases still && [ "$(sql 'select 1' 2>/dev/null)" = 1 ]; }
+
 PRICE=$((RANDOM % 900 + 100)) QUANTITY=$((RANDOM % 90 + 10)) PRODUCT="" ORDER=""
 if [ -n "$ACCESS" ]; then
   later "whether an order survives its server. First the check has to get into $DB."
@@ -410,6 +413,8 @@ else
   WHY=""
   at_shop_1
   [ -n "$WHY" ] || at_the_new
+  # The shop's way to the database goes through the emulator. When that has stopped answering in the meantime, no server is to blame.
+  if [ -n "$WHY" ] && ! still_there; then WHY=$BROKEN; fi
   line "$M_SURVIVES" "$WHY"
 fi
 
