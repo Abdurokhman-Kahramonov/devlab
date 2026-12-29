@@ -448,7 +448,7 @@ known_why() {
       # What AWS has already, tofu apply can't make: "already exists". So first it has to go, and here is how.
       if [[ $answer == *" in the role "* ]]; then by_hand+=", aws iam delete-role-policy"; fi
       if [[ $answer == *", attached to the role "* || $answer == *"the text of the policy "* ]]; then
-        by_hand+=", aws iam detach-role-policy and then aws iam delete-policy"
+        by_hand+=", aws iam detach-role-policy and then, when it is no policy of AWS itself, aws iam delete-policy"
       fi
       if [[ $answer == *"the policy of the bucket "* ]]; then by_hand+=", aws s3api delete-bucket-policy"; fi
       if [[ "; $answer" == *"; the instance profile "* || "; $answer" == *"; the role "* ]]; then
