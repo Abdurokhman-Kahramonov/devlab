@@ -48,10 +48,10 @@ The shop's log is `/var/log/shop.log` there.
 - No password and no AWS key is in the user data: not in the template, in no version of it, and not in that of `shop-1`. And nobody gets the settings out
   of S3 without a key.
 
-The check needs half a minute, and up to three minutes when something is wrong. It starts a server and a database of its own, and
-takes both away again. Into `acme-shop` it writes one product and one order,
-and removes them afterwards, so the next order numbers jump. Everything that it makes is called `devlab-check-…` or has the tag `devlab-check`. Use neither
-yourself: the check deletes what has them.
+The check needs half a minute, up to three minutes when something is wrong, and longer when the emulator doesn't answer. It starts a server
+and a database of its own, and takes both away again. Into `acme-shop` it writes one product and one order, and removes them afterwards, so the
+next order numbers jump. Everything that it makes is called `devlab-check-…` or has the tag `devlab-check`. Use neither yourself: the check
+deletes what has them.
 
 ## What is different in the real cloud
 

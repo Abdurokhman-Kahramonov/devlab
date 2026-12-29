@@ -302,9 +302,9 @@ fi
 
 # --- An order survives its server ---
 
-# silent <server>: the reason when a shop that was ready a moment ago gave no answer in 10 seconds. That can be the shop or this VM.
+# silent <server> <advice>: the reason when a shop that was ready a moment ago gave no answer. That can be the shop or this VM.
 silent() {
-  WHY="The shop on $1 was ready, and then it gave no answer in 10 seconds. Check again in a moment. If it stays like this, look into its /var/log/shop.log."
+  WHY="The shop on $1 was ready, and then it gave no answer. Check again in a moment. If it stays like this, $2 /var/log/shop.log."
 }
 
 # server_address <instance id> <until>: the address where a server answers; nothing when AWS doesn't say it until then.
@@ -354,7 +354,7 @@ at_shop_1() {
   if [[ ! $PRODUCT =~ ^[0-9]+$ ]]; then WHY=$BROKEN; return; fi
   status=$(shop products "$address" /api/products)
   if [ "$status" = 000 ]; then
-    silent shop-1
+    silent shop-1 "look into its"
     return
   elif [ "$status" != 200 ]; then
     WHY="The shop on shop-1 doesn't show its products (its answer is $status). Its log: ssh $address tail -n 30 /var/log/shop.log"
@@ -367,7 +367,7 @@ at_shop_1() {
   ORDER=$(of order '.id | numbers')
   if [ "$status" = 000 ]; then
     ORDER=""
-    silent shop-1
+    silent shop-1 "look into its"
   elif [ "$status" != 201 ] || [[ ! $ORDER =~ ^[0-9]+$ ]]; then
     ORDER=""
     WHY="shop-1 shows the products of $DB, but it takes no order (its answer is $status). Its log: ssh $address tail -n 30 /var/log/shop.log"
@@ -411,9 +411,9 @@ at_the_new() {
     '.productId == $product and .quantity == $quantity and .totalCents == $total')" = true ]; then
     return
   elif [ "$status" = 000 ]; then
-    silent "the new server"
+    silent "a new server from the template" "start one yourself, and look into its"
   elif [[ $status =~ ^(200|404)$ ]]; then
-    WHY="A new server from the template doesn't know an order that shop-1 has just taken. So it doesn't use $DB. Its settings come from S3: aws s3 cp s3://acme-shop-settings/shop.env - | grep DB_URL$OLD_DEFAULT"
+    WHY="A new server from the template doesn't know an order that shop-1 has just taken. So it doesn't use $DB. Its settings come from S3 (aws s3 cp s3://acme-shop-settings/shop.env - | grep DB_URL).$OLD_DEFAULT"
   else
     WHY="A new server from the template answers with $status when it is asked for an order. Start one yourself, and look into its /var/log/shop.log.$OLD_DEFAULT"
   fi
