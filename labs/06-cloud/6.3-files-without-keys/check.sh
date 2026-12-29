@@ -619,6 +619,9 @@ else
     elif ! devlab_cloud_until 15 outside "$ADDRESS"; then
       GROUPS_OF_NEW=$(of server '[.Reservations[0].Instances[0].SecurityGroups[].GroupName] | join(", ")' | plain 100)
       WHY="Inside the new server the page is right, but from outside nobody gets it. Its security groups: ${GROUPS_OF_NEW:-none}. Has the new version lost the group price-page? With --source-version 1 it keeps everything that you don't change."
+      # Each visitor makes the page read the list again. So once more: does AWS still answer?
+      ask still ec2 describe-instances --instance-ids "$NEW"
+      came still || WHY=$BROKEN
     fi
   elif [[ $TEXT != *status=* || $(tried may-page) != [01] ]]; then
     WHY=$BROKEN # the question never ended in the server, or AWS doesn't answer the server's role
