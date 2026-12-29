@@ -79,8 +79,9 @@ sums_differ() {
   away=$((single_away + test + 2 + test_disk / 10 + ADDRESS_PRICE))
   # The servers shop and reports, the disks of all three, the address and the snapshot.
   used=$((20 + 10 + 2 + shop_data / 10 + 4 + 2 + ADDRESS_PRICE + snapshot_audit / 20))
-  # Right; only us-east-1; the stopped server counted as running; the running one as stopped; without what is attached; everything.
-  different $((here + away)) "$here" $((here + away + 40)) $((here + away - test)) $((single_here + single_away)) \
+  # Right; only us-east-1; the stopped server counted as running; the running one as stopped; without what is attached to a
+  # server (the servers themselves count); everything.
+  different $((here + away)) "$here" $((here + away + 40)) $((here + away - test)) $((single_here + single_away + test)) \
     $((here + away + used))
 }
 for _ in $(seq 50); do
