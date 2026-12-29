@@ -127,6 +127,10 @@ for region in "$HERE" "$AWAY"; do
   ask "$region-snapshots" ec2 describe-snapshots --owner-ids self --region "$region"
 done
 ask buckets s3api list-buckets
+# A bucket that was deleted and made again has the same name, and nothing in it. Setup has put a readme.txt into each.
+for id in "${IDS[@]}"; do
+  if [ "${KIND[$id]}" = bucket ]; then ask "readme-$id" s3api head-object --bucket "$id" --key readme.txt; fi
+done
 wait
 
 # Each list as "<region> <kind> <id> <state> <server it is attached to, or -> <its owner tag>". The last one is "=<value>" in small
@@ -227,14 +231,14 @@ AT_START="It is stopped or gone now, but at the start it ran, and what counts is
 
 devlab_cloud_learner head -c 4096 "$ANSWER_FILE" | LC_ALL=C tr -cd ' -~\n' >"$DIR/answer"
 # answer_of <pattern of the key, without a group>: what stands behind the last line with this key; in small letters, without spaces
-# and quotes.
+# and quotes, and without a full stop at the end.
 answer_of() {
-  tr '[:upper:]' '[:lower:]' <"$DIR/answer" | sed -nE "s/^[[:space:]*-]*$1[[:space:]*]*[:=](.*)\$/\1/p" | tr -d " \"'\`*" | grep . | tail -n 1 | cut -c 1-60
+  tr '[:upper:]' '[:lower:]' <"$DIR/answer" | sed -nE "s/^[[:space:]*-]*$1[[:space:]*]*[:=](.*)\$/\1/p" | tr -d " \"'\`*" | sed 's/\.$//' | grep . | tail -n 1 | cut -c 1-60
 }
 
 SAID=$(answer_of 'most[ _-]?expensive')
 if [ -z "$SAID" ]; then
-  line "$M_MOST" "There is no answer yet: write the ID behind \"most expensive:\" in ~/bill/answer.txt."
+  line "$M_MOST" "There is no line \"most expensive:\" with an answer behind it in ~/bill/answer.txt. Write the ID there."
 elif [ "$SAID" = "$MOST" ]; then
   line "$M_MOST" ""
 elif [[ ! $SAID =~ ^(i|vol|eipalloc|snap)-[0-9a-f]+$ ]]; then
@@ -260,7 +264,7 @@ for id in "${IDS[@]}"; do
 done
 SAID=$(answer_of sum | sed -E 's/^(\$|usd)//; s/(\$|usd|dollars?)$//; s/[.,]00?$//')
 if [ -z "$SAID" ]; then
-  line "$M_SUM" "There is no answer yet: write the number behind \"sum:\" in ~/bill/answer.txt."
+  line "$M_SUM" "There is no line \"sum:\" with an answer behind it in ~/bill/answer.txt. Write the number there."
 elif [[ ! $SAID =~ ^[0-9]{1,9}$ ]]; then
   line "$M_SUM" "Behind \"sum:\" there has to be one whole number and nothing else, for example 123."
 else
@@ -337,8 +341,15 @@ line "$M_AWAY" "$(unused_left "$AWAY")"
 used_changed() {
   local id=$1 label=${LABEL[$1]^} region="" device=/dev/xvda
   if [ "${KIND[$id]}" = bucket ]; then
-    printf '%s\n' "${BUCKETS[@]}" | grep -qxF -- "$id" ||
+    if ! printf '%s\n' "${BUCKETS[@]}" | grep -qxF -- "$id"; then
       echo "$label is gone, and it was in use. Only Reset brings back what was in it."
+    elif ! came "readme-$id"; then
+      case "$(devlab_cloud_error "$DIR/readme-$id-error")" in
+        404 | NoSuchKey | NotFound) echo "$label is there, but its file readme.txt isn't in it any more, and it was in use. Only Reset brings back what was in it." ;;
+        403 | AccessDenied) echo "$label doesn't let the check look for its file readme.txt. Look at its policy: aws s3api get-bucket-policy --bucket $id" ;;
+        *) echo "$BROKEN" ;;
+      esac
+    fi
     return
   fi
   [ "${REGION[$id]}" = "$HERE" ] || region=" --region ${REGION[$id]}"

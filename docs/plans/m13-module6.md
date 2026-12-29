@@ -445,7 +445,11 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
 8. **Lab 6.6.**
-   Draft (2026-12-28), written without a VM: nothing below has run yet. Decided in the draft, for review:
+   Results (2026-12-29, amd64): setup about 60 s, `solve.sh` 34 to 44 s, the check 6 s.
+     - **The series:** all wrong solutions fail with their own reasons and all right ones pass (86 cases, and those of the last review); killed at 2 and 5 s, the next check passes and leaves nothing; when AWS gives no answer, an empty one, something that isn't the list, or hangs, no line that depends on it passes and nobody is blamed; `solve.sh` stopped halfway and setup killed at 5, 12 and 20 s work again; offline, setup, `solve.sh` and check pass; the solved lab passes after a restart of Docker and of the VM.
+     - **Floci stopped and started again by hand** leaves its servers stopped: the reason has the command that starts them. Through a restart of the VM they come back by themselves.
+     - **Found by the last review:** a bucket that was deleted and made again passed as "still there". Now the check asks for its `readme.txt`, too.
+   Decided, for review:
      - **"In use" has one rule:** what `~/inventory.md` names, and what is attached to a server from there. All the rest is unused, also a server that runs. "Running and asked for" (the plan's first idea) is dropped: a learner can't see for sure that nobody asks. **"Forgotten" means:** it runs, and the inventory doesn't know it.
      - **The second region** is drawn from five at every setup, and the inventory only says that there is more than one. So the learner has to ask all 17. The check doesn't name it, nor an ID in it, before the learner has changed something there. The tutorial works in `eu-north-1`, which is never drawn.
      - **12 unused things, 9 used ones and 2 buckets.** Unused in `us-east-1`: a stopped server, its disk, a single disk, an address, a snapshot; in the second region: a running server, its two disks (the second one stays when the server goes), its address, a single disk, an address, a snapshot. A server that is stopped on purpose is in the inventory.
@@ -458,7 +462,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **At most 16 buckets** are looked at, so that the worst case stays under 600 s (about 500 by the code).
      - **What is deleted by mistake** can't be brought back with the same ID: the reason says Reset. What is only detached or stopped can be mended, and the reason has the command.
      - **Owners:** the tag's value is compared with the inventory, not only its key; a disk has the owner of its server. Addresses and snapshots need no tag. Servers, disks and buckets that the learner has made in the two regions need the tag with any value; own addresses and snapshots, and other regions, aren't looked at.
-     - **The check only reads** (9 lists, then the tags of the buckets), so nothing of it can stay behind. It has no control of D86: no line rests on a refusal.
+     - **The check only reads** (9 lists, the `readme.txt` of the two buckets, then the tags of the buckets), so nothing of it can stay behind. It has no control of D86: no line rests on a refusal.
      - **From Floci's source:** `describe-snapshots` ignores filters by tag and shows everything; `release-address` takes an address that is in use without an error (as AWS does in a default VPC); an attached Elastic IP shows the server's own address, its ID stays; `ami-devlab` is in every region; all dates are of the setup. The README has what a learner can notice.
 9. **Lab 6.7.** (security-reviewer: floci-gcp's services and ports, D91.)
 10. **Lab 6.8.**

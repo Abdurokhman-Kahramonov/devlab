@@ -43,13 +43,14 @@ centers of its own, and most commands show only one region: yours is `us-east-1`
 - The same in every other region.
 
 **What is still there**
-- Everything in use is still there, with the same IDs: servers, disks, the address, the snapshot `keep-until-audit` and the buckets. The disks and the address are attached to their servers,
+- Everything in use is still there, with the same IDs: servers, disks, the address, the snapshot `keep-until-audit` and the buckets, with what is in them. The disks and the address are attached to their servers,
   and `shop` and `reports` run.
 - Every server and every disk that is left has the tag `owner` with the right name.
 - Every bucket has it, too.
 
 (The check takes **about 10 seconds**, and up to half a minute more just after this VM has started. It only reads, and changes nothing. Servers, disks and buckets that you make yourself here need the tag `owner`, too, with any name. The
-tutorial's tea shop is in another region, and the check doesn't look there.)
+tutorial's tea shop is in another region, and the check doesn't look there. It doesn't look at addresses and snapshots that you make yourself, either:
+those are yours to tidy up.)
 
 ## Try it like this
 ```bash
