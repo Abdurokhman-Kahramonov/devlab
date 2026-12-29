@@ -207,7 +207,7 @@ And one question is always part of it: **is a door still open that somebody open
 A bucket can only be deleted when it is empty:
 
 ```run
-aws s3 rm s3://tea-recipes --recursive; tofu destroy -auto-approve | tail -n 1
+aws s3 rm s3://tea-recipes --recursive; tofu destroy -auto-approve -no-color | tail -n 1
 ```
 
 Now switch to **Practice**. Acme's shop window is waiting, and the chain is the same.
