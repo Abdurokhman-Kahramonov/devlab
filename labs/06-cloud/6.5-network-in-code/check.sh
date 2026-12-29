@@ -97,14 +97,16 @@ def by_hand($way; permissions): $groups[0].SecurityGroups[] | select(.GroupId | 
   | {what: "a rule (\($way)) of the security group \(.GroupName)"};
 '
 # facts <jq program>: over the state, the plan without a state, and the answers of AWS. Nothing when one of them is missing. The state is the
-# learner's, so there is a limit for the time; after one program that needed too long, no other one starts.
+# learner's, so there is a limit for the time; after one program that needed too long, no other one starts. Not 0 when jq didn't finish.
 facts() {
-  local file
+  local file rc
   local -a files=()
   [ ! -e "$DIR/slow" ] || return 1
   for file in state planned subnets routes gateways groups balancers targets asgs machines versions; do files+=(--slurpfile "$file" "$DIR/$file"); done
   timeout -k 5 20 jq -n -r "${files[@]}" "$FACTS $1" 2>/dev/null
-  case $? in 124 | 137) : >"$DIR/slow" ;; esac
+  rc=$?
+  case $rc in 124 | 137) : >"$DIR/slow" ;; esac
+  return "$rc"
 }
 
 # settle: waits until every Auto Scaling group has the servers it wants (after a restart of the VM, or just after a change, that takes a
@@ -148,6 +150,8 @@ visit() {
     ulimit -f 100
     curl -q -g -s -m 2 --proto '=http' --noproxy '*' --resolve "$NAME:80:127.0.0.1" -o "$DIR/page" -w '%{http_code}' "http://$NAME/" 2>/dev/null
   )
+  # The limit for the size ends curl before it can say anything.
+  [ -n "$STATUS" ] || STATUS=long
   VERSION=- HOST=-
   text=$(head -c 200 "$DIR/page" 2>/dev/null | tr -d '\0')
   if [[ $text =~ ^Hello\ from\ go-hello\ ([A-Za-z0-9._-]+)\ on\ ([A-Za-z0-9._-]+)$ ]]; then
@@ -168,10 +172,11 @@ round() {
   wait
   came machines asgs || return 1
   rm -f "$DIR"/*.host
+  facts 'machines[] | select(.State.Name == "running") | "\(.InstanceId) \(.Placement.AvailabilityZone)"' >"$DIR/running" || return 1
   while read -r id zone; do
     number=$((number + 1))
     go who "$number" "$id" "$zone"
-  done < <(facts 'machines[] | select(.State.Name == "running") | "\(.InstanceId) \(.Placement.AvailabilityZone)"' | head -n 20)
+  done < <(head -n 20 "$DIR/running")
   wait
   cat "$DIR"/*.host >"$DIR/hosts" 2>/dev/null
   : >"$DIR/answers"
@@ -186,6 +191,7 @@ page_why() {
     000) echo "No answer from http://$NAME within 2 seconds. Does the load balancer have a listener on port 80?"; return ;;
     502) echo "The load balancer says 502: it has asked a server, and there was no answer. Does the app run there, and is 8080 the port of the target group?"; return ;;
     503) echo "The load balancer says 503: there is no server in its target group. Does the Auto Scaling group know the target group?"; return ;;
+    long) echo "Something answers, but it isn't the app: its page is much too long."; return ;;
     504) echo "The load balancer says 504: a server took too long to answer."; return ;;
     *) echo "The load balancer answers with ${wrong}, and not with the page."; return ;;
   esac
@@ -375,7 +381,8 @@ case "$ANSWER" in
           ;;
         *) WHY="The real launch template isn't as the code says (${ANSWER#other }), and the plan doesn't show it. Is there an ignore_changes in the code?" ;;
       esac
-      if [ -n "$WHY" ] && [ -n "$PENDING" ]; then WHY="The launch template that the servers come from isn't as the code says yet. First tofu plan has to be empty."; fi
+      # Without a plan nobody knows whether it would show the difference.
+      if [ -n "$WHY" ] && { [ -n "$PENDING" ] || [ -z "$PLAN_WORKS" ]; }; then WHY="The launch template that the servers come from isn't as the code says yet. First tofu plan has to be empty."; fi
     fi
     if [ -n "$NOT_FRESH" ] && [ -z "$PLAN_WORKS" ]; then
       devlab_cloud_later "whether new servers start as the code says. $NOT_FRESH"
@@ -418,15 +425,17 @@ fi
 # --- One server less ---
 
 # Every server that answers has to be in a group. One that nobody would bring back isn't taken away.
-VICTIM="" ALONE=""
+VICTIM="" ALONE="" GROUPED=yes
 if [ -n "$SERVING" ]; then
-  facts 'asgs[].Instances[].InstanceId' >"$DIR/grouped"
+  facts 'asgs[].Instances[].InstanceId' >"$DIR/grouped" || GROUPED=""
   answering "$DIR/answers" "$DIR/hosts" | cut -d ' ' -f 1 >"$DIR/serving"
   read -r VICTIM <"$DIR/serving"
   ALONE=$(grep -vxFf "$DIR/grouped" "$DIR/serving" | head -n 1)
 fi
 if [ -z "$SERVING" ]; then
   devlab_cloud_later "what happens when a server is lost. First the page has to come from two servers."
+elif [ -z "$GROUPED" ]; then
+  devlab_cloud_line "$M_HEAL" "$DEVLAB_CLOUD_BROKEN"
 elif [ -n "$ALONE" ]; then
   devlab_cloud_line "$M_HEAL" "The server $ALONE belongs to no Auto Scaling group, so nobody would bring it back when it is lost. (The check has taken none away.)"
 elif ! devlab_cloud_root ec2 terminate-instances --instance-ids "$VICTIM" >/dev/null 2>&1; then
