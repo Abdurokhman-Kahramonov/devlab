@@ -22,7 +22,7 @@ NEW=shop-window/2027/settings.env
 fail() { echo "This lab didn't come up as it should: $1" >&2; exit 1; }
 
 # As in 6.1 to 6.5: everything that is written into the learner's home below is deleted first. `rm` takes a link away and not what it leads
-# to, so root writes only into new files.
+# to. What comes minutes later is written by `learner` himself, or with `install`, which replaces a link: a new one could be there by then.
 rm -rf "$STATE" "$HOME_DIR/shop-window" "$HOME_DIR/practice" "$HOME_DIR/evening.txt" "$HOME_DIR/postmortem.md"
 echo "Starting an empty cloud..."
 devlab_cloud_start
@@ -48,9 +48,9 @@ read -r key_id secret <"$STATE/helper-key"
 [ -n "$secret" ] || fail "the user helper has no key."
 
 # The settings get their new place, and the old file goes.
-devlab_cloud_root s3 cp --quiet "s3://acme-settings/$OLD" "$STATE/settings"
 devlab_cloud_root s3 mv --quiet "s3://acme-settings/$OLD" "s3://acme-settings/$NEW"
-grep -qx "TEXT=$text" "$STATE/settings" || fail "the settings aren't what they should be."
+settings=$(devlab_cloud_root s3 cp --quiet "s3://acme-settings/$NEW" -)
+grep -qx "TEXT=$text" <<<"$settings" || fail "the settings aren't what they should be."
 
 # The code, changed and applied by `learner`, because the files and the state are his.
 runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -s <<'LEARNER' || fail "the code didn't break as it should."
@@ -64,7 +64,7 @@ grep -q '^  port                 = 8000$' servers.tf
 LEARNER
 devlab_cloud_window_tofu apply -no-color -input=false -auto-approve >/dev/null || fail "OpenTofu can't apply the evening's change."
 # The copy of the state from before would be an answer sheet.
-rm -f "$HOME_DIR/shop-window/terraform.tfstate.backup"
+runuser -u learner -- rm -f "$HOME_DIR/shop-window/terraform.tfstate.backup"
 
 # SSH for everybody, by hand, with the key of `helper`.
 group=$(devlab_cloud_root ec2 describe-security-groups --filters Name=group-name,Values=web --query 'SecurityGroups[0].GroupId' --output text)
@@ -75,11 +75,12 @@ devlab_cloud_aws "$key_id" "$secret" "" ec2 authorize-security-group-ingress --g
 echo "Writing ~/evening.txt and ~/practice..."
 chat=$(cat files/evening.txt)
 chat=${chat//@KEY_ID@/"$key_id"}
-printf '%s\n' "${chat//@SECRET@/"$secret"}" >"$HOME_DIR/evening.txt"
-umask 022
-mkdir -p "$HOME_DIR/practice"
-cp -r files/tea "$HOME_DIR/practice/tea"
-chown -R learner:learner "$HOME_DIR"/{practice,evening.txt}
+printf '%s\n' "${chat//@SECRET@/"$secret"}" >"$STATE/evening.txt"
+# -T: also a link to a folder is replaced, and not followed.
+install -T -o learner -g learner -m 600 "$STATE/evening.txt" "$HOME_DIR/evening.txt"
+rm -f "$STATE/evening.txt"
+tar -C files -cf - tea | runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -c \
+  'umask 022 && rm -rf ~/practice && mkdir ~/practice && tar -C ~/practice --no-same-permissions -xf -' || fail "the folder practice can't be written."
 
 echo "Looking whether everything is as bad as the story says..."
 # broken: the group has two servers, on both the user data stopped at the typing error, and no visitor gets the page.

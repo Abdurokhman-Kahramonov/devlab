@@ -39,16 +39,19 @@ Leave alone what isn't broken: don't delete the bucket or the state, and don't b
 ## Done when
 
 - In a copy of `~/shop-window`, `tofu plan` says `No changes`.
-- The load balancer answers every visitor with the text from the settings: twelve requests in a row, from servers of your Auto Scaling group.
+- Every policy of the servers' role and of the bucket `acme-settings` is in the code, and so are the role and its instance profile. The check compares them, because `tofu plan` doesn't show a policy that somebody has added by hand.
+- The load balancer answers every visitor with the text from the settings: twelve requests in a row, from servers of your Auto Scaling group. The settings are only at their new place, with no copy at the old one.
 - The check takes one server away. The new one answers with the same text within 90 seconds.
 - SSH (port 22) to the servers is open only for the office's address, the one in `network.tf`, or for nobody. *As written:* the check reads this, see below.
+- The servers' security group lets the security group of the load balancer in on the port to which the target group sends. Nobody else may use this port, only the office if you like. *As written*, too.
 - The role of the servers can read the settings of the shop window, and nothing else in the bucket. It can't write, delete or list anything there, and it can't look into IAM or EC2.
 - Nobody without a key gets anything out of the bucket `acme-settings`, and it has no public policy.
 - The key that went round that evening is refused, and its user has no active key any more, also no new one.
 - The postmortem isn't checked, but the check reminds you if it is missing.
 
 The check takes a minute or two. It never works in your folder: it makes a copy, and only plans there. It takes one server away, and your group brings a new one. With the servers' role it tries to
-write things that must be refused; its own files are called `devlab-check-…`, and it takes them away again. Don't let `tofu apply` run at the same time.
+write things that must be refused; its own files are called `devlab-check-…`, and it takes them away again. It also tries to write over the settings of the shop window, but with exactly the text that is in the file already, so
+nothing gets lost when your role allows it. Don't let `tofu apply` run at the same time.
 
 ## Good to know
 
@@ -57,17 +60,15 @@ write things that must be refused; its own files are called `devlab-check-…`, 
 - **The same rules as in lab 6.5:** the state stays in the folder, you use only the provider `aws`, and a variable gets its value from a default or from `terraform.tfvars`.
 - **Why do the security groups have their rules inside** (`ingress` and `egress` blocks), although the page of the provider recommends resources of their own? With the blocks, the code says "these rules and no
   others", and `tofu plan` also shows a rule that somebody has added by hand. With resources of their own it wouldn't say a word.
-- **Why has the target group a `name_prefix` and `create_before_destroy`?** AWS can't change the port of a target group, it can only make a new one. The load balancer still uses the old one at that moment, so the new
-  one has to come first, and two can't have the same name.
 - **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Click Reset.
 
 ## What is different in the real cloud
 
-- **Security groups** are only written down here. This emulator would let everybody in on port 22 of a server, whatever the rules say. On the real AWS a port 22 that is open for the world is found by strangers
-  within minutes. So the check reads the rules.
+- **Security groups** are only written down here. This emulator lets everybody in on every port of a server, whatever the rules say. On the real AWS a port 22 that is open for the world is found by strangers
+  within minutes, and a load balancer that isn't let in answers with a 504. So the check reads the rules.
 - **Replacing the servers.** The real Auto Scaling group replaces one after the other and stops when the new ones are sick. Then the old ones would have gone on, and the page with them. This emulator replaces all at once.
 - **Sick servers.** The real group also throws away a server that the load balancer calls sick, and starts another one, again and again. This emulator only replaces servers that are gone.
-- **Who did what?** The real AWS writes down each change with its time and its key (the service is called CloudTrail). It would have told you in a minute who opened the port. This emulator has nothing like that.
+- **Who did what?** The real AWS writes down each change with its time and its key (the service is called CloudTrail). It would have told you in a minute who changed what. This emulator has nothing like that.
 - **Keys in the wrong place.** The real AWS looks for its keys in public places on the internet and warns you. In a private chat nobody looks for you.
 
 ## Commands you'll use

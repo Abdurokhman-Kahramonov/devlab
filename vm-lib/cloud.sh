@@ -1332,6 +1332,7 @@ devlab_cloud_with_network() {
     echo "devlab: this VM has no address in the servers' network" >&2
     return 1
   fi
+  devlab_cloud_window_ssh || return 1
   # `rm` takes a link away and not what it leads to, so root writes only into new files.
   rm -rf "$home/.aws" "$home/shop-window" "$home/.ssh/config" "$home/.ssh/acme" || return 1
   dir=$(devlab_cloud_temp folder) || return 1
@@ -1350,6 +1351,18 @@ devlab_cloud_with_network() {
     devlab_cloud_root s3 cp --quiet - s3://acme-settings/shop-window/settings.env || return 1
   devlab_cloud_until 120 devlab_cloud_window_shows "$text" && return 0
   echo "devlab: the shop window doesn't answer from two servers with its text" >&2
+  return 1
+}
+
+# devlab_cloud_window_ssh: a ~/.ssh that is a link becomes a real folder, or root would write where it leads to, and give that folder away.
+# `learner` does it himself, so nothing happens that he couldn't do. The keys that let him (and devlab's terminal) in come along.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_window_ssh() {
+  [ -L /home/learner/.ssh ] || return 0
+  timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/bin:/bin HOME=/home/learner bash -c 'new=$(mktemp -d ~/.ssh-XXXXXX) || exit 1
+    cp ~/.ssh/authorized_keys "$new/" 2>/dev/null
+    rm ~/.ssh && mv -T "$new" ~/.ssh' </dev/null && [ ! -L /home/learner/.ssh ] && return 0
+  echo "devlab: ~/.ssh is a link, and it can't be made a folder" >&2
   return 1
 }
 
