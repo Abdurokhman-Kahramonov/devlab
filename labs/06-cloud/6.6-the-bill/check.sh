@@ -132,6 +132,11 @@ for id in "${IDS[@]}"; do
   if [ "${KIND[$id]}" = bucket ]; then ask "readme-$id" s3api head-object --bucket "$id" --key readme.txt; fi
 done
 wait
+# An answer that says nothing about the file is none.
+for id in "${IDS[@]}"; do
+  [ "${KIND[$id]}" = bucket ] && came "readme-$id" || continue
+  jq -e '.ETag | type == "string"' "$DIR/readme-$id" >/dev/null 2>&1 || echo 1 >"$DIR/readme-$id-rc"
+done
 
 # Each list as "<region> <kind> <id> <state> <server it is attached to, or -> <its owner tag>". The last one is "=<value>" in small
 # letters, or "empty", "case" (the key is written in another way) or "none". A letter that isn't English is a "?" in the value: it
