@@ -62,6 +62,8 @@ deletes what has them.
 - **Time.** A new or a restored database takes 5 to 15 minutes there. Here it takes some seconds.
 - **The last snapshot.** When you delete a database, AWS can make a final snapshot (`--final-db-snapshot-identifier`). This emulator takes the option and
   makes **none**. It also always runs PostgreSQL 17, whatever version you ask for.
+- **Other engines.** Only PostgreSQL is in this VM already. For `--engine mysql` or `mariadb` the emulator first downloads the engine from the internet, some
+  hundred MB. The lab doesn't need them.
 - **Point-in-time recovery** is a restore to any second of the last days, out of the automatic backups. On the real AWS it would have been the better tool on
   Friday. This emulator has the command, but it gives you a copy of **now**, whatever time you ask for. So here only your snapshot helps.
 - **Not here, only to read:** *Multi-AZ*, a second database in another data center that takes over when the first one fails. And AWS can keep the password for

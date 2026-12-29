@@ -464,6 +464,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **Point-in-time restore** is in the emulator, but it gives a copy of now, whatever time is asked for (read in its source). The README and the tutorial say so, and the task needs the snapshot.
      - **Limits for what comes back from the database:** 10 MB in a file and 256 MB of memory for `psql`, and at most 1000 vouchers and ten orders: the tables are the learner's.
      - **`skip-final-snapshot`:** Floci makes no final snapshot, whatever is asked for. The README and the tutorial say so.
+     - **MySQL and MariaDB** [measured]: for them Floci pulls `mysql:8.0` and `mariadb:11.2` from Docker Hub, by tag. Accepted: they are official images, only a learner who asks for them gets them, and the README says so.
      - **A copy that is left** costs money on AWS. The check says so (INFO), and passes.
      - **Not seen by the check:** `not null` and the types of the columns (the content counts, and the key); whether the rows came out of the snapshot or out of a file that the learner has kept; whether the old server is gone, unless it is still called `shop-1`; a password that a script in the user data puts together by itself.
 7. **Lab 6.5.** The end state `devlab_cloud_with_network` in `cloud.sh`, which 6.8 breaks.
