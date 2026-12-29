@@ -302,6 +302,11 @@ fi
 
 # --- An order survives its server ---
 
+# silent <server>: the reason when a shop that was ready a moment ago gave no answer in 10 seconds. That can be the shop or this VM.
+silent() {
+  WHY="The shop on $1 was ready, and then it gave no answer in 10 seconds. Check again in a moment. If it stays like this, look into its /var/log/shop.log."
+}
+
 # server_address <instance id> <until>: the address where a server answers; nothing when AWS doesn't say it until then.
 server_address() {
   local address
@@ -313,7 +318,7 @@ server_address() {
 }
 # at_shop_1: makes the check's order at shop-1. WHY says what is wrong.
 at_shop_1() {
-  local count running address status
+  local count running address status row
   count=$(of named length)
   running=$(of named '[.[] | select(.State.Name == "running")] | length')
   if [ -z "$count" ] || [ -z "$running" ]; then WHY=$BROKEN; return; fi
@@ -348,7 +353,10 @@ at_shop_1() {
   PRODUCT=$(sql "insert into public.products (name, price_cents, stock) values ('$NAME', $PRICE, $QUANTITY) returning id" 2>/dev/null)
   if [[ ! $PRODUCT =~ ^[0-9]+$ ]]; then WHY=$BROKEN; return; fi
   status=$(shop products "$address" /api/products)
-  if [ "$status" != 200 ]; then
+  if [ "$status" = 000 ]; then
+    silent shop-1
+    return
+  elif [ "$status" != 200 ]; then
     WHY="The shop on shop-1 doesn't show its products (its answer is $status). Its log: ssh $address tail -n 30 /var/log/shop.log"
     return
   elif [ "$(of products --arg name "$NAME" 'any(.[]; .name == $name)')" != true ]; then
@@ -357,10 +365,16 @@ at_shop_1() {
   fi
   status=$(shop order "$address" /api/orders -H 'content-type: application/json' -d "{\"productId\":$PRODUCT,\"quantity\":$QUANTITY}")
   ORDER=$(of order '.id | numbers')
-  if [ "$status" != 201 ] || [[ ! $ORDER =~ ^[0-9]+$ ]]; then
+  if [ "$status" = 000 ]; then
+    ORDER=""
+    silent shop-1
+  elif [ "$status" != 201 ] || [[ ! $ORDER =~ ^[0-9]+$ ]]; then
     ORDER=""
     WHY="shop-1 shows the products of $DB, but it takes no order (its answer is $status). Its log: ssh $address tail -n 30 /var/log/shop.log"
-  elif [ "$(sql "select quantity, total_cents from public.orders where id = $ORDER and product_id = $PRODUCT" 2>/dev/null)" != "$QUANTITY|$((PRICE * QUANTITY))" ]; then
+  elif ! row=$(sql "select quantity, total_cents from public.orders where id = $ORDER and product_id = $PRODUCT" 2>/dev/null); then
+    ORDER=""
+    WHY=$BROKEN
+  elif [ "$row" != "$QUANTITY|$((PRICE * QUANTITY))" ]; then
     ORDER=""
     WHY="shop-1 has taken an order of the check, but it isn't in $DB."
   fi
@@ -396,15 +410,22 @@ at_the_new() {
   if [ "$status" = 200 ] && [ "$(of found --argjson product "$PRODUCT" --argjson quantity "$QUANTITY" --argjson total "$((PRICE * QUANTITY))" \
     '.productId == $product and .quantity == $quantity and .totalCents == $total')" = true ]; then
     return
+  elif [ "$status" = 000 ]; then
+    silent "the new server"
   elif [[ $status =~ ^(200|404)$ ]]; then
-    WHY="A new server from the template doesn't know an order that shop-1 has just taken. So it doesn't use $DB. Its settings come from S3: aws s3 cp s3://acme-shop-settings/shop.env -$OLD_DEFAULT"
+    WHY="A new server from the template doesn't know an order that shop-1 has just taken. So it doesn't use $DB. Its settings come from S3: aws s3 cp s3://acme-shop-settings/shop.env - | grep DB_URL$OLD_DEFAULT"
   else
     WHY="A new server from the template answers with $status when it is asked for an order. Start one yourself, and look into its /var/log/shop.log.$OLD_DEFAULT"
   fi
 }
 
-# still_there: do AWS and the database answer now, as at the beginning?
-still_there() { databases still && [ "$(sql 'select 1' 2>/dev/null)" = 1 ]; }
+# still_there: do AWS and the database answer now, as at the beginning? An answer that took long counts as none: then the emulator
+# has just been away, and the shop couldn't reach its database either.
+still_there() {
+  local start
+  start=$(devlab_cloud_uptime)
+  databases still && [ "$(sql 'select 1' 2>/dev/null)" = 1 ] && [ $(($(devlab_cloud_uptime) - start)) -le 8 ]
+}
 
 PRICE=$((RANDOM % 900 + 100)) QUANTITY=$((RANDOM % 90 + 10)) PRODUCT="" ORDER=""
 if [ -n "$ACCESS" ]; then
@@ -486,7 +507,7 @@ else
     WHY="The check's notes about Friday are gone. Click Reset."
   elif ! sql "$(db_orders "id in ($LIST)")" >"$DIR/orders" 2>"$DIR/orders-error"; then
     WHY=$BROKEN
-    if grep -q 'timeout' "$DIR/orders-error"; then WHY=$LOCKED; fi
+    if grep -q 'lock timeout' "$DIR/orders-error"; then WHY=$LOCKED; fi
     if grep -q 'does not exist' "$DIR/orders-error"; then WHY="The table orders in $DB is gone, or it isn't the shop's any more."; fi
   elif ! cmp -s "$DIR/orders" "$STATE/friday-orders"; then
     FOUND=$(wc -l <"$DIR/orders")

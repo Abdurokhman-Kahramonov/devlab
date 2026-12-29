@@ -27,7 +27,7 @@ db_where() {
 # The check's lock (9) stays here. The path is set, because the learner can have changed it for his user. What comes back is the
 # learner's, so it has limits: 10 MB in a file, and 256 MB of memory, where psql keeps an answer before it prints it.
 db_sql() {
-  [[ $1 =~ ^[A-Za-z0-9.-]+$ && $2 =~ ^[0-9]{2,5}$ ]] || return 2
+  devlab_cloud_ours "$1" && [[ $2 =~ ^[0-9]{2,5}$ ]] || return 2
   (
     exec 9>&-
     ulimit -f 10240 && ulimit -v 262144 || exit 2

@@ -132,8 +132,12 @@ if [ "$THROUGH" = no ]; then
       ($id, $quantity, (select price_cents * $quantity from public.products where id = $id), '$at');"
   done <"$STATE/friday-plan"
   if ! q "$sql drop table public.vouchers; commit;" >/dev/null; then
+    # Before came_through asks, which writes the same file.
+    refused=$(grep -cE 'lock timeout|depend' "$DIR/error")
     THROUGH=$(came_through)
-    if [ "$THROUGH" = no ]; then
+    if [ "$THROUGH" = no ] && [ "$refused" = 0 ]; then
+      stop "$BROKEN"
+    elif [ "$THROUGH" = no ]; then
       stop "the database doesn't let anybody drop the table vouchers. Is another psql still open, in the middle of a transaction? Or does a view need the table?"
     elif [ "$THROUGH" != yes ]; then
       echo "Something went wrong in the middle of Friday, and nobody knows how far it came. Run ~/friday.sh again." >&2

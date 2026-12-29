@@ -324,7 +324,7 @@ This step is only to read. This emulator takes the options, but there is nothing
 | Read replica | A copy that follows with a small delay. Apps read from it, so the first one has less to do |
 | Point-in-time recovery | A restore to any second of the last days, out of the automatic backups. It makes a new instance, too |
 
-None of the first two helps against `drop table`: it is copied to the other side at once, as every change is.
+Neither of the first two helps against `drop table`: it is copied to the other side at once, as every change is.
 
 Careful with the third one **in this emulator**: `aws rds restore-db-instance-to-point-in-time` works, but it gives you a copy of *now*, whatever time you ask
 for. What is lost in the database is lost in this copy, too. Here only a snapshot brings something back.

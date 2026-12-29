@@ -443,7 +443,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The link** isn't believed: its date may be 5 minutes in the future at most (Floci takes any), and no name in it may have a `%`, or AWS would read a second date or time that the check doesn't see.
      - **`builder` may do everything with S3, EC2 and IAM.** The README says why that is too much at work.
 6. **Lab 6.4.** (security-reviewer: `db.env` is read as data.)
-   Draft (2026-12-27), written without a VM: nothing below has run yet. Decided in the draft, for review:
+   Written 2026-12-27; since 2026-12-29 it runs in a VM. Measured: setup 45 to 55 s, the solution 43 s, a check of the solution 27 to 33 s. Decided in the draft:
      - **`pg_dump` of this VM can't be used:** it is version 16, the emulator's PostgreSQL is always 17, and `pg_dump` refuses a newer server. So the way back is `\copy` with `psql` (rows into a file, the table with its key made by hand, rows in). That is also the lesson: a file of rows has no key. The tutorial shows the
        refusal. The must-pass case "`pg_dump` from the copy" runs with version 17 out of the container image.
      - **The shop has a server from the start** (`shop-1`, from the template `shop`), and it keeps its orders in memory. Setup starts a second one, orders there, and proves that `shop-1` doesn't know the order. The settings are in S3 (`acme-shop-settings/shop.env`), and every server reads them with its role when its shop starts. So the
@@ -459,7 +459,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The security group:** the only source may be the group `shop-web`, on 5432. A rule only for the port that the emulator has given (7001 on) fails with a reason of its own: on AWS it would let nobody in. An address, another group, and `PubliclyAccessible` fail. So does the learner's own laptop: on AWS it couldn't get in that way
        either. And a new server from the template has to be in the group `shop-web`: without it the shop works here and would wait for ever on AWS.
      - **Passwords and keys in user data:** looked for in every version of the template and in `shop-1`'s own user data, which can be another one. The patterns for AWS keys are those of 6.3. For a stranger only 403 is good: a 404 means that the bucket or the file is gone, or that strangers may look around.
-     - **`look`** (user data, layer by layer) is now in three labs: 6.2, 6.3 and 6.4. It moves to `cloud.sh` when that file changes next.
+     - **`look`** (user data, layer by layer) is now in three labs: 6.2, 6.3 and 6.4. It stays there: moving it would change three checks that are proved.
      - **`builder`** has only `GetObject`, `PutObject`, `DeleteObject` and `ListBucket` on the settings bucket, so he can't open it to the world by a policy.
      - **Point-in-time restore** is in the emulator, but it gives a copy of now, whatever time is asked for (read in its source). The README and the tutorial say so, and the task needs the snapshot.
      - **Limits for what comes back from the database:** 10 MB in a file and 256 MB of memory for `psql`, and at most 1000 vouchers and ten orders: the tables are the learner's.
