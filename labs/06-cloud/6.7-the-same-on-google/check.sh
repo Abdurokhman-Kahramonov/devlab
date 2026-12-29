@@ -383,11 +383,14 @@ else
     elif [ "$STATUS" != 200 ]; then
       WHY=$BROKEN
     else
-      # The file's own list (ACL) has no effect here, and opens the file on the real Google Cloud. 400: the bucket has no such lists.
+      # The file's own list (ACL) has no effect here, and opens the file on the real Google Cloud. Google itself writes the project's owners,
+      # editors and viewers into it. 400: the bucket has no such lists.
       http acl "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$BUCKET/o/prices.csv/acl"
       if [ "$STATUS" = 200 ]; then
-        MORE=$(jq -r 'if (.items | type) == "array" then [.items[].entity | select(IN("allUsers", "allAuthenticatedUsers"))] | first // "nobody" else empty end' \
-          "$DIR/acl" 2>/dev/null)
+        MORE=$(jq -r --arg at "$PROJECT.iam.gserviceaccount.com" 'if (.items | type) == "array" then
+            [.items[].entity | strings | select(IN("allUsers", "allAuthenticatedUsers") or test("^(user|group|domain)-"))
+              | select(IN("user-deployer@\($at)", "user-price-reader@\($at)") | not)] | first // "nobody" else empty end' \
+          "$DIR/acl" 2>/dev/null | devlab_cloud_plain)
         case "$MORE" in
           nobody) ;;
           "") WHY=$BROKEN ;;

@@ -43,11 +43,13 @@ devlab_gcp_api POST "/upload/storage/v1/b/$project-salaries/o?uploadType=media&n
   "Nodira,$((RANDOM % 900 + 1000))" >/dev/null
 
 # deployer's key. It asks for its tokens in this VM, and not at Google.
-rm -rf "$HOME_DIR/.google"
-install -d -m 700 "$HOME_DIR/.google"
+# What goes into the home is put together out of the learner's reach, and unpacked by `learner` below: the emulator took some seconds to start,
+# and what an open terminal has made in the home since then can't send root's files anywhere else.
+new=$STATE/home
+mkdir -p "$new/.google"
 devlab_gcp_api POST "/v1/projects/$project/serviceAccounts/$deployer/keys" '{}' | jq -r .privateKeyData | base64 -d |
-  jq --arg url "$DEVLAB_GCP_URL/token" '.token_uri = $url | .auth_uri = $url' >"$HOME_DIR/.google/deployer.json"
-jq -e '.private_key and .client_email' "$HOME_DIR/.google/deployer.json" >/dev/null || fail "there is no key for deployer."
+  jq --arg url "$DEVLAB_GCP_URL/token" '.token_uri = $url | .auth_uri = $url' >"$new/.google/deployer.json"
+jq -e '.private_key and .client_email' "$new/.google/deployer.json" >/dev/null || fail "there is no key for deployer."
 
 # The app's image, under a name that nobody can own on the internet: for Docker, `localhost/...` is a registry in this VM, and there is
 # none. So a typing error in the tag brings an error, and not a stranger's image from Docker Hub.
@@ -61,20 +63,16 @@ word=word-$(devlab_cloud_random 4)
 } >"$STATE/prices.csv"
 echo "$word" >"$STATE/word"
 umask 022
-# Put together out of the learner's reach, and unpacked by `learner`: the emulator took some seconds to start, and what an open terminal has made
-# in the home since then can't send root's files anywhere else.
-new=$STATE/home
-mkdir -p "$new/practice"
 cp -r files/shop-google "$new/shop-google"
+mkdir "$new/practice"
 cp -r files/tea "$new/practice/tea"
 install -m 755 files/ask.sh "$new/practice/ask"
 echo "$project" >"$new/practice/project"
 sed -i "s/acme-000000/$project/" "$new/shop-google/provider.tf" "$new/practice/tea/provider.tf"
 install -m 644 "$STATE/prices.csv" "$new/shop-google/prices.csv"
 echo "$word" >"$new/shop-google/VERSION"
-chown -R learner:learner "$HOME_DIR/.google"
-tar -C "$new" --owner=learner --group=learner -cf - shop-google practice | runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -c \
-  'umask 022 && rm -rf ~/shop-google ~/practice && tar -C ~ --no-same-permissions -xf -' || fail "the folders shop-google and practice can't be written."
+tar -C "$new" --owner=learner --group=learner -cf - .google shop-google practice | runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -c \
+  'umask 022 && rm -rf ~/.google ~/shop-google ~/practice && tar -C ~ --no-same-permissions -xf -' || fail "the folders .google, shop-google and practice can't be written."
 rm -rf "$new"
 
 echo "Trying OpenTofu, as learner..."
