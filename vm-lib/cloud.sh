@@ -765,9 +765,19 @@ devlab_cloud_alone() {
 }
 
 # The lines of a check in which something can stay unknown (it needs check.sh).
-# devlab_cloud_line <message> <reason, or "" when all is well>: PASS, or FAIL and why.
+# devlab_cloud_line <message> <reason, or "" when all is well>: PASS, or FAIL and why. When the emulator has stopped answering in the
+# middle of a check, a page is missing, too, or a server, and that looks like a mistake of the learner. So a reason counts only when the
+# emulator answers now.
+DEVLAB_CLOUD_ALIVE=devlab_cloud_services_ok
 devlab_cloud_line() {
-  if [ -z "$2" ]; then check "$1" true; else check "$1" false; info "$2"; fi
+  local why=$2
+  if [ -z "$why" ]; then
+    check "$1" true
+    return
+  fi
+  "$DEVLAB_CLOUD_ALIVE" 2>/dev/null || why=$DEVLAB_CLOUD_BROKEN
+  check "$1" false
+  info "$why"
 }
 # devlab_cloud_later <what>: a line that is left out. devlab_cloud_end, instead of `finish`, doesn't let the lab pass with one.
 DEVLAB_CLOUD_UNTESTED=""
@@ -795,7 +805,8 @@ DEVLAB_CLOUD_CODE=/var/cache/devlab/check-code
 # devlab_cloud_code <file> <seconds> <array of limits> <array of settings> <command...>: runs it in the copy as `learner`, with
 # nothing of root's environment, only the settings (NAME=value). What it says goes into <file> and <file>-error, that only
 # root can read, 5 MB at most, as any file that it writes: they lie in the memory. That limit is set behind runuser, as in
-# devlab_cloud_learner. Each run has a scope of systemd: for the limits (properties, for example MemoryMax=1500M), and as one name for all its processes, because nobody ends the provider of a tofu that was killed.
+# devlab_cloud_learner. Each run has a scope of systemd: for the limits (properties, for example MemoryMax=1500M), and as one name
+# for all its processes, because nobody ends the provider of a tofu that was killed.
 # With IPAddressDeny=any and some IPAddressAllow=... as limits the scope stops direct connections of tofu and its providers: a
 # module from the internet, a wrong endpoint. It is no wall against code that wants out: `learner` may use docker and sudo, whose
 # processes aren't in the scope, and the VM's resolver asks others.
