@@ -16,7 +16,7 @@ locals {
 provider "google" {
   project     = local.project
   region      = "europe-west1"
-  credentials = "~/.google/deployer.json" # the key of the service account deployer
+  credentials = pathexpand("~/.google/deployer.json") # the key of the service account deployer
 
   # Where the emulator keeps the rules of the project. Its other addresses are in /etc/environment.
   resource_manager_custom_endpoint = "http://localhost:4588/v1/"
