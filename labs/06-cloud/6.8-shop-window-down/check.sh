@@ -235,7 +235,7 @@ round() {
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $FOUND $HOST" >>"$DIR/answers"; done
 }
-REFRESH="Did tofu apply end with an error about CancelInstanceRefresh? Then the old servers are still there, see \"Good to know\" in the README."
+REFRESH="Did tofu apply end with an error about CancelInstanceRefresh? Then replace the servers by hand, as the README says under \"Good to know\"."
 # page_why <answers> <hosts>: what is wrong with them; nothing when all is well.
 page_why() {
   local wrong
