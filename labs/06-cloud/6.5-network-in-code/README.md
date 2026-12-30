@@ -62,6 +62,11 @@ away, and your Auto Scaling group brings a new one. Don't let `tofu apply` run a
 - **`already exists`?** When `tofu apply` is killed in the middle, something can be in the cloud that isn't in the state. Delete it with `aws`, and apply again.
 - **A target group can't change its port**, it can only be made new, and the old one is still in use then. So give it a `name_prefix` (6 characters at most) instead of a
   `name`, and `create_before_destroy` in a `lifecycle` block.
+- **`tofu apply` ends with an error about `CancelInstanceRefresh`?** You have changed the template again while the group was still replacing its servers. The emulator can't stop that. The
+  new template is there and `tofu plan` says `No changes`, but the servers stay old. Wait for half a minute, then replace them by hand:
+  `aws autoscaling start-instance-refresh --auto-scaling-group-name NAME`.
+- **All servers come from the group.** A single server in the code (`aws_instance`) with your launch template never comes to rest here: `tofu plan` wants to make it new each time, because the
+  emulator doesn't say from which template it came.
 - If the page doesn't come: `aws elbv2 describe-target-health --target-group-arn …` says what the load balancer thinks of each server.
 
 ## What is different in the real cloud

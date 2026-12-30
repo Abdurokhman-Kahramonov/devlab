@@ -77,8 +77,13 @@ def subnets: [$subnets[0].Subnets[] | select(.VpcId | mine) | .SubnetId];
 def tables: [$routes[0].RouteTables[] | select(.VpcId | mine)];
 def balancers: [$balancers[0].LoadBalancers[] | select(.VpcId | mine)];
 def asgs: [$asgs[0].AutoScalingGroups[] | select(any((.VPCZoneIdentifier // "") | split(",")[]; IN(subnets[])))];
-def machines: [$machines[0].Reservations[].Instances[] | select((.VpcId | mine) and (.State.Name | IN("pending", "running", "stopping", "stopped")))];
 def list: if type == "array" then . else [] end;
+# When the emulator was stopped, the group has new servers afterwards, and its old ones stay there as "stopped", for good. Nobody made them by
+# hand, and they serve nobody. Their tag says whose they were.
+def left_over: .State.Name == "stopped" and (.InstanceId | IN(asgs[].Instances[].InstanceId) | not)
+  and any(.Tags | list | .[]; .Key == "aws:autoscaling:groupName" and (.Value | IN(asgs[].AutoScalingGroupName)));
+def machines: [$machines[0].Reservations[].Instances[] | select((.VpcId | mine) and (.State.Name | IN("pending", "running", "stopping", "stopped")))
+  | select(left_over | not)];
 def rules($ids; permissions): [$groups[0].SecurityGroups[] | select(.GroupId | IN($ids[])) | .GroupName as $group | (permissions | list)[] as $rule
   | ($rule | (.UserIdGroupPairs | list | map(.GroupId)) + (.IpRanges | list | map(.CidrIp)) + (.Ipv6Ranges | list | map(.CidrIpv6))
       + (.PrefixListIds | list | map(.PrefixListId)))[] as $source
@@ -206,7 +211,7 @@ page_why() {
   case "$wrong" in
     "") ;;
     -) echo "Something answers, but it isn't the app with the version that start.sh gives it."; return ;;
-    *) echo "Version $wrong still answers. A changed template counts only for new servers; the old ones stay as they are until somebody replaces them. Does the block instance_refresh do that in your code? It starts only when \"version\" itself changes: latest_version, not \"\$Latest\"."; return ;;
+    *) echo "Version $wrong still answers. A changed template counts only for new servers; the old ones stay as they are until somebody replaces them. Does the block instance_refresh do that in your code? It starts only when \"version\" itself changes: latest_version, not \"\$Latest\". Or did tofu apply end with an error about CancelInstanceRefresh? Then start it by hand, as the README says under \"Good to know\"."; return ;;
   esac
   hosts=$(awk '{ print $3 }' "$1" | sort -u | wc -l)
   if [ "$hosts" -lt 2 ]; then echo "All twelve answers came from the same server. There have to be two."; return; fi
@@ -438,7 +443,7 @@ elif [ -z "$GROUPED" ]; then
   devlab_cloud_line "$M_HEAL" "$DEVLAB_CLOUD_BROKEN"
 elif [ -n "$ALONE" ]; then
   devlab_cloud_line "$M_HEAL" "The server $ALONE belongs to no Auto Scaling group, so nobody would bring it back when it is lost. (The check has taken none away.)"
-elif ! devlab_cloud_root ec2 terminate-instances --instance-ids "$VICTIM" >/dev/null 2>&1; then
+elif ask loss ec2 terminate-instances --instance-ids "$VICTIM"; ! came loss; then
   devlab_cloud_line "$M_HEAL" "$DEVLAB_CLOUD_BROKEN"
 else
   STARTED=$(devlab_cloud_uptime)
