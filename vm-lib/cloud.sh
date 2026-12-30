@@ -1066,6 +1066,37 @@ devlab_cloud_address() {
   devlab_cloud_ours "$address" && echo "$address"
 }
 
+# devlab_cloud_forget_targets <instance id> <file>: after this machine was taken away. Takes the entries of all machines that are gone out of the
+# target groups. An Auto Scaling group does that only for its own ones, on the port of the target group. What somebody has made by hand stays, and
+# it leads to the old address. A new machine often gets this address, and then it would get visitors although nobody has registered it.
+# <file> is the answer of describe-instances from before. An entry can also be an address: then it stays only when it belongs to a machine that ran
+# before and wasn't taken away, because a new one may have one of the old addresses already. 1: nobody knows whether they are all out.
+devlab_cloud_forget_targets() {
+  local groups group list targets="" machines gone target end
+  end=$(($(devlab_cloud_uptime) + 60))
+  groups=$(devlab_cloud_root elbv2 describe-target-groups --output json 2>/dev/null | jq -er '.TargetGroups | map(.TargetGroupArn) | join(" ")') || return 1
+  for group in $groups; do
+    [ "$(devlab_cloud_uptime)" -lt "$end" ] || return 1
+    list=$(devlab_cloud_root elbv2 describe-target-health --target-group-arn "$group" --output json 2>/dev/null |
+      jq -ec --arg group "$group" '.TargetHealthDescriptions | map(.Target | {group: $group, id: .Id, port: .Port})') || return 1
+    targets+=$list
+  done
+  # Asked after the entries, so a new machine that has one is in this answer.
+  machines=$(devlab_cloud_root ec2 describe-instances --output json 2>/dev/null) || return 1
+  gone=$({ echo "$machines"; cat "$2"; echo "$targets"; } | jq -r -s --arg id "$1" '
+    def alive: [.Reservations[].Instances[] | select(.State.Name | IN("pending", "running"))];
+    (.[0] | alive | map(.InstanceId) | if length == 0 then error("no machines") else . end) as $ids
+    | (.[1] | alive | map(select(.InstanceId != $id) | .PublicIpAddress, .PrivateIpAddress)) as $addresses
+    | .[2:][][] | select(if .id | startswith("i-") then .id == $id or (.id | IN($ids[]) | not)
+        elif .id | startswith("arn:") then false else (.id | IN($addresses[]) | not) end)
+    | "\(.group) Id=\(.id),Port=\(.port)"') || return 1
+  while read -r group target; do
+    [ -n "$group" ] || continue
+    [ "$(devlab_cloud_uptime)" -lt "$end" ] || return 1
+    devlab_cloud_root elbv2 deregister-targets --target-group-arn "$group" --targets "$target" </dev/null >/dev/null 2>&1 || return 1
+  done <<<"$gone"
+}
+
 # devlab_cloud_machines_ok <number>: at least so many machines should run, and every one does, at the address that AWS
 # names. After a restart of the VM this can take 20 s.
 devlab_cloud_machines_ok() {

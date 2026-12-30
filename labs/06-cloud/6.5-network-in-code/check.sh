@@ -430,6 +430,15 @@ fi
 
 # --- One server less ---
 
+# forget: after a server was taken away. Until the entries of all servers that are gone are out (0 in the file `forgotten`), an answer of a new
+# server says nothing: it can come through an entry that was made by hand for an old one. The file with the servers from before is a copy,
+# because the check asks for them again later.
+forget() {
+  devlab_cloud_forget_targets "$VICTIM" "$DIR/machines-before"
+  echo $? >"$DIR/forgetting"
+  mv "$DIR/forgetting" "$DIR/forgotten"
+}
+
 # Every server that answers has to be in a group. One that nobody would bring back isn't taken away.
 VICTIM="" ALONE="" GROUPED=yes
 if [ -n "$SERVING" ]; then
@@ -448,20 +457,25 @@ elif ask loss ec2 terminate-instances --instance-ids "$VICTIM"; ! came loss; the
   devlab_cloud_line "$M_HEAL" "$DEVLAB_CLOUD_BROKEN"
 else
   STARTED=$(devlab_cloud_uptime)
-  ALL=0 GOOD=0 NEW="" TOOK=0 CAME=0
+  ALL=0 GOOD=0 NEW="" TOOK=0 CAME=0 READY=""
+  cp "$DIR/machines" "$DIR/machines-before"
+  go forget >/dev/null 2>&1
   while [ "$TOOK" -lt 90 ]; do
+    [ "$(cat "$DIR/forgotten" 2>/dev/null)" != 0 ] || READY=yes
     visit
     ALL=$((ALL + 1))
     if [ "$STATUS" = 200 ]; then
       GOOD=$((GOOD + 1))
-      if [ -z "$NEW" ] && [ "$HOST" != - ] && ! grep -q "^$HOST " "$DIR/hosts"; then NEW=$VERSION CAME=$TOOK; fi
+      if [ -z "$NEW" ] && [ -n "$READY" ] && [ "$HOST" != - ] && ! grep -q "^$HOST " "$DIR/hosts"; then NEW=$VERSION CAME=$TOOK; fi
     fi
     TOOK=$(($(devlab_cloud_uptime) - STARTED))
     # Some more after the new one, so that a single lost request doesn't decide.
     if [ -n "$NEW" ] && [ "$ALL" -ge 100 ]; then break; fi
     sleep 0.1
   done
-  if [ -z "$NEW" ]; then
+  if [ -z "$READY" ]; then
+    WHY=$DEVLAB_CLOUD_BROKEN
+  elif [ -z "$NEW" ]; then
     WHY="After 90 seconds no new server answers. What does the group say? aws autoscaling describe-scaling-activities. And does a new server get into the target group?"
   elif [ "$NEW" != v2 ]; then
     WHY="The new server answers with version $NEW."
