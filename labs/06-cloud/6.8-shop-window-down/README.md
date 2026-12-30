@@ -58,6 +58,9 @@ nothing gets lost when your role allows it. Don't let `tofu apply` run at the sa
 ## Good to know
 
 - **After `tofu apply`, wait for half a minute.** When the launch template has changed, the group replaces its servers.
+- **`tofu apply` ends with an error about `CancelInstanceRefresh`?** You have applied again while the group was still replacing its servers. The emulator can't stop that. Your change is in the
+  cloud and `tofu plan` says `No changes`, but the servers stay old. Wait for half a minute, then replace them by hand:
+  `aws autoscaling start-instance-refresh --auto-scaling-group-name shop-window`.
 - **Repair one thing, then look again.** The next problem is often only visible when the first one is gone.
 - **The same rules as in lab 6.5:** the state stays in the folder, you use only the provider `aws`, and a variable gets its value from a default or from `terraform.tfvars`.
 - **Why do the security groups have their rules inside** (`ingress` and `egress` blocks), although the page of the provider recommends resources of their own? With the blocks, the code says "these rules and no

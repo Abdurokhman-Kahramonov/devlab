@@ -235,6 +235,7 @@ round() {
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $FOUND $HOST" >>"$DIR/answers"; done
 }
+REFRESH="Did tofu apply end with an error about CancelInstanceRefresh? Then the old servers are still there, see \"Good to know\" in the README."
 # page_why <answers> <hosts>: what is wrong with them; nothing when all is well.
 page_why() {
   local wrong
@@ -243,14 +244,14 @@ page_why() {
     "") ;;
     000) echo "No answer from http://$NAME within 2 seconds. Does the load balancer have a listener on port 80?"; return ;;
     503) echo "The load balancer says 503: it has no server to send the visitors to. Who is in its target group?"; return ;;
-    502 | 504) echo "The load balancer says $wrong: it has sent a visitor on, and at the other end nobody answered. Where does it send them, and what listens there? If you have just applied a change, the new servers need a moment."; return ;;
+    502 | 504) echo "The load balancer says $wrong: it has sent a visitor on, and at the other end nobody answered. Where does it send them, and what listens there? If you have just applied a change, the new servers need a moment. $REFRESH"; return ;;
     *) echo "The load balancer answers with ${wrong}, and not with the page."; return ;;
   esac
   wrong=$(awk -v want="$TEXT" '$2 != want { print $2; exit }' "$1")
   case "$wrong" in
     "") ;;
     -) echo "Something answers, but it isn't the page of the shop window."; return ;;
-    none) echo "The app answers, but without a text. start.sh gets it from the settings when a server starts."; return ;;
+    none) echo "The app answers, but without a text. start.sh gets it from the settings when a server starts. $REFRESH"; return ;;
     *) echo "The page says \"$wrong\", and that isn't the text that Karim has written into s3://$BUCKET/$SETTINGS."; return ;;
   esac
   wrong=$(awk 'FILENAME == ARGV[1] { ours[$1] = 1; next } !($3 in ours) { print $3; exit }' "$2" "$1")
