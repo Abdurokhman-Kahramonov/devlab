@@ -605,9 +605,16 @@ devlab_cloud_line "$M_PLAN" "$WHY"
 
 # --- The page, the servers, their groups and their role ---
 
+# forget <id>: after this server was taken away. Until the entries of all servers that are gone are out (0 in the file `forgotten`), an answer of a
+# new server says nothing: it can come through an entry that was made by hand for an old one.
+forget() {
+  devlab_cloud_forget_targets "$1" "$DIR/machines-before"
+  echo $? >"$DIR/forgetting"
+  mv "$DIR/forgetting" "$DIR/forgotten"
+}
 # after_loss: takes the server away that has answered first, and waits for a new one. Its line, and an INFO.
 after_loss() {
-  local victim started took=0 new="" found="" why=""
+  local victim started took=0 new="" found="" why="" ready=""
   victim=$(awk 'FILENAME == ARGV[1] { id[$1] = $2; next } { print id[$3]; exit }' "$DIR/hosts" "$DIR/answers")
   [ -z "$victim" ] || ask loss ec2 terminate-instances --instance-ids "$victim"
   if [ -z "$victim" ] || ! came loss; then
@@ -615,16 +622,21 @@ after_loss() {
     return
   fi
   started=$(devlab_cloud_uptime)
+  cp "$DIR/machines" "$DIR/machines-before"
+  go forget "$victim" >/dev/null 2>&1
   while [ "$took" -lt 90 ]; do
+    [ "$(cat "$DIR/forgotten" 2>/dev/null)" != 0 ] || ready=yes
     visit
     took=$(($(devlab_cloud_uptime) - started))
-    if [ "$STATUS" = 200 ] && [ "$HOST" != - ] && ! grep -q "^$HOST " "$DIR/hosts"; then
+    if [ -n "$ready" ] && [ "$STATUS" = 200 ] && [ "$HOST" != - ] && ! grep -q "^$HOST " "$DIR/hosts"; then
       new=$HOST found=$FOUND
       break
     fi
     sleep 0.2
   done
-  if [ "$found" = none ]; then
+  if [ -z "$ready" ]; then
+    why=$DEVLAB_CLOUD_BROKEN
+  elif [ "$found" = none ]; then
     why="The new server answers, but its app has no text. start.sh gets it from the settings when a server starts."
   elif [ -z "$new" ]; then
     why="After 90 seconds no new server answers. A new one knows only what the launch template and the user data tell it; what somebody has repaired by hand on the old servers isn't there. Look into the newest server: /var/log/cloud-init-output.log and /var/log/shop-window.log"
