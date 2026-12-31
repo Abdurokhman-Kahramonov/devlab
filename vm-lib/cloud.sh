@@ -1314,6 +1314,352 @@ devlab_cloud_nothing_left() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The shop window of 6.5 when it is finished, with a role and a bucket for its settings. 6.8 begins with it, and breaks it.
+
+# devlab_cloud_with_network <text>: for a setup, after devlab_cloud_start. It builds all of it as a learner would: the user `builder` with his
+# keys in ~/.aws, and the code in ~/shop-window, applied by `learner`, so the state is there, too. The servers get the text from
+# s3://acme-settings/shop-window/settings.env when they start, and the page shows it. ~/.ssh has the key `acme` for them. It returns when
+# two servers answer with the text. What the learner has at these places is deleted first.
+devlab_cloud_with_network() {
+  local text=$1 home=/home/learner dir office rc=0
+  if [[ ! $text =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "devlab: not a text for the page: $text" >&2
+    return 1
+  fi
+  # This VM's own address in the network of the servers: for them the office.
+  office=$(ip -4 -o addr show to "$DEVLAB_CLOUD_SUBNET" | awk '{ sub("/.*", "", $4); print $4; exit }')
+  if [[ ! $office =~ ^[0-9.]+$ ]]; then
+    echo "devlab: this VM has no address in the servers' network" >&2
+    return 1
+  fi
+  devlab_cloud_window_ssh || return 1
+  # `rm` takes a link away and not what it leads to, so root writes only into new files.
+  rm -rf "$home/.aws" "$home/shop-window" "$home/.ssh/config" "$home/.ssh/acme" || return 1
+  dir=$(devlab_cloud_temp folder) || return 1
+  devlab_cloud_window_keys "$dir" && devlab_cloud_window_code "$dir/code" "$office/32" &&
+    install -d -o learner -g learner -m 700 "$home/.aws" "$home/.ssh" &&
+    install -o learner -g learner -m 600 "$dir/credentials" "$home/.aws/credentials" &&
+    install -o learner -g learner -m 600 "$dir/config" "$dir/acme" "$home/.ssh/" &&
+    install -d -o learner -g learner -m 755 "$home/shop-window" &&
+    install -o learner -g learner -m 644 "$dir"/code/* "$home/shop-window/" || rc=1
+  rm -rf "${dir:?}"
+  [ "$rc" = 0 ] || return 1
+  devlab_cloud_window_tofu init -no-color -input=false >/dev/null || return 1
+  devlab_cloud_window_tofu apply -no-color -input=false -auto-approve >/dev/null || return 1
+  # After the bucket. Until the settings are there, the servers ask for them again and again.
+  printf '# The settings of the shop window.\nTEXT=%s\n' "$text" |
+    devlab_cloud_root s3 cp --quiet - s3://acme-settings/shop-window/settings.env || return 1
+  devlab_cloud_until 120 devlab_cloud_window_shows "$text" && return 0
+  echo "devlab: the shop window doesn't answer from two servers with its text" >&2
+  return 1
+}
+
+# devlab_cloud_window_ssh: a ~/.ssh that is a link becomes a real folder, or root would write where it leads to, and give that folder away.
+# `learner` does it himself, so nothing happens that he couldn't do. The keys that let him (and devlab's terminal) in come along.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_window_ssh() {
+  [ -L /home/learner/.ssh ] || return 0
+  timeout -k 2 10 runuser -u learner -- env -i PATH=/usr/bin:/bin HOME=/home/learner bash -c 'new=$(mktemp -d ~/.ssh-XXXXXX) || exit 1
+    cp ~/.ssh/authorized_keys "$new/" 2>/dev/null
+    rm ~/.ssh && mv -T "$new" ~/.ssh' </dev/null && [ ! -L /home/learner/.ssh ] && return 0
+  echo "devlab: ~/.ssh is a link, and it can't be made a folder" >&2
+  return 1
+}
+
+# devlab_cloud_window_shows <text>: twelve visitors in a row get the page with this text, from two servers.
+devlab_cloud_window_shows() {
+  local name answers
+  name=$(devlab_cloud_root elbv2 describe-load-balancers --names front --query 'LoadBalancers[0].DNSName' --output text 2>/dev/null) || return 1
+  [[ $name =~ ^[A-Za-z0-9.-]+$ ]] || return 1
+  answers=$(for _ in {1..12}; do
+    curl -q -s -m 2 --proto '=http' --noproxy '*' --resolve "$name:80:127.0.0.1" "http://$name/" || true
+  done)
+  [ "$(grep -cF "Hello from go-hello $1 on " <<<"$answers")" = 12 ] && [ "$(sort -u <<<"$answers" | wc -l)" = 2 ]
+}
+
+# devlab_cloud_window_tofu <tofu arguments>: in ~/shop-window, as `learner`, with a clean environment, without questions.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_window_tofu() {
+  timeout -k 5 240 runuser -u learner -- env -i HOME=/home/learner USER=learner LOGNAME=learner LANG=C.UTF-8 \
+    PATH=/usr/local/bin:/usr/bin:/bin TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" TF_IN_AUTOMATION=1 AWS_ENDPOINT_URL="$DEVLAB_CLOUD_URL" \
+    AWS_REGION="$DEVLAB_CLOUD_REGION" AWS_DEFAULT_REGION="$DEVLAB_CLOUD_REGION" AWS_EC2_METADATA_DISABLED=true \
+    bash -c 'umask 022 && cd ~/shop-window && exec tofu "$@"' bash "$@" </dev/null
+}
+
+# devlab_cloud_window_keys <folder>: the user `builder` and the key pair `acme`; the learner's files for both are in the folder then.
+devlab_cloud_window_keys() {
+  local dir=$1
+  devlab_cloud_root iam create-user --user-name builder >/dev/null &&
+    devlab_cloud_root iam put-user-policy --user-name builder --policy-name builder --policy-document \
+      '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ec2:*","elasticloadbalancing:*","autoscaling:*","s3:*","iam:*"],"Resource":"*"}]}' ||
+    return 1
+  devlab_cloud_root iam create-access-key --user-name builder --output json |
+    jq -er '.AccessKey | "[default]\naws_access_key_id = \(.AccessKeyId)\naws_secret_access_key = \(.SecretAccessKey)"' \
+      >"$dir/credentials" || return 1
+  ssh-keygen -q -t ed25519 -N '' -C acme -f "$dir/acme" </dev/null || return 1
+  DEVLAB_CLOUD_FILES=yes devlab_cloud_root ec2 import-key-pair --key-name acme --public-key-material "fileb://$dir/acme.pub" \
+    >/dev/null || return 1
+  cat >"$dir/config" <<'FILE'
+# Made by the lab. The servers of this lab are made new all the time and get used addresses again, so their host keys
+# aren't compared here. At work, never switch that off.
+Host 10.250.60.*
+  User root
+  IdentityFile ~/.ssh/acme
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  LogLevel ERROR
+  ConnectTimeout 5
+FILE
+}
+
+# devlab_cloud_window_code <folder> <the office's address, as a.b.c.d/32>: main.tf, network.tf, role.tf, servers.tf and start.sh.
+# 6.5's solution is the pattern. Two things have to stay as they are: the rules of a group are blocks inside it (otherwise a plan says
+# nothing about a rule made by hand), and the target group can be made new while the balancer still uses the old one.
+devlab_cloud_window_code() {
+  local dir=$1 office=$2
+  install -d -m 700 "$dir" || return 1
+  cat >"$dir/main.tf" <<'FILE' || return 1
+# Acme's shop window: a load balancer, and behind it two servers in two zones. (Nodira)
+#   network.tf   the network, and who may go where
+#   role.tf      the bucket with the settings, and what the servers may read there
+#   servers.tf   the load balancer and the servers
+#   start.sh     what a new server does when it starts
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "6.75.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+FILE
+  cat >"$dir/network.tf" <<'FILE' || return 1
+locals {
+  zones = { a = 1, b = 2 }
+
+  # The address of our office. SSH to the servers is only for us.
+  office = "@OFFICE@"
+}
+
+resource "aws_vpc" "main" {
+  cidr_block = "10.20.0.0/16"
+  tags       = { Name = "shop-window" }
+}
+
+resource "aws_internet_gateway" "main" {
+  vpc_id = aws_vpc.main.id
+}
+
+resource "aws_subnet" "public" {
+  for_each                = local.zones
+  vpc_id                  = aws_vpc.main.id
+  availability_zone       = "us-east-1${each.key}"
+  cidr_block              = "10.20.${each.value}.0/24"
+  map_public_ip_on_launch = true
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.main.id
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.main.id
+  }
+}
+
+resource "aws_route_table_association" "public" {
+  for_each       = aws_subnet.public
+  subnet_id      = each.value.id
+  route_table_id = aws_route_table.public.id
+}
+
+# The load balancer: everybody may come.
+resource "aws_security_group" "front" {
+  name   = "front"
+  vpc_id = aws_vpc.main.id
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+# The servers: the page for the load balancer, SSH for the office, and nothing for anybody else.
+resource "aws_security_group" "web" {
+  name   = "web"
+  vpc_id = aws_vpc.main.id
+  ingress {
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.front.id]
+  }
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = [local.office]
+  }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+FILE
+  sed -i "s#@OFFICE@#$office#" "$dir/network.tf" || return 1
+  cat >"$dir/role.tf" <<'FILE' || return 1
+# The settings of all of Acme's programs. The files in it come from the people in the office, not from this code.
+resource "aws_s3_bucket" "settings" {
+  bucket = "acme-settings"
+}
+
+resource "aws_s3_bucket_public_access_block" "settings" {
+  bucket                  = aws_s3_bucket.settings.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# The role of the servers. They read their own settings with it, and nothing else.
+resource "aws_iam_role" "web" {
+  name = "shop-window"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "web" {
+  name = "read-settings"
+  role = aws_iam_role.web.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "s3:GetObject"
+      Resource = "${aws_s3_bucket.settings.arn}/shop-window/settings.env"
+    }]
+  })
+}
+
+resource "aws_iam_instance_profile" "web" {
+  name = "shop-window"
+  role = aws_iam_role.web.name
+}
+FILE
+  cat >"$dir/servers.tf" <<'FILE' || return 1
+resource "aws_lb" "front" {
+  name            = "front"
+  security_groups = [aws_security_group.front.id]
+  subnets         = [for subnet in aws_subnet.public : subnet.id]
+}
+
+resource "aws_lb_target_group" "web" {
+  name_prefix          = "web-"
+  vpc_id               = aws_vpc.main.id
+  port                 = 8080
+  protocol             = "HTTP"
+  deregistration_delay = 5
+  health_check {
+    path                = "/health"
+    interval            = 5
+    timeout             = 2
+    healthy_threshold   = 2
+    unhealthy_threshold = 2
+  }
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_lb_listener" "http" {
+  load_balancer_arn = aws_lb.front.arn
+  port              = 80
+  protocol          = "HTTP"
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+}
+
+resource "aws_launch_template" "web" {
+  name                   = "shop-window"
+  image_id               = "ami-devlab"
+  instance_type          = "t3.micro"
+  key_name               = "acme"
+  vpc_security_group_ids = [aws_security_group.web.id]
+  user_data              = filebase64("${path.module}/start.sh")
+  iam_instance_profile {
+    name = aws_iam_instance_profile.web.name
+  }
+}
+
+resource "aws_autoscaling_group" "web" {
+  name                = "shop-window"
+  min_size            = 2
+  max_size            = 4
+  desired_capacity    = 2
+  vpc_zone_identifier = [for subnet in aws_subnet.public : subnet.id]
+  target_group_arns   = [aws_lb_target_group.web.arn]
+  health_check_type   = "ELB"
+  launch_template {
+    id      = aws_launch_template.web.id
+    version = aws_launch_template.web.latest_version
+  }
+  instance_refresh {
+    strategy = "Rolling"
+  }
+}
+
+output "url" {
+  value = "http://${aws_lb.front.dns_name}"
+}
+FILE
+  cat >"$dir/start.sh" <<'FILE'
+#!/usr/bin/env bash
+# The user data of the servers: AWS runs this once, as root, when a new server starts. What it says goes into
+# /var/log/cloud-init-output.log on the server.
+set -euo pipefail
+
+# The page: it gets its settings with the role of the server, and then it starts the app on port 8080.
+# As long as there are no settings, it asks again every 5 seconds.
+cat >/usr/local/bin/shop-window <<'PAGE'
+#!/bin/bash
+SETTINGS=acme-settings/shop-window/settings.env
+until s3get "$SETTINGS" >/etc/shop-window.env; do sleep 5; done
+APP_VERSION=$(sed -n 's/^TEXT=//p' /etc/shop-window.env) PORT=8080 exec /opt/go-hello
+PAGE
+chmod 755 /usr/local/bin/shop-window
+
+# Now, and at every later start of the server. What the page says goes into /var/log/shop-window.log.
+cat >/etc/rc.local <<'RC'
+#!/bin/bash
+/usr/local/bin/shop-window >>/var/log/shop-window.log 2>&1 &
+RC
+chmod 755 /etc/rc.local
+/etc/rc.local
+FILE
+}
+
+# ---------------------------------------------------------------------------------------------
 # Self-test: at the end of the first boot, everything the labs build on. It leaves things behind;
 # devlab_cloud_reset clears them.
 
