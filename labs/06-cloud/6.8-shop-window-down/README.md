@@ -51,7 +51,7 @@ Leave alone what isn't broken: don't delete the bucket or the state, and don't b
 - The key that went round that evening is refused, and its user has no active key any more, also no new one.
 - The postmortem isn't checked, but the check reminds you if it is missing.
 
-The check takes a minute or two. It never works in your folder: it makes a copy, and only plans there. It takes one server away, and your group brings a new one. With the servers' role it tries to
+The check takes a minute or two. It never works in your folder: it makes a copy, and only plans there. It takes one server away, and your group brings a new one; entries of servers that are gone are taken out of the target groups. With the servers' role it tries to
 write things that must be refused; its own files are called `devlab-check-…`, and it takes them away again. It also tries to write over the settings of the shop window, but with exactly the text that is in the file already, so
 nothing gets lost when your role allows it. Don't let `tofu apply` run at the same time.
 

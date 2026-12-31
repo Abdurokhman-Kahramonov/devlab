@@ -7,7 +7,8 @@
 #   3. With the role of a server it tries what the role has to do, and what it must not be able to do. It can't try everything, so it reads the
 #      role's policies, too. Then it is a stranger at the bucket, and somebody with the key from the chat. "Refused" counts only when the
 #      emulator proves at that time that it refuses at all (devlab_cloud_enforced, D86).
-# What it changes of the learner's: the one server (the group starts a new one, also when the check is killed meanwhile), and with the role
+# What it changes of the learner's: the one server (the group starts a new one, also when the check is killed meanwhile), the entries of
+# servers that are gone, which it takes out of the target groups, and with the role
 # it tries to write the settings file with exactly the text that it has just read there.
 # Its own things are called devlab-check-..., and `cleanup` takes them away, also what a killed check has left.
 #
