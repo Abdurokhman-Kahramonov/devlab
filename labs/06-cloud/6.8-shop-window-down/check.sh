@@ -372,8 +372,7 @@ keys() {
   [ -n "$KEY_TOKEN" ]
 }
 # role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows. GONE=yes: the server names a profile that
-# has been deleted. A name may begin with "-", so `aws` gets it with
-# a "=" before it.
+# has been deleted. A name may begin with "-", so `aws` gets it with a "=" before it.
 role_of() {
   local name='^[A-Za-z0-9_+=,.@-]+$'
   ROLE="" GONE=""
@@ -395,7 +394,7 @@ role_why() {
     return
   fi
   if [ -n "$GONE" ]; then
-    echo "The servers name the instance profile $PROFILE, and it doesn't exist any more. Your code needs an instance profile with the role in it, and the launch template has to name that one. After tofu apply only new servers have it."
+    echo "The servers name the instance profile $PROFILE, and it doesn't exist any more. Your code needs an instance profile with the role in it, and the launch template has to name that one. Servers that run already may have to be replaced after tofu apply: aws autoscaling start-instance-refresh --auto-scaling-group-name ..."
     return
   fi
   if [ "$ROLE" = none ]; then echo "The servers' instance profile $PROFILE has no role in it."; return; fi
@@ -462,7 +461,7 @@ known_why() {
       if [[ "; $answer" == *"; the instance profile "* ]]; then
         by_hand+=", aws iam remove-role-from-instance-profile and then aws iam delete-instance-profile"
       fi
-      if [[ "; $answer" == *"; the role "* ]]; then by_hand+=", aws iam delete-role, when it is in no instance profile and has no policies any more"; fi
+      if [[ "; $answer" == *"; the role "* ]]; then by_hand+=", aws iam delete-role, when it has no policies any more and is in no instance profile (aws iam remove-role-from-instance-profile)"; fi
       echo "This isn't in the code of ~/shop-window: $answer. Somebody has made it by hand, and tofu plan doesn't show such a thing. Whoever builds the shop window again from the code won't have it. First delete it by hand (${by_hand#, }). If it is needed, then write it into the code, and tofu apply makes it again. Without the deleting, tofu apply can say \"already exists\". The other way is to keep it: write it into the code, and take it over with tofu import before you apply."
       ;;
   esac
