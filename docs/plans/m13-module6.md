@@ -76,7 +76,7 @@ All: *decided on the owner's behalf 2026-12-27, for review.*
 has both emulators' digests [review]. Never below 2.7.0 (advisories, above). *Instead:* its program for Linux from GitHub: no Docker Hub, but 413 MB, not 101. AWS's own emulator has the best name, but says itself that it
 isn't for testing rights.
 
-**D82 — Google Cloud is one lab,** with floci-gcp 0.16.0. Cloud Storage, a service account, Cloud Run; no Compute Engine. The tutorial has a table
+**D82 — Google Cloud is one lab,** with floci-gcp (0.16.0; since 2026-12-31 0.17.0). Cloud Storage, a service account, Cloud Run; no Compute Engine. The tutorial has a table
 AWS ↔ Google Cloud. *Instead:* no Google lab at all (then the module's name is wrong), or two labs on an emulator below version 1.0
 that can't carry them.
 
@@ -170,8 +170,8 @@ gap in its numbers then.
 | Part | Pin | Download, amd64 |
 |---|---|---|
 | Docker Engine | D27 | 96 MB |
-| Floci 2.7.0, `floci/floci` | index `sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687`, amd64 and arm64 | 106 MB |
-| floci-gcp 0.16.0, `floci/floci-gcp` | index `sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921`, amd64 and arm64 | 81 MB |
+| Floci 2.8.0, `floci/floci` | index `sha256:092a38326ddcdee9f9c07bb1d192835951337ae7233e3c47c4e3939790a0bfea`, amd64 and arm64 | 118 MB |
+| floci-gcp 0.17.0, `floci/floci-gcp` | index `sha256:db1fac9b53a9c0bb836aa80cd03a8ab9aa9c46af5a7333736f9e6a2876149c0e`, amd64 and arm64 | 81 MB |
 | Floci's helpers: `alpine/socat:1.8.1.3` (open ports; `FLOCI_SERVICES_EC2_SOCAT_IMAGE`) | index `sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6`, amd64 and arm64 | 4 MB |
 | the packet filter's helper, built in `clean` from `alpine:3.25` with `nftables iproute2 socat curl iptables` (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_HELPER_IMAGE`); otherwise Floci builds one itself, only with internet | base `sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc` | 9 MB |
 | `eclipse-temurin:21-jre-noble`, `postgres:17-alpine` | D28 | 237 MB |
@@ -361,7 +361,7 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
    - **2a. The providers in `tofu.sh` and the owners in `labs-e2e-modules.py`** (lab-author; security-reviewer: a CI script, pinned downloads), nothing else. That script is shared, so **CI runs all modules**, once, for a small change. *Done when:* all are green, and `cap`'s
      files are the same as before.
    - **2b. The VM `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`. Module 6 has no lab until step 3, so CI tests nothing of it, and the PR says so. Done, with the numbers under "The VM `cloud`" and:
-     - **Signatures.** Floci: cosign 3.1.7 says yes for `release.yml@refs/tags/2.7.0`, no for another tag. floci-gcp isn't signed: trusted on first use, said at the pin.
+     - **Signatures.** Floci: cosign 3.1.7 says yes for `release.yml@refs/tags/2.7.0`, no for another tag. floci-gcp isn't signed: trusted on first use, said at the pin. Bump of 2026-12-31: yes for 2.8.0 with `refs/tags/2.8.0`, no with `2.7.0`; the registry lists no signature for floci-gcp 0.17.0.
      - **Start and reset:** Floci 2.8 s with everything of the lab before removed, floci-gcp 2.6 s. After `kill -9` at four moments of a start the next one was good.
      - **Restart of the VM.** Filter off: machine, balancer, database and the role's rights are back after 17 s (2 of 2). Filter on: addresses right, `office` in, `visitor` out (3 of 3, and 3 of 3 restarts of Docker alone). Once in about 13 restarts all machines came back `stopped`: Floci, ended politely, writes that down. Now a unit kills it before Docker stops: 19 of 19 (that alone could be luck; the journal shows the order).
      - **Repairs:** a missing AWS CLI, a changed provider, missing images: 11 to 25 s, names closed all the time, also after a kill. A changed file is refused.
