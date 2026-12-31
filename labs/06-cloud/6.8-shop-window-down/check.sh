@@ -372,16 +372,18 @@ keys() {
   read -r KEY_ID KEY_SECRET KEY_TOKEN < <(exec 9>&-; devlab_cloud_from "$1" "${KEYS_SCRIPT/ROLE/$ROLE}" 15 2>/dev/null | head -c 4000 | tr -d '\0')
   [ -n "$KEY_TOKEN" ]
 }
-# role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows. A name may begin with "-", so `aws` gets it with
+# role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows. GONE=yes: the server names a profile that
+# has been deleted. A name may begin with "-", so `aws` gets it with
 # a "=" before it.
 role_of() {
   local name='^[A-Za-z0-9_+=,.@-]+$'
-  ROLE=""
+  ROLE="" GONE=""
   PROFILE=$(facts "machines[] | select(.InstanceId == \"$1\") | .IamInstanceProfile.Arn // \"none\"")
   PROFILE=${PROFILE##*/}
   if [ "$PROFILE" = none ]; then ROLE=none; fi
   if [ "$PROFILE" = none ] || [[ ! $PROFILE =~ $name ]]; then return; fi
   ask profile iam get-instance-profile --instance-profile-name="$PROFILE"
+  if [ "$(error_of profile)" = NoSuchEntity ]; then ROLE=none GONE=yes; fi
   came profile || return
   ROLE=$(jq -r '.InstanceProfile.Roles[0].RoleName // "none"' "$DIR/profile" 2>/dev/null)
   [[ $ROLE =~ $name ]] || ROLE=""
@@ -391,6 +393,10 @@ role_why() {
   local server=$1 entry
   if [ "$PROFILE" = none ]; then
     echo "The servers have no role any more: the launch template names no instance profile. They need one to read their settings."
+    return
+  fi
+  if [ -n "$GONE" ]; then
+    echo "The servers name the instance profile $PROFILE, and it doesn't exist any more. Your code needs an instance profile with the role in it, and the launch template has to name that one. After tofu apply only new servers have it."
     return
   fi
   if [ "$ROLE" = none ]; then echo "The servers' instance profile $PROFILE has no role in it."; return; fi
@@ -453,9 +459,11 @@ known_why() {
         by_hand+=", aws iam detach-role-policy and then, when it is no policy of AWS itself, aws iam delete-policy"
       fi
       if [[ $answer == *"the policy of the bucket "* ]]; then by_hand+=", aws s3api delete-bucket-policy"; fi
-      if [[ "; $answer" == *"; the instance profile "* || "; $answer" == *"; the role "* ]]; then
-        by_hand+=", aws iam remove-role-from-instance-profile and then aws iam delete-instance-profile and aws iam delete-role, after the role's policies"
+      # Each only for what is really made by hand: a profile by hand can have the role of the code in it.
+      if [[ "; $answer" == *"; the instance profile "* ]]; then
+        by_hand+=", aws iam remove-role-from-instance-profile and then aws iam delete-instance-profile"
       fi
+      if [[ "; $answer" == *"; the role "* ]]; then by_hand+=", aws iam delete-role, when it is in no instance profile and has no policies any more"; fi
       echo "This isn't in the code of ~/shop-window: $answer. Somebody has made it by hand, and tofu plan doesn't show such a thing. Whoever builds the shop window again from the code won't have it. First delete it by hand (${by_hand#, }). If it is needed, then write it into the code, and tofu apply makes it again. Without the deleting, tofu apply can say \"already exists\". The other way is to keep it: write it into the code, and take it over with tofu import before you apply."
       ;;
   esac
@@ -640,9 +648,9 @@ after_loss() {
   elif [ "$found" = none ]; then
     why="The new server answers, but its app has no text. start.sh gets it from the settings when a server starts."
   elif [ -z "$new" ]; then
-    why="After 90 seconds no new server answers. A new one knows only what the launch template and the user data tell it; what somebody has repaired by hand on the old servers isn't there. Look into the newest server: /var/log/cloud-init-output.log and /var/log/shop-window.log"
+    why="After 90 seconds no new server answers. What somebody has repaired by hand, on the old servers or in the target group, doesn't count for a new one. Has the group started one? aws autoscaling describe-scaling-activities. On which port does the target group send visitors to it? aws elbv2 describe-target-health --target-group-arn ... Does the app listen on that port? The newest server says why not, in /var/log/cloud-init-output.log and /var/log/shop-window.log"
   elif [ "$found" != "$TEXT" ]; then
-    why="The new server answers with \"$found\", and not with the text from the settings."
+    why="The new server answers with \"$found\", and not with Karim's text, \"$TEXT\"."
   fi
   devlab_cloud_line "$M_HEAL" "$why"
   [ -n "$why" ] || info "The new server answered after about $took seconds."

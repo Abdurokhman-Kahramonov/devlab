@@ -301,7 +301,7 @@ stranger; a new key for `helper`. Must pass: the key deleted or inactive, or the
 | 6.1 | **about 75 measured** (69 to 80 for a right solution, up to 91 for a wrong one; each call of `aws` takes about a second), also just after the learner used a code; 83 to 96 when it first cleans up after a killed check | 6.5 | **28 to 40 measured** (the first runs of a right solution) |
 | 6.2 | **about 25 measured** (18 to 31 for a right solution, up to 70 when an app doesn't answer) | 6.6 | 25 |
 | 6.3 | **about 40 measured** (34 to 43 for a right solution, up to 58 for a wrong one) | 6.7 | 45 |
-| 6.4 | 120 | 6.8 | **63 to 70 measured** (the 9 lines after the first review) |
+| 6.4 | 120 | 6.8 | **40 to 60 measured** (63 to 70 in the first runs; the 9 lines after the first review) |
 
 Auto Scaling looks every 10 s, and health checks run every 5 s at the fastest [web], so a new machine should serve after about 30 s; the limit is 90. Measured: 17 to 19 s, 22 s at most for the first two. Other parts [spike]: a machine answers 3 s after its start; database 4 s, snapshot 1.5 s,
 restore 5 s; the shop on a machine 13 to 19 s; `plan` 2.7 s, `apply` of 19 resources 73 s (why so long is open), `destroy` 8 s; on Google `apply` 26 s, `plan` 3 s. `aws … wait` looks only every 15 s, so the helpers wait by themselves.
