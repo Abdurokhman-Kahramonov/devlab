@@ -219,7 +219,7 @@ page_why() {
   if [ "$hosts" -lt 2 ]; then echo "All twelve answers came from the same server. There have to be two."; return; fi
   zones=$(answering "$1" "$2" | awk '{ print $3 }' | sort -u)
   if [ "$(wc -l <<<"$zones")" -lt 2 ]; then
-    echo "All servers are in the same zone, $zones. If this data center has no power, the page is gone. If your Auto Scaling group has got its second subnet only now: here, servers that run don't move. This replaces them: aws autoscaling start-instance-refresh --auto-scaling-group-name ..."
+    echo "All servers are in the same zone, $zones. If this data center has no power, the page is gone. If your Auto Scaling group has got its second subnet only now, or fewer servers than before: here, servers that run don't move. This replaces them: aws autoscaling start-instance-refresh --auto-scaling-group-name ..."
   fi
 }
 # answering <answers> <hosts>: who has given them: "<id> <version> <zone>", and "?" as the id of a server that isn't in the network.
