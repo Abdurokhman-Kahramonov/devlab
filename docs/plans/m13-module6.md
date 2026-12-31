@@ -72,7 +72,7 @@ What speaks against Floci, and what we do about it:
 ## Decisions
 All: *decided on the owner's behalf 2026-12-27, for review.*
 
-**D81 — AWS is Floci 2.7.0,** as a container pinned by index digest, from Docker Hub, then `mirror.gcr.io`, which
+**D81 — AWS is Floci** (2.7.0; since 2026-12-31 2.8.0), as a container pinned by index digest, from Docker Hub, then `mirror.gcr.io`, which
 has both emulators' digests [review]. Never below 2.7.0 (advisories, above). *Instead:* its program for Linux from GitHub: no Docker Hub, but 413 MB, not 101. AWS's own emulator has the best name, but says itself that it
 isn't for testing rights.
 
@@ -478,7 +478,7 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
    Draft of 2026-12-27. Setup, solution and check ran in a VM for the first time on 2026-12-29, without a mistake; a check takes 28 to 40 s. The long series (81 wrong and right solutions, kills, an AWS that doesn't answer or hangs, no internet, a restart) ran on 2026-12-30.
    Found by it, and measured:
      - **Old servers of the group:** after the emulator or Docker was stopped, the group starts new servers, and its old ones stay in the list as `stopped` for good. The check called them "made by hand". Now it leaves out a server that is stopped, in no group, and has the tag `aws:autoscaling:groupName` of a group in this network. Not covered: when that group has another name since then, the line fails, and its advice (delete it) helps.
-     - **A second `tofu apply` during an instance refresh** (about 20 s) that changes the template again fails: Floci has no `CancelInstanceRefresh`. Afterwards the plan is empty and the servers stay old for good; only `aws autoscaling start-instance-refresh` helps. The README and the reasons of 6.5 and 6.8 say so.
+     - **A second `tofu apply` during an instance refresh** (about 20 s) that changes the template again fails: Floci has no `CancelInstanceRefresh`. Afterwards the plan is empty and the servers stay old for good; only `aws autoscaling start-instance-refresh` helps. Floci 2.8.0 has it (tried: three applies in a row, 3 s apart, end with new servers and an empty plan), so the texts about it are gone since the bump.
      - **Entries in a target group made by hand:** a new server often gets the address of the one that is gone, and Floci still sends visitors there through the old server's entry. So a new server seemed to work although the code sends to the wrong port. After it has taken a server away, the check (6.5 and 6.8) now also takes out the entries of all servers that are gone (`devlab_cloud_forget_targets`, no new call after 60 s, while the check waits for the new server), and only then an answer of a new server counts.
      - **Fewer servers than before:** from three to two, Floci left both servers in one zone in 2 of 5 tries; AWS keeps the zones even. The check fails then, and rightly; its reason names this case, and `aws autoscaling start-instance-refresh` helped both times.
      - **An `aws_instance` with a launch template** is planned as new forever, because Floci doesn't say from which template it came. Only the README says so: such a server is wrong in this lab anyway.
