@@ -44,7 +44,7 @@ What you call things is up to you, and how many files you write, too. Fixed are 
   Auto Scaling groups with their launch template, and servers. And no security group has a rule in a direction (in or out) about which your code says nothing.
 - New servers start with the image and the user data of your code: the Auto Scaling group uses a launch template (the block `launch_template`, not `mixed_instances_policy`) that says the same.
 - The load balancer (an Application Load Balancer) answers from two servers in two zones, all of them with version `v2`.
-- Each server that answers belongs to an Auto Scaling group. The check takes one away. At least 9 of 10 requests still get the page, and a new server answers within 90 seconds.
+- Each server that answers belongs to an Auto Scaling group. The check takes one away, and with it the entries of all servers that are gone from the target groups. At least 9 of 10 requests still get the page, and a new server answers within 90 seconds.
 - Visitors from the internet reach the load balancer on port 80: it isn't an internal one, and its subnets have a route to an internet gateway of this network. And its security
   group lets it go out to the servers. *As written:* the check reads this, see below.
 - The servers' security group lets in only the group of the load balancer, and only on port 8080 (tcp). Every server needs that rule, and none

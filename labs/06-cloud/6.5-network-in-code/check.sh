@@ -6,8 +6,9 @@
 #   2. An empty plan says nothing about things that were made by hand, so what is in the network is compared with the state.
 #   3. And it hides what `ignore_changes` hides. So the code is planned once more without a state, as if nothing were there yet: that
 #      shows what the code says, and it is compared with the launch template that the servers really come from.
-# Then the check is a visitor of the page, and takes one server away. That is the only thing of the learner's that it changes: the Auto
-# Scaling group starts a new one, also when the check is killed meanwhile.
+# Then the check is a visitor of the page, and takes one server away. The Auto Scaling group starts a new one, also
+# when the check is killed meanwhile. And it takes the entries of servers that are gone out of the target groups. It changes nothing else of
+# the learner's.
 #
 # The security groups and the routes are only read, "as written": the emulator's packet filter knows no load balancer (D86).
 # What nobody answers is unknown, and nothing unknown passes. No line shows more of tofu's errors than their titles.

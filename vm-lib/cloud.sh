@@ -1082,10 +1082,11 @@ devlab_cloud_forget_targets() {
     targets+=$list
   done
   # Asked after the entries, so a new machine that has one is in this answer.
-  machines=$(devlab_cloud_root ec2 describe-instances --output json 2>/dev/null) || return 1
+  # No machine at all is an answer, too: a group of one server has none until it starts the next. An empty text is none.
+  machines=$(devlab_cloud_root ec2 describe-instances --output json 2>/dev/null) && [ -n "$machines" ] || return 1
   gone=$({ echo "$machines"; cat "$2"; echo "$targets"; } | jq -r -s --arg id "$1" '
     def alive: [.Reservations[].Instances[] | select(.State.Name | IN("pending", "running"))];
-    (.[0] | alive | map(.InstanceId) | if length == 0 then error("no machines") else . end) as $ids
+    (.[0] | alive | map(.InstanceId)) as $ids
     | (.[1] | alive | map(select(.InstanceId != $id) | .PublicIpAddress, .PrivateIpAddress)) as $addresses
     | .[2:][][] | select(if .id | startswith("i-") then .id == $id or (.id | IN($ids[]) | not)
         elif .id | startswith("arn:") then false else (.id | IN($addresses[]) | not) end)
