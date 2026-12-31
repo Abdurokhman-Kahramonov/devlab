@@ -145,7 +145,7 @@ missing() {
         none(.type == "google_storage_bucket_object" and in_bucket and .values.name == "prices.csv"; "the file prices.csv in it"),
         none(.type == "google_service_account" and .values.email == $email; "the service account price-reader"),
         none((.type | test("^google_storage_bucket_iam_(member|binding|policy)$")) and in_bucket and (.values | tostring
-          | contains($email) and test("roles/storage\\.(objectViewer|objectUser|objectAdmin|admin)[^A-Za-z]")); "a rule on the bucket that lets price-reader read"),
+          | contains($email) and test("roles/storage\\.(objectViewer|objectUser|objectAdmin|admin)[^A-Za-z]")); "a rule on the bucket that lets price-reader read (with roles/storage.objectViewer, for example)"),
         none(.type == "google_cloud_run_v2_service" and .values.name == "shop"; "the Cloud Run service shop") ]
       | if length == 0 then "good" else join(", ") end' "$DIR/state" 2>/dev/null | devlab_cloud_plain
 }
@@ -313,7 +313,7 @@ else
         if [ -z "$OWN" ]; then
           WHY="price-reader is refused (403): no rule of the bucket names it. The bucket needs one that gives it a role."
         else
-          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here. Take one of Google's own roles for storage."
+          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here: the emulator knows only some of Google's roles. roles/storage.objectViewer works."
         fi
         ;;
       *) WHY=$BROKEN ;;
@@ -521,7 +521,7 @@ else
     "200 $WORD") WHY="" ;;
     "200 none") WHY="The app answers, but it doesn't know its version. It reads it from the environment variable APP_VERSION (a block env in the container)." ;;
     "200 -") WHY="Something answers, but it isn't the app with one word as its version. The image is localhost/devlab/hello:1. Is there a newline in APP_VERSION? trimspace(...) takes it away." ;;
-    200\ *) WHY="The app says $FOUND, and not the word from ~/shop-google/VERSION." ;;
+    200\ *) WHY="The app says $FOUND, and not the word that the lab has put into ~/shop-google/VERSION." ;;
     503\ *) WHY="The emulator has no running container for the service. That can happen after a restart of this VM. This makes a new one (use your name of the resource): tofu apply -replace=google_cloud_run_v2_service.shop" ;;
     000\ *) WHY="No answer from the service within 2 seconds." ;;
     *) WHY="The service answers with the status $STATUS, and not with the page." ;;
