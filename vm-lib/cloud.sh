@@ -69,7 +69,19 @@ DEVLAB_GCP_IP=10.250.60.3
 
 # The resolver of this VM (D91), an address of the loopback that nothing else uses.
 DEVLAB_CLOUD_DNS=127.0.0.55
-DEVLAB_CLOUD_DOMAINS=(localhost.floci.io googleapis.com amazonaws.com)
+# pkg.dev has Google's images, also those of its examples for Cloud Run. Not gcr.io: mirror.gcr.io is our own second source.
+DEVLAB_CLOUD_DOMAINS=(localhost.floci.io googleapis.com amazonaws.com pkg.dev)
+
+# What the provider `google` reads from the environment: its addresses, and the one where it looks for a machine's own keys when
+# the code names none (169.254.169.254, which no resolver can close). Port 1 refuses at once.
+DEVLAB_GCP_SETTINGS=(
+  "GOOGLE_STORAGE_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/storage/v1/"
+  "GOOGLE_IAM_BETA_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/v1/"
+  "GOOGLE_COMPUTE_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/compute/v1/"
+  "GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/v2/"
+  "GOOGLE_RESOURCE_MANAGER_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/v1/"
+  GCE_METADATA_HOST=127.0.0.1:1
+)
 
 # Every service of Floci 2.7.0 but IAM (with STS), S3, EC2, ELBv2, Auto Scaling and RDS is off (D91): the
 # names of application.yml. devlab_cloud_services_ok finds one that a newer version adds.
@@ -278,10 +290,7 @@ devlab_cloud_environment() {
   local file=/etc/environment entry
   for entry in "AWS_ENDPOINT_URL=$DEVLAB_CLOUD_URL" "AWS_REGION=$DEVLAB_CLOUD_REGION" \
     "AWS_DEFAULT_REGION=$DEVLAB_CLOUD_REGION" AWS_EC2_METADATA_DISABLED=true AWS_PAGER=cat \
-    "GOOGLE_STORAGE_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/storage/v1/" \
-    "GOOGLE_IAM_BETA_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/v1/" \
-    "GOOGLE_COMPUTE_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/compute/v1/" \
-    "GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT=$DEVLAB_GCP_URL/v2/"; do
+    "${DEVLAB_GCP_SETTINGS[@]}"; do
     grep -qxF -- "$entry" "$file" 2>/dev/null && continue
     sed -i "/^${entry%%=*}=/d" "$file" || return 1
     # A last line without its newline would be joined with ours.
@@ -485,6 +494,41 @@ devlab_cloud_order_ok() {
     systemctl is-active --quiet devlab-cloud-order.service
 }
 
+# devlab_gcp_back: when Docker starts, it brings floci-gcp back, but not the containers that floci-gcp has made for Cloud Run.
+# So this starts them. The emulator goes on using such a container when it runs again before somebody visits the service; a
+# visit that comes earlier makes it forget the container for good (503). Without such containers this does nothing.
+devlab_gcp_back() {
+  cat >/usr/local/sbin/devlab-gcp-back <<'SH' || return 1
+#!/bin/sh
+# devlab: the containers of Cloud Run that ended together with Docker or this VM.
+docker ps -aq --filter 'name=^/?floci-gcp-cloudrun-' --filter status=exited | xargs -r docker start
+SH
+  chmod 755 /usr/local/sbin/devlab-gcp-back || return 1
+  cat >/etc/systemd/system/devlab-gcp-back.service <<'UNIT' || return 1
+[Unit]
+Description=devlab: the containers of Cloud Run come back with Docker
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/devlab-gcp-back
+TimeoutStartSec=60
+
+[Install]
+WantedBy=docker.service
+UNIT
+  systemctl daemon-reload || return 1
+  systemctl enable --quiet devlab-gcp-back.service || return 1
+  systemctl start devlab-gcp-back.service
+}
+
+devlab_gcp_back_ok() {
+  systemctl is-enabled --quiet devlab-gcp-back.service 2>/dev/null &&
+    systemctl is-active --quiet devlab-gcp-back.service
+}
+
 # devlab_cloud_wall_ok: exactly our rules, first in DOCKER-USER, and FORWARD goes there first, for IPv4 and, where the VM
 # has it, IPv6; and the next boot sets them again.
 devlab_cloud_wall_ok() {
@@ -556,7 +600,7 @@ devlab_cloud_reset() {
   docker network prune -f >/dev/null || return 1
   # Not a reason to stop: the next check that needs the place tries again.
   devlab_cloud_code_back || true
-  rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
+  rm -rf /home/learner/.aws /home/learner/.google /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
 }
 
 # devlab_cloud_network: the emulators' network; what is there with other settings is made again.
@@ -668,6 +712,7 @@ devlab_gcp_start() {
   devlab_cloud_names || return 1
   devlab_cloud_wall_ok || devlab_cloud_wall || return 1
   devlab_cloud_order_ok || devlab_cloud_order || return 1
+  devlab_gcp_back_ok || devlab_gcp_back || return 1
   docker rm -f -v floci-gcp >/dev/null 2>&1 || true
   # What it started has names of its own; a machine of Floci is none of them.
   docker ps -aq --filter name=^/?floci-gcp- | xargs -r docker rm -f -v >/dev/null 2>&1
