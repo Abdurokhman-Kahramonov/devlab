@@ -539,7 +539,7 @@ devlab_cloud_until() {
 }
 
 # devlab_cloud_reset: no emulator, no machine, no database, no data; and the learner's keys of an older lab are
-# gone (they belong to an account that no longer exists).
+# gone (they belong to an account that no longer exists). So is what a check that was killed has left of the learner's code.
 devlab_cloud_reset() {
   local _
   # A learner may have stopped it, and nothing below works without it.
@@ -554,6 +554,8 @@ devlab_cloud_reset() {
   [ -z "$(docker ps -aq)" ] || return 1
   docker volume prune -a -f >/dev/null || return 1
   docker network prune -f >/dev/null || return 1
+  # Not a reason to stop: the next check that needs the place tries again.
+  devlab_cloud_code_back || true
   rm -rf /home/learner/.aws /home/learner/.terraform.d "${DEVLAB_CLOUD_HOME:?}" "${DEVLAB_CLOUD_WORK:?}"
 }
 
@@ -764,6 +766,103 @@ devlab_cloud_alone() {
   finish
 }
 
+# The lines of a check in which something can stay unknown (it needs check.sh).
+# devlab_cloud_line <message> <reason, or "" when all is well>: PASS, or FAIL and why. When the emulator has stopped answering in the
+# middle of a check, a page is missing, too, or a server, and that looks like a mistake of the learner. So a reason counts only when the
+# emulator answers now.
+DEVLAB_CLOUD_ALIVE=devlab_cloud_services_ok
+devlab_cloud_line() {
+  local why=$2
+  if [ -z "$why" ]; then
+    check "$1" true
+    return
+  fi
+  "$DEVLAB_CLOUD_ALIVE" 2>/dev/null || why=$DEVLAB_CLOUD_BROKEN
+  check "$1" false
+  info "$why"
+}
+# devlab_cloud_later <what>: a line that is left out. devlab_cloud_end, instead of `finish`, doesn't let the lab pass with one.
+DEVLAB_CLOUD_UNTESTED=""
+devlab_cloud_later() { DEVLAB_CLOUD_UNTESTED=yes; info "Not tested yet: $1"; }
+devlab_cloud_end() {
+  if [ -n "$DEVLAB_CLOUD_UNTESTED" ] && [ "$DEVLAB_FAILED" = 0 ]; then
+    check "everything could be tested" false
+    info "Something above wasn't tested. Check again in a moment. If it stays like this, click Reset."
+  fi
+  finish
+}
+# The reason when the emulator is to blame, and not the learner.
+# shellcheck disable=SC2034 # the checks read it
+DEVLAB_CLOUD_BROKEN="The test itself didn't work: the emulator doesn't answer as it should. Check again in a moment. If it stays like this, click Reset."
+
+# devlab_cloud_plain [length]: only what a name, an address or an id has, on one line.
+devlab_cloud_plain() { tr -cd 'A-Za-z0-9:/_+=,.;@%*"[] ()-' | cut -c 1-"${1:-300}"; }
+# devlab_cloud_short: the same, and without tokens of floci-gcp and anything else that is as long as a key.
+devlab_cloud_short() { sed -E 's#floci-gcp-[a-z]+-[A-Za-z0-9-]+#...#g; s#[A-Za-z0-9/+]{20,}#...#g' | devlab_cloud_plain; }
+
+# Checks that run OpenTofu on code which the learner has written: never as root, and never in the learner's folder, but in a
+# copy. A fixed place, so the next check finds what a killed one has left there.
+DEVLAB_CLOUD_CODE=/var/cache/devlab/check-code
+
+# devlab_cloud_code <file> <seconds> <array of limits> <array of settings> <command...>: runs it in the copy as `learner`, with
+# nothing of root's environment, only the settings (NAME=value). What it says goes into <file> and <file>-error, that only
+# root can read, 5 MB at most, as any file that it writes: they lie in the memory. That limit is set behind runuser, as in
+# devlab_cloud_learner. Each run has a scope of systemd: for the limits (properties, for example MemoryMax=1500M), and as one name
+# for all its processes, because nobody ends the provider of a tofu that was killed.
+# With IPAddressDeny=any and some IPAddressAllow=... as limits the scope stops direct connections of tofu and its providers: a
+# module from the internet, a wrong endpoint. It is no wall against code that wants out: `learner` may use docker and sudo, whose
+# processes aren't in the scope, and the VM's resolver asks others.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_code() {
+  local file=$1 seconds=$2 entry rc
+  local -n devlab_cloud_limits=$3 devlab_cloud_values=$4
+  local -a properties=()
+  shift 4
+  for entry in "${devlab_cloud_limits[@]}"; do properties+=(-p "$entry"); done
+  (
+    exec 9>&-
+    exec systemd-run --quiet --scope --collect --unit="devlab-check-tofu-$(devlab_cloud_random 5)" "${properties[@]}" \
+      timeout -k 5 "$seconds" runuser -u learner -- env -i HOME=/home/learner USER=learner LOGNAME=learner LANG=C.UTF-8 \
+      PATH=/usr/local/bin:/usr/bin:/bin TF_CLI_CONFIG_FILE="$DEVLAB_TOFU_RC" TF_IN_AUTOMATION=1 "${devlab_cloud_values[@]}" \
+      bash -o pipefail -c 'ulimit -f 5120 && cd "$0" && exec "$@"' "$DEVLAB_CLOUD_CODE/copy" "$@"
+  ) </dev/null >"$file" 2>"$file-error"
+  rc=$?
+  devlab_cloud_code_stop
+  return "$rc"
+}
+devlab_cloud_code_stop() { systemctl kill --signal=KILL 'devlab-check-tofu-*.scope' >/dev/null 2>&1 || true; }
+# devlab_cloud_code_back: nothing runs, and the copy is gone.
+devlab_cloud_code_back() {
+  devlab_cloud_code_stop
+  devlab_cloud_until 5 rm -rf "$DEVLAB_CLOUD_CODE"
+}
+
+# devlab_cloud_code_copy <folder in the learner's home> <file> <array of limits> <array of settings>: the copy, without the
+# providers, 20 MB at most. The state in it is a copy, too, and the second file keeps it so: the state is the one in this folder,
+# whatever place the code names. Of several such files the last one in the alphabet wins: after `init`, devlab_cloud_code_ours.
+# shellcheck disable=SC2016 # the $ belong to learner's bash
+devlab_cloud_code_copy() {
+  install -d -m 755 "$DEVLAB_CLOUD_CODE" && install -d -o learner -g learner -m 700 "$DEVLAB_CLOUD_CODE/copy" || return 1
+  devlab_cloud_code "$2" 15 "$3" "$4" bash -o pipefail -c 'tar -C "$HOME/$0" --exclude=./.terraform -cf - . | head -c 20M | tar -xf - &&
+    printf "terraform {\n  backend \"local\" {}\n}\n" >zz_devlab_check_override.tf' "$1"
+}
+# devlab_cloud_code_ours <a copy of .terraform/terraform.tfstate>: the state is really the file in this folder.
+devlab_cloud_code_ours() {
+  timeout -k 5 20 jq -e '.backend | .type == "local" and (.config.path // "terraform.tfstate") == "terraform.tfstate"' "$1" >/dev/null 2>&1
+}
+
+# devlab_cloud_code_errors <file>: the titles of tofu's errors, on one line. Below them tofu shows lines of the code.
+devlab_cloud_code_errors() {
+  local text more=""
+  text=$(sed -nE 's/^[^A-Za-z]*Error: //p' "$1" "$1-error" 2>/dev/null | sort -u | head -n 3 | paste -sd ';' - | devlab_cloud_short)
+  if [[ $text == *"No value for required variable"* ]]; then
+    more=". The check knows only what is in the folder: a default in the code or a file terraform.tfvars, but no -var and no TF_VAR_..."
+  fi
+  if [ -n "$text" ]; then echo "It says: $text$more"; else echo "It gave no answer in time."; fi
+}
+# devlab_cloud_code_changes <file>: what a plan wants to do.
+devlab_cloud_code_changes() { sed -nE 's/^ *# (.*(will|must) be .*)/\1/p' "$1" | head -n 4 | paste -sd ';' - | sed 's/;/; /g' | devlab_cloud_short; }
+
 # devlab_cloud_root <aws arguments...>: as the account's root, which may do everything.
 devlab_cloud_root() { devlab_cloud_aws test test "" "$@"; }
 
@@ -965,6 +1064,38 @@ devlab_cloud_address() {
   address=$(devlab_cloud_root ec2 describe-instances --instance-ids "$1" \
     --query 'Reservations[0].Instances[0].PublicIpAddress' --output text 2>/dev/null) || return 1
   devlab_cloud_ours "$address" && echo "$address"
+}
+
+# devlab_cloud_forget_targets <instance id> <file>: after this machine was taken away. Takes the entries of all machines that are gone out of the
+# target groups. An Auto Scaling group does that only for its own ones, on the port of the target group. What somebody has made by hand stays, and
+# it leads to the old address. A new machine often gets this address, and then it would get visitors although nobody has registered it.
+# <file> is the answer of describe-instances from before. An entry can also be an address: then it stays only when it belongs to a machine that ran
+# before and wasn't taken away, because a new one may have one of the old addresses already. 1: nobody knows whether they are all out.
+devlab_cloud_forget_targets() {
+  local groups group list targets="" machines gone target end
+  end=$(($(devlab_cloud_uptime) + 60))
+  groups=$(devlab_cloud_root elbv2 describe-target-groups --output json 2>/dev/null | jq -er '.TargetGroups | map(.TargetGroupArn) | join(" ")') || return 1
+  for group in $groups; do
+    [ "$(devlab_cloud_uptime)" -lt "$end" ] || return 1
+    list=$(devlab_cloud_root elbv2 describe-target-health --target-group-arn "$group" --output json 2>/dev/null |
+      jq -ec --arg group "$group" '.TargetHealthDescriptions | map(.Target | {group: $group, id: .Id, port: .Port})') || return 1
+    targets+=$list
+  done
+  # Asked after the entries, so a new machine that has one is in this answer.
+  # No machine at all is an answer, too: a group of one server has none until it starts the next. An empty text is none.
+  machines=$(devlab_cloud_root ec2 describe-instances --output json 2>/dev/null) && [ -n "$machines" ] || return 1
+  gone=$({ echo "$machines"; cat "$2"; echo "$targets"; } | jq -r -s --arg id "$1" '
+    def alive: [.Reservations[].Instances[] | select(.State.Name | IN("pending", "running"))];
+    (.[0] | alive | map(.InstanceId)) as $ids
+    | (.[1] | alive | map(select(.InstanceId != $id) | .PublicIpAddress, .PrivateIpAddress)) as $addresses
+    | .[2:][][] | select(if .id | startswith("i-") then .id == $id or (.id | IN($ids[]) | not)
+        elif .id | startswith("arn:") then false else (.id | IN($addresses[]) | not) end)
+    | "\(.group) Id=\(.id),Port=\(.port)"') || return 1
+  while read -r group target; do
+    [ -n "$group" ] || continue
+    [ "$(devlab_cloud_uptime)" -lt "$end" ] || return 1
+    devlab_cloud_root elbv2 deregister-targets --target-group-arn "$group" --targets "$target" </dev/null >/dev/null 2>&1 || return 1
+  done <<<"$gone"
 }
 
 # devlab_cloud_machines_ok <number>: at least so many machines should run, and every one does, at the address that AWS

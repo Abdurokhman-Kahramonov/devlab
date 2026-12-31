@@ -1,0 +1,22 @@
+id: 6.5-network-in-code
+module: 6
+order: 5
+title:
+  en: The network in code
+  uz: Kodda yozilgan tarmoq
+difficulty: hard
+minutes: 80
+requires: [6.2-first-server, 2.10-load-balancer]
+profile: lite
+vms: [cloud]
+setup:
+  on: cloud
+  script: setup.sh
+  timeoutSeconds: 600
+check:
+  on: cloud
+  script: check.sh
+  timeoutSeconds: 600
+hints: [hints/1.md, hints/2.md, hints/3.md]
+links: []
+tags: [aws, cloud, opentofu, infrastructure-as-code, vpc, load-balancer, auto-scaling]
