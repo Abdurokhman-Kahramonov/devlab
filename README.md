@@ -311,7 +311,10 @@ devlab quit            # stop devlab (VMs keep running)
   OpenTofu with its AWS and Google providers, for Module 7 Prometheus, Alertmanager, node_exporter, Loki,
   Grafana Alloy and Grafana, for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, and for Module 9
   OpenTofu with its Kubernetes provider, pinned by checksum or digest; the shop's Maven packages come from Maven Central.
-- Module 6 never talks to a real cloud and never asks for a real key. Don't type one into the VM.
+- Module 6 also installs Ubuntu and Alpine packages, from their signed archives, not pinned. If you choose another
+  database engine in 6.4 or another image in 6.7, the VM downloads it, and devlab hasn't checked it.
+- No lab of Module 6 sends a request to a real cloud account; from Amazon's and Google's servers come only pinned
+  downloads. That is no wall against commands of your own: never type a real key into the VM.
 - The attacks of Module 8 go only to your own lab VMs. Juice Shop can't
   reach the internet; its page makes your browser load two fonts from Google.
 
