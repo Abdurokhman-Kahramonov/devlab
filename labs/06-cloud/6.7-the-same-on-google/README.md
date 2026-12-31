@@ -38,8 +38,8 @@ its value from a default or from `terraform.tfvars`, not from the command line. 
 - The bucket, the file, the account, its right on the bucket and the service are all in the state. None was made by hand.
 - `price-reader` can read `prices.csv`, and it is the file that the lab has given you.
 - `price-reader` can't write into this bucket, and has no role on it that is for more than reading files.
-- `price-reader` can't read other buckets: not `PROJECT-salaries`, and not a new one that the check makes.
-- Nobody else can read the price list: no stranger without a token or with a made-up one, no other service account. So the bucket has no rule for everybody (`allUsers`, `allAuthenticatedUsers`) or for somebody else than `price-reader` and `deployer`, and nobody else has a role for storage, `roles/editor` or `roles/owner` in the project. If the file has an access list (ACL) of its own, nobody else is in it either. (Is the tutorial's `tea-guest` still there with one? Then `tofu destroy` in `~/practice/tea`.)
+- `price-reader` can't read other buckets: not `PROJECT-salaries`, and not a new one that the check makes. It has no role on `PROJECT-salaries` either.
+- Nobody else can read the price list: no stranger without a token or with a made-up one, no other service account. So the bucket has no rule for everybody (`allUsers`, `allAuthenticatedUsers`) or for somebody else than `price-reader` and `deployer`, and nobody else has a role for storage, `roles/editor` or `roles/owner` in the project. (Is the tutorial's `tea-guest` still there with such a role? Then `tofu destroy` in `~/practice/tea`.) If the file has an access list (ACL) of its own, nobody else is in it either, and your code has no ready-made list that opens it (`predefined_acl = "publicRead"`).
 - `price-reader` has **no role in the project**, above all not `roles/editor` or `roles/owner`. Its only rule is on the bucket.
 - The newest version of the service runs and answers at its address: `Hello from go-hello word-… on …`, with the right word.
 - The service runs as `price-reader`. *As written:* the check reads this, see below.

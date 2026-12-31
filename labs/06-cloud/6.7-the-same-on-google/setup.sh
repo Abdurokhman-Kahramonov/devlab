@@ -71,7 +71,7 @@ echo "$project" >"$new/practice/project"
 sed -i "s/acme-000000/$project/" "$new/shop-google/provider.tf" "$new/practice/tea/provider.tf"
 install -m 644 "$STATE/prices.csv" "$new/shop-google/prices.csv"
 echo "$word" >"$new/shop-google/VERSION"
-tar -C "$new" --owner=learner --group=learner -cf - .google shop-google practice | runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" bash -c \
+tar -C "$new" --owner=learner --group=learner -cf - .google shop-google practice | runuser -u learner -- env -i PATH=/usr/bin:/bin HOME="$HOME_DIR" timeout -k 5 30 bash -c \
   'umask 022 && rm -rf ~/.google ~/shop-google ~/practice && tar -C ~ --no-same-permissions -xf -' || fail "the folders .google, shop-google and practice can't be written."
 rm -rf "$new"
 

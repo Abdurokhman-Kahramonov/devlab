@@ -166,6 +166,16 @@ other() {
       | "\(ltrimstr("serviceAccount:") | rtrimstr("@\($project).iam.gserviceaccount.com")) \($role)")' "$DIR/$1" 2>/dev/null | devlab_cloud_plain
 }
 
+# open_lists: a ready-made access list of the code that opens the bucket or a file in it, as "<resource> says <list>", or "nobody". Nothing
+# when nobody can say. The emulator ignores such lists, so its own answer doesn't show them; on the real Google Cloud they count.
+open_lists() {
+  jq -r --arg bucket "$BUCKET" '[.values.root_module // {} | recurse(.child_modules[]?) | .resources[]?
+      | select(.mode == "managed" and (.type | startswith("google_storage_")) and ((.values.bucket // "") | ltrimstr("b/")) == $bucket)
+      | .address as $address | (.values.predefined_acl, .values.default_acl) | strings
+      | select(ascii_downcase | IN("publicread", "publicreadwrite", "authenticatedread")) | "\($address) says \(.)"] | first // "nobody"' \
+    "$DIR/state" 2>/dev/null | devlab_cloud_plain
+}
+
 # --- Is the cloud there? ---
 
 # After a restart Docker may still be on its way.
@@ -352,6 +362,16 @@ else
         *) WHY=$BROKEN; break ;;
       esac
     done
+    if [ -z "$WHY" ]; then
+      # A role that the emulator doesn't know has no effect here, but on the real Google Cloud.
+      http salaries-rules "$ADMIN" "$DEVLAB_GCP_URL/storage/v1/b/$PROJECT-salaries/iam?optionsRequestedPolicyVersion=3"
+      if [ "$STATUS" != 200 ] || ! jq -e 'type == "object"' "$DIR/salaries-rules" >/dev/null 2>&1; then
+        WHY=$BROKEN
+      else
+        MORE=$(roles salaries-rules "serviceAccount:$EMAIL")
+        [ -z "$MORE" ] || WHY="On the bucket $PROJECT-salaries it has the role $MORE. It needs no role there."
+      fi
+    fi
     devlab_cloud_line "$M_OTHER" "$WHY"
   fi
 
@@ -396,6 +416,14 @@ else
           "") WHY=$BROKEN ;;
           *) WHY="The file prices.csv has an access list of its own (ACL), and it is open for $MORE. Take it away, and write uniform_bucket_level_access = true into the bucket: then such lists don't count." ;;
         esac
+        if [ -z "$WHY" ] && [ -n "$STATE" ]; then
+          MORE=$(open_lists)
+          case "$MORE" in
+            nobody) ;;
+            "") WHY=$BROKEN ;;
+            *) WHY="Your code has a ready-made access list (ACL) for others than price-reader: $MORE. This emulator ignores it; on the real Google Cloud the file could be open. Take it away, and write uniform_bucket_level_access = true into the bucket: then such lists don't count." ;;
+          esac
+        fi
       elif [ "$STATUS" != 400 ]; then
         WHY=$BROKEN
       fi
