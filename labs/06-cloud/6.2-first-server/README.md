@@ -79,9 +79,8 @@ When this VM restarts, the servers may get other addresses. Then look again with
 - **The name you log in with** is `root` here. On AWS it is `ubuntu` on Ubuntu and `ec2-user` on Amazon Linux.
 - **The template needs the group's ID here.** AWS also takes the group's name (`SecurityGroups`) in the network that every account has at the beginning; the emulator doesn't
   read that and takes the group `default`.
-- **AWS notices more mistakes:** an image or a key pair that doesn't exist, or the same rule twice. The emulator says nothing. And when you take away a rule
+- **AWS notices more mistakes:** an image or a key pair that doesn't exist, or the same rule for a group twice. The emulator says nothing. And when you take away a rule
   that isn't there, both say `true`, but AWS also lists it under `UnknownIpPermissions` (in the default network; in another one it is an error).
-- **One list is wrong here:** `describe-security-group-rules` goes on showing a rule that you have taken away. What counts is in `describe-security-groups`.
 - **AWS remembers the template:** a server that came from one has the tag `aws:ec2launchtemplate:id`. Here it hasn't.
 - **`ssh` asks there** at the first connection whether you know this server ("The authenticity of host … can't be established"). This lab has switched the question
   off, because its servers are new all the time. At work, leave it on, and compare the fingerprint with the one in the server's log (`aws ec2 get-console-output`).

@@ -313,7 +313,7 @@ else
         if [ -z "$OWN" ]; then
           WHY="price-reader is refused (403): no rule of the bucket names it. The bucket needs one that gives it a role."
         else
-          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That one doesn't let it read here: the emulator knows only some of Google's roles. roles/storage.objectViewer works."
+          WHY="price-reader is refused (403). Its role on the bucket: $OWN. That doesn't let it read here. Either the role isn't for reading, or the emulator doesn't know it (it knows only some of Google's), or the rule has a condition. roles/storage.objectViewer works without a condition."
         fi
         ;;
       *) WHY=$BROKEN ;;

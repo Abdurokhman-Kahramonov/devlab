@@ -727,7 +727,7 @@ devlab_gcp_start() {
     FLOCI_GCP_SERVICES_COMPUTE_MOCK=true \
     FLOCI_GCP_SERVICES_COMPUTE_ALLOW_PRIVILEGED_CONTAINERS=false \
     FLOCI_GCP_DNS_CONTAINER_FALLBACK_ENABLED=false \
-    "FLOCI_GCP_SERVICES_DOCKER_NETWORK=$DEVLAB_CLOUD_NET" \
+    "FLOCI_GCP_DOCKER_NETWORK=$DEVLAB_CLOUD_NET" \
     FLOCI_GCP_STORAGE_MODE=persistent \
     "$@" || return 1
   docker run -d --pull=never --name floci-gcp --restart unless-stopped \
