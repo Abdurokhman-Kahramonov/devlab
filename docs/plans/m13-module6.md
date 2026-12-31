@@ -532,7 +532,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The check only reads** (9 lists, the `readme.txt` of the two buckets, then the tags of the buckets), so nothing of it can stay behind. It has no control of D86: no line rests on a refusal.
      - **From Floci's source:** `describe-snapshots` ignores filters by tag and shows everything; `release-address` takes an address that is in use without an error (as AWS does in a default VPC); an attached Elastic IP shows the server's own address, its ID stays; `ami-devlab` is in every region; all dates are of the setup. The README has what a learner can notice.
 9. **Lab 6.7.** (security-reviewer: floci-gcp's services and ports, D91.)
-   Results (2026-12-29, amd64): the check takes 3 to 6 s; all 52 cases as expected (wrong solutions with their own reasons, right ones that pass); no packet went to a wrong endpoint. Decided, for review:
+   Results (2026-12-29, again on 2026-12-31, amd64): the check takes 3 to 6 s; all 58 cases as expected (wrong solutions with their own reasons, right ones that pass); no packet went to a wrong endpoint. Decided, for review:
      - **The names:** the project is `acme-` and 6 random characters, new at each setup. In it the learner builds the bucket `PROJECT-prices` with `prices.csv`, the account `price-reader` and the service `shop` (which runs as `price-reader`). The word that the app says and the
        prices are random, too. Setup makes `PROJECT-salaries`, the "other bucket". `provider.tf` is given, so the learner doesn't fight with endpoints.
      - **OpenTofu logs in with a key file** of `deployer` (`~/.google/deployer.json`) that asks for its tokens in the VM. The README and the tutorial say that a key file is the last choice in the real cloud.
@@ -548,7 +548,7 @@ devlab_cloud_check_back [iam] [s3] [ec2] [rds]   # takes back what is named devl
      - **The image is called `localhost/devlab/hello:1`** (a second tag, made by setup). `devlab/hello:1` alone is a name on Docker Hub that anybody could own; a wrong tag would bring his image. With another name that is still possible, and the README warns.
      - **Longest possible check:** 125 s until the cloud answers, 15 s for the lock and the cleaning, 115 s for OpenTofu, 195 s for 39 requests that each take almost 5 s, 57 s for Cloud Run: about 510 s of 600. With each failing line asking once more whether the emulator is there (45 s), the leftovers of a killed check (25 s) and the list of the file (5 s) about 585 s. When the emulator hangs, about 345 s, because three requests without an answer end the waiting.
      - **Roles of one's own** on the bucket aren't looked into: they fail with a reason of their own, and the README says to take one of Google's.
-     - **The file's access list (ACL)** has no effect here and opens the file on the real Google Cloud, so the check reads it, as it does with `allUsers` in a role that the emulator doesn't know.
+     - **The file's access list (ACL)** has no effect here and opens the file on the real Google Cloud, so the check reads it, as it does with `allUsers` in a role that the emulator doesn't know. A ready-made list (`predefined_acl`, `default_acl`) is read from the state.
      - **Accepted gaps:** `ignore_changes` in the learner's code hides differences; a role of one's own in the project isn't looked into, when another account has it.
      - **Lint:** the lab requires 6.5, so it has to be merged after it.
 10. **Lab 6.8.**
