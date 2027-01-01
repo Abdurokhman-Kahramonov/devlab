@@ -188,7 +188,6 @@ round() {
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $VERSION $HOST" >>"$DIR/answers"; done
 }
-REFRESH="Did tofu apply end with an error about CancelInstanceRefresh? Then replace the servers by hand, as the README says under \"Good to know\"."
 # page_why <answers> <hosts>: what is wrong with them; nothing when all is well.
 page_why() {
   local wrong hosts zones
@@ -196,7 +195,7 @@ page_why() {
   case "$wrong" in
     "") ;;
     000) echo "No answer from http://$NAME within 2 seconds. Does the load balancer have a listener on port 80?"; return ;;
-    502) echo "The load balancer says 502: it has asked a server, and there was no answer. Does the app run there, and is 8080 the port of the target group? $REFRESH"; return ;;
+    502) echo "The load balancer says 502: it has asked a server, and there was no answer. Does the app run there, and is 8080 the port of the target group?"; return ;;
     503) echo "The load balancer says 503: there is no server in its target group. Does the Auto Scaling group know the target group?"; return ;;
     long) echo "Something answers, but it isn't the app: its page is much too long."; return ;;
     504) echo "The load balancer says 504: a server took too long to answer."; return ;;
@@ -213,7 +212,7 @@ page_why() {
   case "$wrong" in
     "") ;;
     -) echo "Something answers, but it isn't the app with the version that start.sh gives it."; return ;;
-    *) echo "Version $wrong still answers. A changed template counts only for new servers; the old ones stay as they are until somebody replaces them. Does the block instance_refresh do that in your code? It starts only when \"version\" itself changes: latest_version, not \"\$Latest\". $REFRESH"; return ;;
+    *) echo "Version $wrong still answers. A changed template counts only for new servers; the old ones stay as they are until somebody replaces them. Does the block instance_refresh do that in your code? It starts only when \"version\" itself changes: latest_version, not \"\$Latest\"."; return ;;
   esac
   hosts=$(awk '{ print $3 }' "$1" | sort -u | wc -l)
   if [ "$hosts" -lt 2 ]; then echo "All twelve answers came from the same server. There have to be two."; return; fi

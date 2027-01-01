@@ -18,17 +18,17 @@ source "$(dirname "${BASH_SOURCE[0]}")/apps.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/shop.sh"
 
 # ---------------------------------------------------------------------------------------------
-# Pins (2026-12-27). Bump by PR.
+# Pins (2026-12-27; the emulators 2026-12-31). Bump by PR.
 
-# Floci 2.7.0: never older, 38 advisories are fixed in it or before (D81). Its image is signed; the bump PR
+# Floci 2.8.0; never older than 2.7.0, 38 advisories are fixed in it or before (D81). Its image is signed; the bump PR
 # checks that with a pinned cosign inside a VM:
 #   cosign verify floci/floci@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#     --certificate-identity https://github.com/floci-io/floci/.github/workflows/release.yml@refs/tags/2.7.0
-# floci-gcp's releases are not signed: its digest was trusted when it was first seen (2026-12-27).
+#     --certificate-identity https://github.com/floci-io/floci/.github/workflows/release.yml@refs/tags/2.8.0
+# floci-gcp's releases are not signed: its digest was trusted when it was first seen (2026-12-31).
 # socat opens the machines' ports. "<tag> <index digest> <source>...": Docker Hub, then Google's mirror.
 DEVLAB_CLOUD_IMAGES=(
-  "floci/floci:2.7.0 sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687 docker.io/floci/floci mirror.gcr.io/floci/floci"
-  "floci/floci-gcp:0.16.0 sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921 docker.io/floci/floci-gcp mirror.gcr.io/floci/floci-gcp"
+  "floci/floci:2.8.0 sha256:092a38326ddcdee9f9c07bb1d192835951337ae7233e3c47c4e3939790a0bfea docker.io/floci/floci mirror.gcr.io/floci/floci"
+  "floci/floci-gcp:0.17.0 sha256:db1fac9b53a9c0bb836aa80cd03a8ab9aa9c46af5a7333736f9e6a2876149c0e docker.io/floci/floci-gcp mirror.gcr.io/floci/floci-gcp"
   "alpine/socat:1.8.1.3 sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6 docker.io/alpine/socat mirror.gcr.io/alpine/socat"
 )
 # From docker.sh's list (D28). The two images that this VM builds on them add packages of Ubuntu and Alpine (apt, apk):
@@ -83,7 +83,7 @@ DEVLAB_GCP_SETTINGS=(
   GCE_METADATA_HOST=127.0.0.1:1
 )
 
-# Every service of Floci 2.7.0 but IAM (with STS), S3, EC2, ELBv2, Auto Scaling and RDS is off (D91): the
+# Every service of Floci 2.8.0 but IAM (with STS), S3, EC2, ELBv2, Auto Scaling and RDS is off (D91): the
 # names of application.yml. devlab_cloud_services_ok finds one that a newer version adds.
 DEVLAB_CLOUD_OFF="SSM SQS DYNAMODB SNS LAMBDA APIGATEWAY APIGATEWAYV2 MSK AMAZONMQ KINESIS_ANALYTICS ELASTICACHE \
 MEMORYDB REDSHIFT RDS_DATA DSQL REDSHIFT_DATA REDSHIFT_SERVERLESS NEPTUNE EVENTBRIDGE EVENTBRIDGEV2 \
@@ -99,14 +99,15 @@ KINESISVIDEO OBSERVABILITYADMIN ACCOUNT CONTROLCATALOG ACCESSANALYZER IDENTITYST
 INSPECTOR2 SECURITYHUB DETECTIVE CONTROLTOWER ROUTE53RESOLVER CONNECT APPINTEGRATIONS DLM SIGNER \
 XRAY COGNITOIDENTITY GLOBALACCELERATOR DATASYNC APS LAKEFORMATION RESOURCE_GROUPS TAGGING PIPES \
 CONFIGSERVICE DOCDB BEDROCK_AGENT_CORE BEDROCK_AGENT_CORE_CONTROL SERVICEQUOTAS VERIFIEDPERMISSIONS \
-RAM CODEGURUREVIEWER CODEARTIFACT QUICKSIGHT MARKETPLACE DMS"
+RAM CODEGURUREVIEWER CODEARTIFACT QUICKSIGHT MARKETPLACE DMS PI AMPLIFY AMPLIFYBACKEND AMPLIFYGEN3 \
+AMPLIFYUIBUILDER ROLESANYWHERE"
 # What Floci's health page calls the six that stay on.
 DEVLAB_CLOUD_ON="autoscaling ec2 elasticloadbalancing iam rds s3"
 # The same for floci-gcp: on are Cloud Storage, IAM, IAM's credentials, Resource Manager and Cloud Run.
 # Compute Engine has no switch in the documents and must answer: the provider asks it for the project whenever
 # it makes a bucket. In its mock mode it starts no containers.
 DEVLAB_GCP_ON="cloudrun compute gcs iam iamcredentials resourcemanager"
-DEVLAB_GCP_OFF="BIGQUERY BIGTABLE BILLINGBUDGETS CLOUDBILLING CLOUDDNS CLOUDFUNCTIONS CLOUDSQL CLOUDTASKS DATASTORE EVENTARC FIREBASEAUTH FIRESTORE GKE KAFKA KMS LOGGING MONITORING PUBSUB SCHEDULER SECRETMANAGER SERVICEUSAGE STS"
+DEVLAB_GCP_OFF="BIGQUERY BIGTABLE BILLINGBUDGETS CLOUDBILLING CLOUDDNS CLOUDFUNCTIONS CLOUDSQL CLOUDTASKS DATASTORE EVENTARC FIREBASEAUTH FIRESTORE GKE KAFKA KMS LOGGING MONITORING PUBSUB SCHEDULER SECRETMANAGER SERVICEUSAGE STS SERVICENETWORKING CLOUDFTP ARTIFACTREGISTRY"
 
 # ---------------------------------------------------------------------------------------------
 # Install
@@ -679,7 +680,7 @@ devlab_cloud_start() {
     -p 127.0.0.1:4566:4566 -p 127.0.0.1:80:80 \
     -v /var/run/docker.sock:/var/run/docker.sock -v devlab-floci:/app/data \
     -v "$DEVLAB_CLOUD_DIR/images.yaml:/etc/floci/devlab-images.yaml:ro" \
-    "${options[@]}" floci/floci:2.7.0 >/dev/null || return 1
+    "${options[@]}" floci/floci:2.8.0 >/dev/null || return 1
   if ! devlab_cloud_until 90 devlab_cloud_services_ok; then
     echo "devlab: the emulator of AWS didn't start as expected; the end of its log:" >&2
     docker logs --tail 20 floci >&2
@@ -726,13 +727,13 @@ devlab_gcp_start() {
     FLOCI_GCP_SERVICES_COMPUTE_MOCK=true \
     FLOCI_GCP_SERVICES_COMPUTE_ALLOW_PRIVILEGED_CONTAINERS=false \
     FLOCI_GCP_DNS_CONTAINER_FALLBACK_ENABLED=false \
-    "FLOCI_GCP_SERVICES_DOCKER_NETWORK=$DEVLAB_CLOUD_NET" \
+    "FLOCI_GCP_DOCKER_NETWORK=$DEVLAB_CLOUD_NET" \
     FLOCI_GCP_STORAGE_MODE=persistent \
     "$@" || return 1
   docker run -d --pull=never --name floci-gcp --restart unless-stopped \
     --network "$DEVLAB_CLOUD_NET" --ip "$DEVLAB_GCP_IP" -p 127.0.0.1:4588:4588 \
     -v /var/run/docker.sock:/var/run/docker.sock -v devlab-floci-gcp:/app/data \
-    "${options[@]}" floci/floci-gcp:0.16.0 >/dev/null || return 1
+    "${options[@]}" floci/floci-gcp:0.17.0 >/dev/null || return 1
   if ! devlab_cloud_until 90 devlab_gcp_services_ok; then
     echo "devlab: the emulator of Google Cloud didn't start as expected; the end of its log:" >&2
     docker logs --tail 20 floci-gcp >&2

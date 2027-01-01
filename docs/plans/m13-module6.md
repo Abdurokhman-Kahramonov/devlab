@@ -72,11 +72,11 @@ What speaks against Floci, and what we do about it:
 ## Decisions
 All: *decided on the owner's behalf 2026-12-27, for review.*
 
-**D81 — AWS is Floci 2.7.0,** as a container pinned by index digest, from Docker Hub, then `mirror.gcr.io`, which
+**D81 — AWS is Floci** (2.7.0; since 2026-12-31 2.8.0), as a container pinned by index digest, from Docker Hub, then `mirror.gcr.io`, which
 has both emulators' digests [review]. Never below 2.7.0 (advisories, above). *Instead:* its program for Linux from GitHub: no Docker Hub, but 413 MB, not 101. AWS's own emulator has the best name, but says itself that it
 isn't for testing rights.
 
-**D82 — Google Cloud is one lab,** with floci-gcp 0.16.0. Cloud Storage, a service account, Cloud Run; no Compute Engine. The tutorial has a table
+**D82 — Google Cloud is one lab,** with floci-gcp (0.16.0; since 2026-12-31 0.17.0). Cloud Storage, a service account, Cloud Run; no Compute Engine. The tutorial has a table
 AWS ↔ Google Cloud. *Instead:* no Google lab at all (then the module's name is wrong), or two labs on an emulator below version 1.0
 that can't carry them.
 
@@ -106,7 +106,7 @@ off**, so there the groups are "as written", SSH in 6.8 too: Floci's balancer ha
 **With the filter on** [spike]: `FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true` is needed, or a machine's address is only 127.0.0.1 with a port. A machine answers at its *public* address; the private one
 (172.31.x) answers nowhere, but a rule for one machine (`/32`) must name exactly the private one. A rule that names a group needs no address, so the README asks for that. **After a restart of the VM** the spike saw wrong addresses with the filter on and machines that stayed stopped.
 Step 2b mended both (the machines' own address range; Floci is killed before Docker stops): 19 of 19 restarts were good. The check still looks first (`devlab_cloud_machines_ok <number>`), and "Reset" is the answer if it fails.
-**A rule that was taken away stays in one list** [step 4]: after `revoke-security-group-ingress` with protocol, port and source, `describe-security-group-rules` still shows the rule; only a revoke by the rule's id removes it there, too. `describe-security-groups` is right, and the packet filter follows that. So checks,
+**A rule that was taken away stayed in one list** [step 4; until Floci 2.7.0, no longer in 2.8.0]: after `revoke-security-group-ingress` with protocol, port and source, `describe-security-group-rules` still shows the rule; only a revoke by the rule's id removes it there, too. `describe-security-groups` is right, and the packet filter follows that. So checks,
 READMEs and tutorials use only `describe-security-groups`. And a revoke says `true` also when there is no such rule; AWS does that only in the default VPC, and lists the rule under `UnknownIpPermissions`.
 **The `aws` command keeps the sessions of roles** in `~/.aws/cli/cache`, also after the rule was changed, and then a refusal looks like "allowed" [spike]. The checks never use that cache (D90); the tutorial of 6.1 shows how to empty it.
 Requests from inside a machine use the keys of the metadata address only: the `test` keys that Floci gives a machine without a role may do everything,
@@ -145,7 +145,7 @@ It starts after the downloads of the first boot and is never opened again. Of al
 Docker Hub, `mirror.gcr.io` and GitHub work with the names closed [2b]. A container on Docker's *default* bridge asks Docker's copy of the outer DNS server; the emulators and machines are on a network of their own, where the VM's resolver is asked.
 **What may run and listen** [review]:
 - `FLOCI_DOCKER_PUBLISHED_PORT_BIND_ADDRESS=127.0.0.1` is **required**: without it Floci takes the address from its own container, and *every* interface if it can't look there. So the container also gets no `hostname`.
-- Only the services that the labs use are on: IAM, STS, S3, EC2, ELBv2, Auto Scaling, RDS. All others (Lambda, ECS, EKS, CodeBuild, SSM, Step Functions, both API Gateways, Cognito, OpenSearch, the console, …) are switched off by name, and dangerous options are written out as `false`, also where that is the default. Off are 133 of the 139 switches in 2.7.0's `application.yml`; every start compares Floci's list of running services with the expected six, so a new one is noticed.
+- Only the services that the labs use are on: IAM, STS, S3, EC2, ELBv2, Auto Scaling, RDS. All others (Lambda, ECS, EKS, CodeBuild, SSM, Step Functions, both API Gateways, Cognito, OpenSearch, the console, …) are switched off by name, and dangerous options are written out as `false`, also where that is the default. Off are 133 of the 139 switches in 2.7.0's `application.yml` (2.8.0: 139 of 145); every start compares Floci's list of running services with the expected six, so a new one is noticed.
 - **`allow-unsafe-network-exposure` can't be `false`:** the image itself sets it on Floci's command line, which beats the environment, and without it Floci refuses to start in a container [2b]. What keeps it inside is the published address, the bind address, the look at `ss`, and the wall.
 - The databases' ports aren't published: the VM reaches the database at Floci's own address in the Docker network [2b].
 - floci-gcp publishes some ports on every interface (Compute Engine) and starts GKE privileged. On are only Cloud Storage, IAM, its credentials, Resource Manager and Cloud Run; 6.7's code works like that [spike]. **Compute Engine can't be off:** the provider asks it for the project whenever it makes a bucket, and with its
@@ -170,8 +170,8 @@ gap in its numbers then.
 | Part | Pin | Download, amd64 |
 |---|---|---|
 | Docker Engine | D27 | 96 MB |
-| Floci 2.7.0, `floci/floci` | index `sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687`, amd64 and arm64 | 106 MB |
-| floci-gcp 0.16.0, `floci/floci-gcp` | index `sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921`, amd64 and arm64 | 81 MB |
+| Floci 2.8.0, `floci/floci` | index `sha256:092a38326ddcdee9f9c07bb1d192835951337ae7233e3c47c4e3939790a0bfea`, amd64 and arm64 | 118 MB |
+| floci-gcp 0.17.0, `floci/floci-gcp` | index `sha256:db1fac9b53a9c0bb836aa80cd03a8ab9aa9c46af5a7333736f9e6a2876149c0e`, amd64 and arm64 | 81 MB |
 | Floci's helpers: `alpine/socat:1.8.1.3` (open ports; `FLOCI_SERVICES_EC2_SOCAT_IMAGE`) | index `sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6`, amd64 and arm64 | 4 MB |
 | the packet filter's helper, built in `clean` from `alpine:3.25` with `nftables iproute2 socat curl iptables` (`FLOCI_NETWORK_SECURITY_GROUP_ENFORCEMENT_HELPER_IMAGE`); otherwise Floci builds one itself, only with internet | base `sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc` | 9 MB |
 | `eclipse-temurin:21-jre-noble`, `postgres:17-alpine` | D28 | 237 MB |
@@ -266,7 +266,7 @@ state (not counted: what AWS makes by itself, the machines of an Auto Scaling gr
 data in it with the template that the machines really use. That shows what the code says, whatever `ignore_changes` hides. The user data must be known in the plan, so the README asks to write names in it, not ids that exist only after `apply`; if it
 isn't known, the line fails with that reason.
 **Requests that fail** [spike]. One machine taken away: of about 100 requests 3 or 4 got no answer within 2 s, sometimes one got a 502, and the new machine served after 17 to 19 s (6 of 6, also when its container was killed). So the check allows
-that: at least 90 of 100 answered. **Version 2 is another case:** Floci's instance refresh replaces all machines at once, and 90 of 204 requests got a 503. On AWS it goes one by one. So no line demands an answer *during* version 2, and
+that: at least 90 of 100 answered. **Version 2 is another case:** Floci's instance refresh replaces all machines at once, and 90 of 204 requests got a 503 (2.8.0, 2027-01-01: the same, 10 s without the page, 3 of 3). On AWS it goes one by one. So no line demands an answer *during* version 2, and
 the README says that this is different in the real cloud.
 
 **6.6** Must fail: an address in use released; the snapshot named `keep-until-audit` deleted; only one region looked at. **Setup writes the right answers and all ids, used and unused, to a file for root only**: after the
@@ -361,7 +361,7 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
    - **2a. The providers in `tofu.sh` and the owners in `labs-e2e-modules.py`** (lab-author; security-reviewer: a CI script, pinned downloads), nothing else. That script is shared, so **CI runs all modules**, once, for a small change. *Done when:* all are green, and `cap`'s
      files are the same as before.
    - **2b. The VM `cloud`** (lab-author; security-reviewer: downloads, Docker socket, ports). `vms/cloud*.yaml`, `cloud.sh`. Module 6 has no lab until step 3, so CI tests nothing of it, and the PR says so. Done, with the numbers under "The VM `cloud`" and:
-     - **Signatures.** Floci: cosign 3.1.7 says yes for `release.yml@refs/tags/2.7.0`, no for another tag. floci-gcp isn't signed: trusted on first use, said at the pin.
+     - **Signatures.** Floci: cosign 3.1.7 says yes for `release.yml@refs/tags/2.7.0`, no for another tag. floci-gcp isn't signed: trusted on first use, said at the pin. Bump of 2026-12-31: yes for 2.8.0 with `refs/tags/2.8.0`, no with `2.7.0`; the registry lists no signature for floci-gcp 0.17.0.
      - **Start and reset:** Floci 2.8 s with everything of the lab before removed, floci-gcp 2.6 s. After `kill -9` at four moments of a start the next one was good.
      - **Restart of the VM.** Filter off: machine, balancer, database and the role's rights are back after 17 s (2 of 2). Filter on: addresses right, `office` in, `visitor` out (3 of 3, and 3 of 3 restarts of Docker alone). Once in about 13 restarts all machines came back `stopped`: Floci, ended politely, writes that down. Now a unit kills it before Docker stops: 19 of 19 (that alone could be luck; the journal shows the order).
      - **Repairs:** a missing AWS CLI, a changed provider, missing images: 11 to 25 s, names closed all the time, also after a kill. A changed file is refused.
@@ -429,7 +429,7 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
      - **Addresses swap** when Docker or the VM restarts (each of them stays right in the API). So `ssh office` asks for the address each time; with a fixed one it led to another machine after the restart, without a word. 6.3 and later must not store a machine's address either.
      - `docker stop floci` stops all machines with it, and they stay stopped; the check says so.
      - **Not seen by the check:** whether `web-1` really came from the template. AWS tags such a machine with `aws:ec2launchtemplate:id`, Floci doesn't. So the check starts one from the template itself. Its disk has the tag `devlab-check`, too: with `DeleteOnTermination: false` in the template it stays behind, and is taken back by its tag.
-     - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word.
+     - **Different from AWS, and in the README:** a rule for a group counts there for the private addresses, here a machine answers only at the public one; the template's `SecurityGroups` (names) is ignored, the machine lands in `default`; an unknown key pair, image or a rule given twice is taken without a word (since 2.8.0 a second rule with an address is refused, one for a group still isn't).
 5. **Lab 6.3.** (security-reviewer: the learner's link is opened by the check.)
    Results (2026-12-28 and 29, amd64): setup about 25 s, `solve.sh` 13 s.
      - **The series:** 81 of 81 wrong solutions fail with their own reasons, 24 of 24 right ones pass; killed at 3, 15 and 30 s, and between the public policy and the way back, the next check passes, leaves nothing, and the learner's own policy is back; no key and no signature of the link in `ps`, the journal or the output; when AWS doesn't answer (18 places, 2 ways) no line that depends on it passes; Floci or Docker stopped: the reason says so, and the solved lab passes afterwards; when AWS hangs from some call on (11 places), the check ends after 60 to 201 s, gives no reason that blames the learner, and passes only what was answered before; offline, setup, `solve.sh` and check pass.
@@ -478,9 +478,9 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
    Draft of 2026-12-27. Setup, solution and check ran in a VM for the first time on 2026-12-29, without a mistake; a check takes 28 to 40 s. The long series (81 wrong and right solutions, kills, an AWS that doesn't answer or hangs, no internet, a restart) ran on 2026-12-30.
    Found by it, and measured:
      - **Old servers of the group:** after the emulator or Docker was stopped, the group starts new servers, and its old ones stay in the list as `stopped` for good. The check called them "made by hand". Now it leaves out a server that is stopped, in no group, and has the tag `aws:autoscaling:groupName` of a group in this network. Not covered: when that group has another name since then, the line fails, and its advice (delete it) helps.
-     - **A second `tofu apply` during an instance refresh** (about 20 s) that changes the template again fails: Floci has no `CancelInstanceRefresh`. Afterwards the plan is empty and the servers stay old for good; only `aws autoscaling start-instance-refresh` helps. The README and the reasons of 6.5 and 6.8 say so.
+     - **A second `tofu apply` during an instance refresh** (about 20 s) that changes the template again fails: Floci has no `CancelInstanceRefresh`. Afterwards the plan is empty and the servers stay old for good; only `aws autoscaling start-instance-refresh` helps. Floci 2.8.0 has it (tried: three applies in a row, 3 s apart, end with new servers and an empty plan), so the texts about it are gone since the bump.
      - **Entries in a target group made by hand:** a new server often gets the address of the one that is gone, and Floci still sends visitors there through the old server's entry. So a new server seemed to work although the code sends to the wrong port. After it has taken a server away, the check (6.5 and 6.8) now also takes out the entries of all servers that are gone (`devlab_cloud_forget_targets`, no new call after 60 s, while the check waits for the new server), and only then an answer of a new server counts.
-     - **Fewer servers than before:** from three to two, Floci left both servers in one zone in 2 of 5 tries; AWS keeps the zones even. The check fails then, and rightly; its reason names this case, and `aws autoscaling start-instance-refresh` helped both times.
+     - **Fewer servers than before:** from three to two, Floci left both servers in one zone in 2 of 5 tries (2.8.0: 2 of 6); AWS keeps the zones even. The check fails then, and rightly; its reason names this case, and `aws autoscaling start-instance-refresh` helped both times.
      - **An `aws_instance` with a launch template** is planned as new forever, because Floci doesn't say from which template it came. Only the README says so: such a server is wrong in this lab anyway.
    Decided, for review:
      - **How the learner's code runs:** always as `learner`, never as root, in a copy (`/var/cache/devlab/check-code`) that `learner` makes himself (20 MB at most, without `.terraform`). It is only planned, never applied, so no provisioner runs. A second file in the copy (`zz_devlab_check_override.tf`: the last one in the alphabet wins) sets the backend `local`, so the state is always

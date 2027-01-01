@@ -236,7 +236,6 @@ round() {
   : >"$DIR/answers"
   for _ in {1..12}; do visit; echo "$STATUS $FOUND $HOST" >>"$DIR/answers"; done
 }
-REFRESH="Did tofu apply end with an error about CancelInstanceRefresh? Then replace the servers by hand, as the README says under \"Good to know\"."
 # page_why <answers> <hosts>: what is wrong with them; nothing when all is well.
 page_why() {
   local wrong
@@ -245,14 +244,14 @@ page_why() {
     "") ;;
     000) echo "No answer from http://$NAME within 2 seconds. Does the load balancer have a listener on port 80?"; return ;;
     503) echo "The load balancer says 503: it has no server to send the visitors to. Who is in its target group?"; return ;;
-    502 | 504) echo "The load balancer says $wrong: it has sent a visitor on, and at the other end nobody answered. Where does it send them, and what listens there? If you have just applied a change, the new servers need a moment. $REFRESH"; return ;;
+    502 | 504) echo "The load balancer says $wrong: it has sent a visitor on, and at the other end nobody answered. Where does it send them, and what listens there? If you have just applied a change, the new servers need a moment."; return ;;
     *) echo "The load balancer answers with ${wrong}, and not with the page."; return ;;
   esac
   wrong=$(awk -v want="$TEXT" '$2 != want { print $2; exit }' "$1")
   case "$wrong" in
     "") ;;
     -) echo "Something answers, but it isn't the page of the shop window."; return ;;
-    none) echo "The app answers, but without a text. start.sh gets it from the settings when a server starts. $REFRESH"; return ;;
+    none) echo "The app answers, but without a text. start.sh gets it from the settings when a server starts."; return ;;
     *) echo "The page says \"$wrong\", and that isn't the text that Karim has written into s3://$BUCKET/$SETTINGS."; return ;;
   esac
   wrong=$(awk 'FILENAME == ARGV[1] { ours[$1] = 1; next } !($3 in ours) { print $3; exit }' "$2" "$1")
@@ -373,8 +372,7 @@ keys() {
   [ -n "$KEY_TOKEN" ]
 }
 # role_of <server>: sets PROFILE and ROLE; "none" when there is none, and empty when nobody knows. GONE=yes: the server names a profile that
-# has been deleted. A name may begin with "-", so `aws` gets it with
-# a "=" before it.
+# has been deleted. A name may begin with "-", so `aws` gets it with a "=" before it.
 role_of() {
   local name='^[A-Za-z0-9_+=,.@-]+$'
   ROLE="" GONE=""
@@ -396,7 +394,7 @@ role_why() {
     return
   fi
   if [ -n "$GONE" ]; then
-    echo "The servers name the instance profile $PROFILE, and it doesn't exist any more. Your code needs an instance profile with the role in it, and the launch template has to name that one. After tofu apply only new servers have it."
+    echo "The servers name the instance profile $PROFILE, and it doesn't exist any more. Your code needs an instance profile with the role in it, and the launch template has to name that one. Servers that run already may have to be replaced after tofu apply: aws autoscaling start-instance-refresh --auto-scaling-group-name ..."
     return
   fi
   if [ "$ROLE" = none ]; then echo "The servers' instance profile $PROFILE has no role in it."; return; fi
@@ -463,7 +461,7 @@ known_why() {
       if [[ "; $answer" == *"; the instance profile "* ]]; then
         by_hand+=", aws iam remove-role-from-instance-profile and then aws iam delete-instance-profile"
       fi
-      if [[ "; $answer" == *"; the role "* ]]; then by_hand+=", aws iam delete-role, when it is in no instance profile and has no policies any more"; fi
+      if [[ "; $answer" == *"; the role "* ]]; then by_hand+=", aws iam delete-role, when it has no policies any more and is in no instance profile (aws iam remove-role-from-instance-profile)"; fi
       echo "This isn't in the code of ~/shop-window: $answer. Somebody has made it by hand, and tofu plan doesn't show such a thing. Whoever builds the shop window again from the code won't have it. First delete it by hand (${by_hand#, }). If it is needed, then write it into the code, and tofu apply makes it again. Without the deleting, tofu apply can say \"already exists\". The other way is to keep it: write it into the code, and take it over with tofu import before you apply."
       ;;
   esac
