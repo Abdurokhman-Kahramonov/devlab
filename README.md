@@ -7,7 +7,7 @@ passed. Break things freely: every lab resets in one click.
 
 ![A lesson: the steps on the right, their commands run in the terminal on the left](docs/images/lesson.png)
 
-**v0.8 covers seven modules and a Capstone, 65 labs.**
+**v0.9 covers eight modules and a Capstone, 73 labs.**
 
 **Module 1, Foundation** (one or two VMs):
 
@@ -71,6 +71,19 @@ account anywhere needed):
 6. the same pipeline in GitLab CI (optional: a VM of its own with 6 GB of memory)
 7. the pipeline nobody trusts (boss: four faults between `git push` and production)
 
+**Module 6, AWS and Google Cloud** (the cloud, simulated in one VM on your computer: no account, no card, no
+bill. You use the real tools, the `aws` command and in three labs OpenTofu, and every lab says what is different
+in the real cloud):
+
+1. who may do what: users, groups, roles and a second factor (IAM)
+2. the first server, from a launch template, with a firewall around it (EC2)
+3. files without keys: a private bucket and a role for the server (S3)
+4. a managed database, and getting it back from a snapshot (RDS)
+5. the network in code: two zones, a load balancer, servers that replace themselves
+6. the bill: find what nobody uses, add it up, delete it
+7. the same on Google Cloud: a bucket, a service account, Cloud Run
+8. the shop window is down (boss: five faults, repaired in the code)
+
 **Module 7, Observability** (one VM with a small shop, customers who visit it all the time, and
 Prometheus, Loki, Grafana and Alertmanager; 7.1 uses the Kubernetes VM of Module 4):
 
@@ -103,8 +116,7 @@ five labs that build one online shop, step by step):
 4. alerts that wake you when the shop is broken, and only then
 5. the cluster is gone (boss: rebuild all of it from Git and last night's backup)
 
-Module 6, AWS and Google Cloud, comes next: simulated on your computer, without an account or a bill. See
-[project.md](project.md) for the plan.
+See [project.md](project.md) for the whole plan.
 
 ## What you need
 
@@ -138,6 +150,11 @@ Module 5 also runs one VM with 4 GB of memory and 4 CPUs. Creating it the first 
 takes about 10 to 25 minutes; later, starting a lab takes one to two minutes. Lab 5.6 is the only one with another
 VM: GitLab needs 6 GB of memory, downloads another 1 GB and takes about 10 to 20 minutes the first
 time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 GB of disk.
+
+Module 6 runs one VM with 3 GB of memory and 2 CPUs. Creating it the first time downloads
+about 1 GB (the emulators and their images, Docker, the AWS command line, OpenTofu with its AWS and Google
+providers) and takes about 5 to 20 minutes. It needs 6 to 9 GB of disk. It was not tried yet on a computer
+with an ARM processor, such as a Mac with Apple Silicon.
 
 Module 7 runs one VM with 4 GB of memory and 4 CPUs (lab 7.1 uses the VM of Module 4). Creating it
 the first time downloads about 0.9 GB (Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy,
@@ -291,9 +308,14 @@ devlab quit            # stop devlab (VMs keep running)
   from this repository's releases, from Module 3 on Docker's packages and official images (pinned
   by digest), for Module 3 the Maven and Python packages the labs build with, for Modules 4
   and 5 Kubernetes (k3s, k3d, kubectl) and k6, for Module 5 Gitea, Go, Node.js, Jenkins with its
-  plugins and GitLab, for Module 7 Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy
-  and Grafana, for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, and for Module 9
+  plugins and GitLab, for Module 6 the emulators Floci and floci-gcp, the AWS command line and
+  OpenTofu with its AWS and Google providers, for Module 7 Prometheus, Alertmanager, node_exporter, Loki,
+  Grafana Alloy and Grafana, for Module 8 OWASP Juice Shop, Trivy with its database, gitleaks and SOPS, and for Module 9
   OpenTofu with its Kubernetes provider, pinned by checksum or digest; the shop's Maven packages come from Maven Central.
+- Module 6 also installs Ubuntu and Alpine packages, from their signed archives, not pinned. If you choose another
+  database engine in 6.4 or another image in 6.7, the VM downloads it, and devlab hasn't checked it.
+- No lab of Module 6 sends a request to a real cloud account; from Amazon's and Google's servers come only pinned
+  downloads. That is no wall against commands of your own: never type a real key into the VM.
 - The attacks of Module 8 go only to your own lab VMs. Juice Shop can't
   reach the internet; its page makes your browser load two fonts from Google.
 
@@ -305,7 +327,7 @@ Requirements: JDK 25. Lab content contributions: see [project.md §6](project.md
 ./mvnw verify                                    # build + tests + format check
 java -jar devlab-app/target/devlab-app-*.jar     # run from source (opens the browser)
 ./mvnw spotless:apply                            # fix formatting
-packaging/package.sh 0.8.0                       # app image + installer (after ./mvnw clean package)
+packaging/package.sh 0.9.0                       # app image + installer (after ./mvnw clean package)
 ```
 
 ## License

@@ -106,7 +106,7 @@ off**, so there the groups are "as written", SSH in 6.8 too: Floci's balancer ha
 **With the filter on** [spike]: `FLOCI_SERVICES_EC2_CONTAINER_IPS_ROUTABLE=true` is needed, or a machine's address is only 127.0.0.1 with a port. A machine answers at its *public* address; the private one
 (172.31.x) answers nowhere, but a rule for one machine (`/32`) must name exactly the private one. A rule that names a group needs no address, so the README asks for that. **After a restart of the VM** the spike saw wrong addresses with the filter on and machines that stayed stopped.
 Step 2b mended both (the machines' own address range; Floci is killed before Docker stops): 19 of 19 restarts were good. The check still looks first (`devlab_cloud_machines_ok <number>`), and "Reset" is the answer if it fails.
-**A rule that was taken away stayed in one list** [step 4; until Floci 2.7.0, no longer in 2.8.0]: after `revoke-security-group-ingress` with protocol, port and source, `describe-security-group-rules` still shows the rule; only a revoke by the rule's id removes it there, too. `describe-security-groups` is right, and the packet filter follows that. So checks,
+**A rule that was taken away stayed in one list** [step 4; until Floci 2.7.0, no longer in 2.8.0]: after `revoke-security-group-ingress` with protocol, port and source, `describe-security-group-rules` still showed the rule; only a revoke by the rule's id removed it there, too. `describe-security-groups` is right, and the packet filter follows that. So checks,
 READMEs and tutorials use only `describe-security-groups`. And a revoke says `true` also when there is no such rule; AWS does that only in the default VPC, and lists the rule under `UnknownIpPermissions`.
 **The `aws` command keeps the sessions of roles** in `~/.aws/cli/cache`, also after the rule was changed, and then a refusal looks like "allowed" [spike]. The checks never use that cache (D90); the tutorial of 6.1 shows how to empty it.
 Requests from inside a machine use the keys of the metadata address only: the `test` keys that Floci gives a machine without a role may do everything,
@@ -266,7 +266,7 @@ state (not counted: what AWS makes by itself, the machines of an Auto Scaling gr
 data in it with the template that the machines really use. That shows what the code says, whatever `ignore_changes` hides. The user data must be known in the plan, so the README asks to write names in it, not ids that exist only after `apply`; if it
 isn't known, the line fails with that reason.
 **Requests that fail** [spike]. One machine taken away: of about 100 requests 3 or 4 got no answer within 2 s, sometimes one got a 502, and the new machine served after 17 to 19 s (6 of 6, also when its container was killed). So the check allows
-that: at least 90 of 100 answered. **Version 2 is another case:** Floci's instance refresh replaces all machines at once, and 90 of 204 requests got a 503 (2.8.0, 2027-01-01: the same, 10 s without the page, 3 of 3). On AWS it goes one by one. So no line demands an answer *during* version 2, and
+that: at least 90 of 100 answered. **Version 2 is another case:** Floci's instance refresh replaces all machines at once, and 90 of 204 requests got a 503 (2.8.0, 2027-01-01: also all at once, 37 or 38 of about 284, 10 s without the page, 3 of 3). On AWS it goes one by one. So no line demands an answer *during* version 2, and
 the README says that this is different in the real cloud.
 
 **6.6** Must fail: an address in use released; the snapshot named `keep-until-audit` deleted; only one region looked at. **Setup writes the right answers and all ids, used and unused, to a file for root only**: after the
@@ -580,6 +580,23 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
 11. **Prepare v0.9.0** (release-engineer; security-reviewer: everything since v0.8.0): newest Floci with (a), (e), (g), (k) repeated; notes; README; 6.2 and 6.5 by
     hand with the packaged app on Windows. **No tag without the owner's yes.**
 
+    *Done (2026-12-31 and 2027-01-01):*
+    - **Emulators:** Floci 2.8.0 and floci-gcp 0.17.0 (#130). (a), (e) and (k) are covered by the series on the new versions: 6.1 49 cases, 6.2 80,
+      6.3 110, 6.4 73, 6.5 87, 6.6 90, 6.7 61, 6.8 104; what came out otherwise than written down is the same as before the bump, and is in #130. (g): all
+      eight labs without internet, solved and checked twice, no image pulled.
+    - **What leaves the VM:** `tcpdump` while all eight labs were set up, solved and checked, twice. From the labs: no connection to the internet, only
+      a question for the name `metadata.google.internal` and the address 169.254.169.254 ("am I on Google's cloud?"), without an answer. Besides them:
+      in the first run a few packets with 1.1.1.1, from the test's own look at the connection (without it, in the second run, they were gone); in the
+      second run Ubuntu's own jobs (`changelogs.ubuntu.com`, `cdn.fwupd.org`, the time), after the computer had slept and the VM's clock had jumped.
+    - **floci-gcp 0.18.0** came out on 2026-12-31, after the tests had begun. Its notes name no security fix, and most of it is about services that are off
+      here; so 0.17.0 stays for this release. On 2027-01-01 both tags still had the pinned digests, and there were no new advisories.
+    - **Security review of everything since 0.8.0** (by reading): nothing critical, high or medium. Its points about the texts are fixed.
+    - **The packaged app on Windows 11** (the zip, built as `release.yml` does, with an empty home folder, so with a new VM): `doctor` is green, `list` shows
+      73 labs. *6.2:* first start 462 s with making the VM; fails before, all 7 lines pass after, twice (25 s); after a reset (65 s) it fails again. *6.5:*
+      start 66 s; fails before; solution 93 s; all 7 lines pass, twice (41 and 40 s); after a reset it fails again. The start page, the pages of 6.2, 6.5 and
+      6.8, VMs and Settings open. Without login 401, with another Host 421; it listens on 127.0.0.1 only.
+
+    **Yes for this release:** not yet given.
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases tried, the check killed at three moments, setup on a
 solved VM, once with the internet cut, once after a restart of the VM (if a machine isn't back, the check says "Reset", instead of blaming the learner); `tester` and `code-reviewer` before the merge.
 

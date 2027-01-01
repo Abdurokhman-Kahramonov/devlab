@@ -62,7 +62,7 @@ call them and the MFA device, is up to you.
 
 (The check takes **a little more than a minute**. If you have just used a code, it waits up to 30 seconds for the next one, because a code
 works only once. It makes some users, a role, a bucket, an MFA device and some small files of its own, all called `devlab-check-…`, and removes them. One of
-its users is in your group `readers` for a moment. It uses your real keys from `~/.aws`, but it never prints them.)
+its users is in your group `readers` for a moment. It uses the keys you made in this lab, from `~/.aws`, but it never prints them.)
 
 ## Commands you'll use
 `aws iam create-group`, `create-user`, `add-user-to-group`, `put-group-policy`, `create-access-key`, `create-role`, `put-role-policy`,
