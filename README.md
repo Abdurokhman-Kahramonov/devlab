@@ -72,7 +72,7 @@ account anywhere needed):
 7. the pipeline nobody trusts (boss: four faults between `git push` and production)
 
 **Module 6, AWS and Google Cloud** (the cloud, simulated in one VM on your computer: no account, no card, no
-bill. You use the real tools, the `aws` command and from 6.5 on OpenTofu, and every lab says what is different
+bill. You use the real tools, the `aws` command and in three labs OpenTofu, and every lab says what is different
 in the real cloud):
 
 1. who may do what: users, groups, roles and a second factor (IAM)
@@ -153,7 +153,8 @@ time. Skip it if that is too much; no other lab needs it. Each VM needs about 7 
 
 Module 6 runs one VM with 3 GB of memory and 2 CPUs. Creating it the first time downloads
 about 1 GB (the emulators and their images, Docker, the AWS command line, OpenTofu with its AWS and Google
-providers) and takes about 5 to 20 minutes. It needs 6 to 9 GB of disk.
+providers) and takes about 5 to 20 minutes. It needs 6 to 9 GB of disk. It was not tried yet on a computer
+with an ARM processor, such as a Mac with Apple Silicon.
 
 Module 7 runs one VM with 4 GB of memory and 4 CPUs (lab 7.1 uses the VM of Module 4). Creating it
 the first time downloads about 0.9 GB (Prometheus, Alertmanager, node_exporter, Loki, Grafana Alloy,

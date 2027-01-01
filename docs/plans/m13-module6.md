@@ -584,9 +584,11 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
     - **Emulators:** Floci 2.8.0 and floci-gcp 0.17.0 (#130). (a), (e) and (k) are covered by the series on the new versions: 6.1 49 cases, 6.2 80,
       6.3 110, 6.4 73, 6.5 87, 6.6 90, 6.7 61, 6.8 104; what came out otherwise than written down is the same as before the bump, and is in #130. (g): all
       eight labs without internet, solved and checked twice, no image pulled.
-    - **What leaves the VM:** 15 minutes of `tcpdump` while all eight labs were set up, solved and checked: no connection to the internet. Something asked
-      for the name `metadata.google.internal` and the address 169.254.169.254 ("am I on Google's cloud?") and got no answer.
-    - **floci-gcp 0.18.0** came out on 2026-12-31, after the tests had begun. Its notes name no security fix, and nearly all of it is about services that are off
+    - **What leaves the VM:** `tcpdump` while all eight labs were set up, solved and checked, twice. From the labs: no connection to the internet, only
+      a question for the name `metadata.google.internal` and the address 169.254.169.254 ("am I on Google's cloud?"), without an answer. Besides them:
+      in the first run a few packets with 1.1.1.1, from the test's own look at the connection (without it, in the second run, they were gone); in the
+      second run Ubuntu's own jobs (`changelogs.ubuntu.com`, `cdn.fwupd.org`, the time), after the computer had slept and the VM's clock had jumped.
+    - **floci-gcp 0.18.0** came out on 2026-12-31, after the tests had begun. Its notes name no security fix, and most of it is about services that are off
       here; so 0.17.0 stays for this release. On 2027-01-01 both tags still had the pinned digests, and there were no new advisories.
     - **Security review of everything since 0.8.0** (by reading): nothing critical, high or medium. Its points about the texts are fixed.
     - **The packaged app on Windows 11** (the zip, built as `release.yml` does, with an empty home folder, so with a new VM): `doctor` is green, `list` shows
