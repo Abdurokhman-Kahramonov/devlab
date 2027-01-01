@@ -580,6 +580,21 @@ devlab_cloud_with_network <text>             # 6.8's setup: the finished shop wi
 11. **Prepare v0.9.0** (release-engineer; security-reviewer: everything since v0.8.0): newest Floci with (a), (e), (g), (k) repeated; notes; README; 6.2 and 6.5 by
     hand with the packaged app on Windows. **No tag without the owner's yes.**
 
+    *Done (2026-12-31 and 2027-01-01):*
+    - **Emulators:** Floci 2.8.0 and floci-gcp 0.17.0 (#130). (a), (e) and (k) are covered by the series on the new versions: 6.1 49 cases, 6.2 80,
+      6.3 110, 6.4 73, 6.5 87, 6.6 90, 6.7 61, 6.8 104; what came out otherwise than written down is the same as before the bump, and is in #130. (g): all
+      eight labs without internet, solved and checked twice, no image pulled.
+    - **What leaves the VM:** 15 minutes of `tcpdump` while all eight labs were set up, solved and checked: no connection to the internet. Something asked
+      for the name `metadata.google.internal` and the address 169.254.169.254 ("am I on Google's cloud?") and got no answer.
+    - **floci-gcp 0.18.0** came out on 2026-12-31, after the tests had begun. Its notes name no security fix, and nearly all of it is about services that are off
+      here; so 0.17.0 stays for this release. On 2027-01-01 both tags still had the pinned digests, and there were no new advisories.
+    - **Security review of everything since 0.8.0** (by reading): nothing critical, high or medium. Its points about the texts are fixed.
+    - **The packaged app on Windows 11** (the zip, built as `release.yml` does, with an empty home folder, so with a new VM): `doctor` is green, `list` shows
+      73 labs. *6.2:* first start 462 s with making the VM; fails before, all 7 lines pass after, twice (25 s); after a reset (65 s) it fails again. *6.5:*
+      start 66 s; fails before; solution 93 s; all 7 lines pass, twice (41 and 40 s); after a reset it fails again. The start page, the pages of 6.2, 6.5 and
+      6.8, VMs and Settings open. Without login 401, with another Host 421; it listens on 127.0.0.1 only.
+
+    **Yes for this release:** not yet given.
 Every lab step: solved twice, every tutorial command run as `learner`, all "must fail" and "must pass" cases tried, the check killed at three moments, setup on a
 solved VM, once with the internet cut, once after a restart of the VM (if a machine isn't back, the check says "Reset", instead of blaming the learner); `tester` and `code-reviewer` before the merge.
 
